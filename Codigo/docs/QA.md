@@ -15,3 +15,6 @@ La comparación semanal usa la misma fecha menos siete días, turno y ciclo. Se 
 4. Revisar Progreso, descarga CSV, catálogo, incremento y agenda. Verificar que una cuenta sin permiso no pueda publicar.
 5. Verificar contra un proyecto Supabase de pruebas que las escrituras condicionales den conflicto si cambia la revisión. La sesión usa una escritura atómica por fila y un cierre reanudable con recibo entre tablas. No es una transacción SQL entre tablas.
 6. Probar avisos y pantalla activa con permiso del usuario en el equipo final. El descanso necesita que el navegador permita ejecutar la aplicación. El modo sin conexión permite retomar turnos descargados hoy, no crear una sesión nueva desde cero.
+
+## Avisos opcionales
+En Planes → Esta semana, activa los avisos de entrenamiento en el dispositivo. El navegador intenta avisar entre las 6:45 y las 7:00 o entre las 16:45 y las 17:00 (Bogotá) si el turno sigue sin empezar. Comprueba la agenda actual antes de avisar. Cada cuenta tiene su preferencia y se guarda el último turno avisado. No hay envío desde el servidor. La app debe seguir ejecutándose, con conexión y sin registros pendientes. Si necesitas avisos con la aplicación cerrada, configura los recordatorios del evento en Google Calendar. Los avisos de descanso se activan por separado en Hoy.

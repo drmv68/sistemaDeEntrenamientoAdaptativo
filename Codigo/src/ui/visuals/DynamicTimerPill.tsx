@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext, type ReactNode } from 'react';
+import { notify } from '@/lib/trainingAlerts';
 import { account } from '@/lib/apiClient';
 import { COPY } from '@/config/copy';
 import { useHaptics } from '@/ui/hooks/useHaptics';
@@ -24,12 +25,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     vibrate('timerEnd');
     try {
       if (!localStorage.getItem('gym.alerts:' + account) || Notification.permission !== 'granted') return;
-      const title = 'Descanso terminado';
-      if (navigator.serviceWorker?.controller) {
-        void navigator.serviceWorker.ready
-          .then((reg) => reg.showNotification(title, { tag: 'descanso' }))
-          .catch(() => {});
-      } else new Notification(title);
+      void notify('Descanso terminado', 'descanso').catch(() => {});
     } catch {
       /* Los permisos son opcionales. */
     }
