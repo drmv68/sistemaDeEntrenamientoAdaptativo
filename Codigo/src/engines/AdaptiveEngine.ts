@@ -84,6 +84,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       ewma: roundTo(ewma, 0.01),
       slope: roundTo(slope, 0.01),
       sd: roundTo(sdVal, 0.01),
+      effort_reported:last.effort_reported,
       last_kg: last.kg,
       last_complete: valid.length >= (expectedSets ?? 1) && valid.every(s => s.kg === last.kg),
       last_reps: valid.map((s) => s.reps),
@@ -152,7 +153,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     // 4. Todas las series en el tope con RIR y técnica limpia -> subir peso
     if (
       evalReps.every((r) => r >= item.rep_max) &&
-      mem.last_rir >= item.rir &&
+      mem.effort_reported!==false && mem.last_rir >= item.rir &&
       mem.last_tech >= TECH_MIN_PROGRESS
     ) {
       return make('up', roundTo(mem.last_kg + step_kg, step_kg), item.rep_min);
@@ -161,7 +162,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     // 5. No llegó al mínimo, se pasó de esfuerzo o técnica sucia -> consolidar
     if (
       Math.min(...evalReps) < item.rep_min ||
-      mem.last_rir < item.rir - 1 ||
+      (mem.effort_reported!==false && mem.last_rir < item.rir - 1) ||
       mem.last_tech <= TECH_CONSOLIDATE
     ) {
       return make('consolidate', mem.last_kg, item.rep_min);

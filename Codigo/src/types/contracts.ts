@@ -20,6 +20,7 @@ export interface ExerciseMemory {
   sd: number;
   last_kg: number;
   last_complete?: boolean;
+  effort_reported?: boolean;
   last_reps: number[];
   last_rir: number;
   last_pain: number;
@@ -209,6 +210,7 @@ export interface MuscleVolume {
 }
 
 export interface StrengthSeries {
+  analysis?: ReturnType<typeof import('@/engines/insights').diagnose>;
   ex_id: string;
   name: string;
   points: { date: string; e1rm: number }[];
@@ -224,6 +226,7 @@ export interface NutritionInsight {
 }
 
 export interface ProgressDTO {
+  insights?: ReturnType<typeof import('@/engines/insights').trainingInsights>;
   week: number;
   volume: MuscleVolume[];
   streak: { date: string; status: Readiness | 'rest' }[];

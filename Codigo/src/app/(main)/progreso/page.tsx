@@ -42,6 +42,8 @@ export default function ProgresoPage() {
 
   const currentSeries = progress.strength[selectedEx] ?? progress.strength[0];
 
+  const insight=progress.insights;
+  const analysis=currentSeries?.analysis;
   const stats = [
     { label: 'Sesiones', value: `${progress.summary.done_sessions}/${progress.summary.total_sessions}` },
     { label: 'On Fire', value: String(progress.summary.fire_days) },
@@ -132,6 +134,12 @@ export default function ProgresoPage() {
             )}
           </div>
           <StrengthChart key={currentSeries.ex_id} series={currentSeries} />
+          {analysis && <div className="text-xs leading-5 text-zinc-400">
+            <p>Confianza orientativa · {analysis.confidence} ({analysis.count} registros)</p>
+            {analysis.mae!==null && <p>Error medio histórico · {analysis.mae} kg · {analysis.trend?'Tendencia':'Última marca'}</p>}
+            {analysis.stable && <p>Fuerza estable en las últimas cuatro sesiones (variación de hasta 2 %).</p>}
+            {analysis.declining && <p>Dos descensos seguidos. Revisa la técnica y el contexto de esas sesiones.</p>}
+          </div>}
           <details className="text-xs text-zinc-400">
             <summary>Historial de fuerza estimada · {currentSeries.name}</summary>
             {currentSeries.points.slice().reverse().map((p,i)=><p className="py-1" key={i}>{p.date} · {p.e1rm} kg</p>)}
@@ -139,6 +147,13 @@ export default function ProgresoPage() {
         </Card>
       )}
 
+      {insight && <Card className="space-y-2 text-sm">
+        <h2 className="font-semibold">Tu ritmo de entrenamiento</h2>
+        {insight.adherence!==null && <p>{insight.adherence} % de los turnos programados hasta hoy</p>}
+        {insight.shifts.filter(t=>t.sessions).map(t=><p key={t.turn}>{t.turn} · {t.sessions} sesiones · {t.fire} On Fire</p>)}
+        {insight.recent>0 && <p>Cansancio en {insight.tired} de tus últimas {insight.recent} sesiones</p>}
+        {insight.interval!==null && <p className="text-xs text-zinc-400">Cuando mantuviste las repeticiones al mismo peso, la mediana entre registros fue {insight.interval} s. Incluye la ejecución.</p>}
+      </Card>}
       <a href="/api/progress?export=1" download className="block py-3 text-center text-sm text-emerald-300">Descargar historial CSV</a>
       <NutritionCard nutrition={progress.nutrition} onLogWeight={(kg) => void handleLogWeight(kg)} />
     </main>

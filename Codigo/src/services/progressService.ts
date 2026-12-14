@@ -6,6 +6,8 @@ import {
   VolumeMatrixEngine,
   addDays,
 } from '@/engines';
+import { diagnose,trainingInsights } from '@/engines/insights';
+import { dayKeysFor } from '@/lib/calendar';
 import { belongs,catalog } from '@/lib/cycle';
 import { isStrength } from '@/engines/units';
 import { todayBogota, weekOf } from '@/lib/calendar';
@@ -94,11 +96,14 @@ export const progressService = {
     for (const exId of candidateIds.filter(isStrength)) {
       const mem = user.state_obj.e1rm_map[exId];
       if (!mem || mem.samples.length === 0) continue;
+      const analysis=diagnose(mem.samples);
       strength.push({
+        analysis,
         ex_id: exId,
         name: exercises.get(exId)?.name ?? exId,
         points: mem.samples,
-        projection: adaptive.project(mem, PROJECTION_WEEKS),
+        projection: analysis.count<4 ? [] : adaptive.project(analysis.trend ? mem :
+          {...mem,ewma:mem.e1rm,slope:0}, PROJECTION_WEEKS),
         slope_week: mem.slope,
       });
     }
@@ -119,7 +124,18 @@ export const progressService = {
       ? Object.values(plan.plan_obj.weeks).reduce((acc, w) => acc + Object.keys(w).length, 0)
       : doneSessions;
 
+    let scheduled=0;
+    if(plan && since) {
+      for(let i=0;i<7*plan.weeks_total;i++){
+        const date=addDays(since,i);
+        if(date>today) break;
+        const keys=dayKeysFor(plan,date,user.state_obj.day_moves);
+        const planned=plan.plan_obj.weeks[String(Math.floor(i/7)+1)];
+        scheduled+=keys.filter(key=>planned?.[key]?.length).length;
+      }
+    }
     return {
+      insights:trainingInsights(planLogs,scheduled),
       week,
       volume,
       streak,

@@ -58,6 +58,8 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap, onStep, on
 
   const logCurrentSet = () => {
     if (disabled || (completed && !editing)) return;
+    if(unit==='reps' && item.prediction.kg>0 && kg>1.5*item.prediction.kg &&
+      !confirm('La carga supera en más de 50 % la sugerida. ¿Registrar '+kg+' kg?')) return;
     vibrate('done');
     const setLog: SetLog = {
       id: editing?.id ?? (typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -170,6 +172,14 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap, onStep, on
           <NumberStepper label={unit === 'reps' ? 'Reps' : unit === 'min' ? 'Minutos' : 'Metros'} value={reps} step={1} min={1} max={100} onChange={setReps} />
         </div>
 
+        {unit==='reps' && doneCount+1===targetSets && !editing && <fieldset className="space-y-2">
+          <legend className="text-xs text-zinc-400">Última serie · ¿Cuántas más podrías hacer?</legend>
+          <div className="grid grid-cols-4 gap-1">
+          {['Muy fácil','Bien','Difícil','Al límite'].map((label,i)=>{
+            const n=3-i;
+            return <button className="rounded-xl bg-white/5 py-2 text-xs aria-pressed:bg-emerald-800" aria-pressed={effort===n} key={n} onClick={()=>setEffort(effort===n?null:n)}>{label}<br/>{n===3?'3+':n}</button>;
+          })}</div>
+        </fieldset>}
         {unit === 'reps' && <details className="text-xs text-zinc-400">
           <summary>¿Cuántas más podías hacer? {effort ?? '· opcional'} · Objetivo {item.prediction.rir}</summary>
           <div className="flex gap-2 pt-2">{[0,1,2,3,4,5].map(n =>
