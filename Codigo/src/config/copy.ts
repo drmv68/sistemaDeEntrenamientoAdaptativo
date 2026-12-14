@@ -1,0 +1,76 @@
+// Todos los textos visibles de la app (español simple). Cambiar el tono aquí = cambia en toda la app.
+import type { PredictionAction, Readiness } from '@/types/contracts';
+
+export const COPY = {
+  app: { name: 'GYM Adaptativo', tagline: 'Entrena simple. La app piensa por ti.' },
+  nav: { hoy: 'Hoy', progreso: 'Progreso', planes: 'Planes' },
+  status: {
+    fire: '🔥 On Fire',
+    solid: '⚡ Sólido',
+    tired: '🪫 Cansado',
+    rest: '😴 Descanso',
+  } satisfies Record<Readiness | 'rest', string>,
+  statusHint: {
+    fire: 'Rindes por encima de lo esperado. ¡Aprovecha!',
+    solid: 'Vas según lo previsto. Sigue así.',
+    tired: 'Hoy vienes cargado. Cuida la técnica, no fuerces.',
+    rest: 'Día de recuperación.',
+  } satisfies Record<Readiness | 'rest', string>,
+  reason: {
+    new: 'Peso inicial estimado. Ajústalo con + y − si hace falta.',
+    up: 'Subimos peso: lo dominaste la vez pasada.',
+    reps_up: 'Mismo peso, intenta una repetición más.',
+    hold: 'Mantén el peso de la última vez.',
+    consolidate: 'Mismo peso: primero hazlo limpio y completo.',
+    cut_pain: 'Bajamos el peso por la molestia. Prueba el sustituto.',
+    deload: 'Semana suave: menos series para recuperar.',
+  } satisfies Record<PredictionAction, string>,
+  session: {
+    week: (w: number, t: number) => `Semana ${w} de ${t}`,
+    deload: 'Semana suave',
+    finish: 'Terminar sesión',
+    noPlan: 'Elige tu plan para empezar',
+    restDay: 'Hoy toca descansar',
+    locked: 'Esta sesión ya está cerrada',
+    hot: 'Hace calor: hidrátate extra',
+    somethingWrong: 'Algo no fue bien',
+    busy: 'Máquina ocupada',
+    done: 'Hecho',
+  },
+  checkin: {
+    title: '¿Cómo llegas hoy?',
+    sleep: 'Horas de sueño',
+    energy: 'Energía',
+    pain: 'Molestias',
+    save: 'Guardar',
+  },
+  timer: { rest: 'Descanso', add: '+15 s', skip: 'Saltar' },
+  login: {
+    title: 'Bienvenido',
+    id: 'Tu ID',
+    password: 'Contraseña',
+    enter: 'Entrar',
+    error: 'ID o contraseña incorrectos',
+  },
+  plans: {
+    activate: 'Activar plan',
+    active: 'Activo',
+    keepStrength: 'Tu fuerza aprendida se conserva al cambiar de plan.',
+    import: 'Importar Excel',
+    template: 'Descargar plantilla',
+    calibrate: 'Calibrar fuerza',
+    calibrateHint: 'Haz una serie pesada de 6 a 10 repeticiones y anótala aquí.',
+  },
+  progress: {
+    body: 'Músculos trabajados esta semana',
+    streak: 'Tus días',
+    strength: 'Tu fuerza',
+    weight: 'Peso corporal',
+    logWeight: 'Anotar peso de hoy',
+  },
+  help: { tech: 'Ver detalle técnico' },
+  errors: {
+    generic: 'Algo falló. Intenta de nuevo.',
+    offline: 'Sin conexión: se guardará al volver la señal.',
+  },
+} as const;
