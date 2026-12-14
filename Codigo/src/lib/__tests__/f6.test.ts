@@ -117,6 +117,17 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(savedState).toEqual(previous);
   });
 
+  it('permite corregir y deshacer sin sumar series',async()=>{
+    const shift={date:'2026-12-14',day_key:'lun_am',run_id:vacPlan.id};
+    const set={id:'a',ex_id:'ext_triceps_overhead',set_idx:1,kg:25,reps:9,rir:1,pain:0 as const,tech:4 as const,done_at:'2026-12-14T12:00:00Z'};
+    await sessionService.saveSet('dani',{...shift,set});
+    await sessionService.saveSet('dani',{...shift,set:{...set,kg:20}});
+    expect(storedLogs[0]?.log_obj.sets.map(s=>s.kg)).toEqual([20]);
+    await sessionService.undo('dani',{...shift,id:'a'});
+    expect(storedLogs[0]?.log_obj.sets).toEqual([]);
+    await expect(sessionService.close('dani',shift)).rejects.toMatchObject({code:'no_sets'});
+  });
+
   it('calcula progreso semanal, racha de 84 días y nutrición', async () => {
     const progress = await progressService.get('dani');
     expect(progress.streak).toHaveLength(84);

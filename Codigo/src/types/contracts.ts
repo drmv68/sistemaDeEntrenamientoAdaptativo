@@ -36,6 +36,7 @@ export interface UserState {
   active_plan_id: string | null;
   plan_start_date: string | null;
   e1rm_map: Record<string, ExerciseMemory>;
+  temporary?: { date:string; swaps:Record<string,string> };
   custom_swaps: Record<string, string>; // ex_id original -> sustituto
   step_overrides: Record<string, number>;
   day_moves: Record<string, string>; // fecha original -> fecha nueva

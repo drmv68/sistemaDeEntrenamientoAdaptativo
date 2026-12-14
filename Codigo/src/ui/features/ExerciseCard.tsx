@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { unitFor } from '@/engines/units';
-import { SET_DEFAULTS } from '@/config/constants';
+import { SET_DEFAULTS,STEP_OPTIONS } from '@/config/constants';
 import { COPY } from '@/config/copy';
 import { MUSCLE_LABEL } from '@/config/muscles';
 import type { Pain, SessionItemDTO, SetLog, Tech } from '@/types/contracts';
@@ -33,13 +33,16 @@ export interface ExerciseCardProps {
   item: SessionItemDTO;
   disabled?: boolean;
   onSet: (set: SetLog) => void;
-  onSwap: (fromExId: string, toExId: string) => void;
+  onUndo?: (s:SetLog)=>void;
+  onStep?: (step:number)=>void;
+  onSwap: (fromExId: string, toExId: string, permanent:boolean) => void;
 }
 
-export function ExerciseCard({ item, disabled = false, onSet, onSwap }: ExerciseCardProps) {
+export function ExerciseCard({ item, disabled = false, onSet, onSwap, onStep, onUndo }: ExerciseCardProps) {
   const { vibrate } = useHaptics();
   const timer = useRestTimer();
   const unit = unitFor(item.ex_id);
+  const [editing,setEditing] = useState<SetLog|null>(null);
   const [effort,setEffort] = useState<number | null>(null);
   const [kg, setKg] = useState(item.prediction.kg);
   const [reps, setReps] = useState(item.prediction.reps);
@@ -54,24 +57,25 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
   const completed = doneCount >= targetSets;
 
   const logCurrentSet = () => {
-    if (disabled || completed) return;
+    if (disabled || (completed && !editing)) return;
     vibrate('done');
     const setLog: SetLog = {
-      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      id: editing?.id ?? (typeof crypto !== 'undefined' && 'randomUUID' in crypto
         ? crypto.randomUUID()
-        : `${item.ex_id}-${Date.now()}`,
+        : `${item.ex_id}-${Date.now()}`),
       ex_id: item.ex_id,
-      set_idx: doneCount + 1,
+      set_idx: editing?.set_idx ?? doneCount + 1,
       kg,
       reps,
       rir: effort ?? 0,
       effort_reported: effort !== null,
       pain,
       tech,
-      done_at: new Date().toISOString(),
+      done_at: editing?.done_at ?? new Date().toISOString(),
     };
     onSet(setLog);
-    if (doneCount + 1 < targetSets) {
+    setEditing(null);
+    if (!editing && doneCount + 1 < targetSets) {
       timer.start(item.plan.rest_s);
     }
     setEffort(null);
@@ -149,6 +153,17 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
 
         <p className="text-xs text-[#A1A1AA]">{item.prediction.reason_simple}</p>
 
+        {item.done.length>0 && <div className="flex flex-wrap gap-2">
+          {item.done.map(s=><button key={s.id} disabled={disabled} className="min-h-10 rounded-xl bg-white/5 px-3 text-xs aria-pressed:bg-emerald-800" aria-pressed={editing?.id===s.id}
+            onClick={()=>{setEditing(s); setKg(s.kg); setReps(s.reps); setEffort(s.effort_reported ? s.rir : null); setPain(s.pain); setTech(s.tech);}}>
+            {s.set_idx} · {unit!=='min' && s.kg+' kg × '}{s.reps} {unit}
+          </button>)}
+          {!disabled && onUndo && <button className="text-xs text-amber-300" onClick={()=>{setEditing(null);onUndo(item.done.at(-1)!);}}>Deshacer última</button>}
+        </div>}
+        {onStep && !disabled && unit!=='min' && <label className="text-xs text-zinc-400">Incremento
+          <select className="ml-2 bg-zinc-900 p-2" value={item.step_kg} onChange={e=>onStep(Number(e.target.value))}>
+            {[...new Set([item.step_kg,...STEP_OPTIONS])].map(n=><option key={n} value={n}>{n} kg</option>)}
+          </select></label>}
         <div className="flex items-center justify-between gap-2">
           {unit !== 'min' && <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />}
           <NumberStepper label={unit === 'reps' ? 'Reps' : unit === 'min' ? 'Minutos' : 'Metros'} value={reps} step={1} min={1} max={100} onChange={setReps} />
@@ -161,10 +176,11 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
               onClick={()=>setEffort(n===effort?null:n)}>{n === 5 ? '5+' : n}</button>)}</div>
         </details>}
         <div className="flex items-center gap-2">
-          <Button full size="lg" disabled={disabled || completed} onClick={logCurrentSet}>
-            ✓ Serie {Math.min(doneCount + 1, targetSets)} de {targetSets}
+          <Button full size="lg" disabled={disabled || (completed && !editing)} onClick={logCurrentSet}>
+            {editing ? 'Corregir serie '+editing.set_idx : '✓ Serie '+Math.min(doneCount+1,targetSets)+' de '+targetSets}
           </Button>
-          {completed && (
+          {editing && <Button variant="ghost" onClick={()=>setEditing(null)}>Cancelar</Button>}
+          {completed && !editing && (
             <Button variant="ghost" onClick={() => setExpandedDone(false)}>
               Ocultar
             </Button>
@@ -235,7 +251,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
         onClose={() => setSwapOpen(false)}
         exerciseName={item.name}
         substitutes={item.substitutes}
-        onSwap={(toId) => onSwap(item.ex_id, toId)}
+        onSwap={(toId,permanent) => onSwap(item.ex_id, toId,permanent)}
       />
     </>
   );

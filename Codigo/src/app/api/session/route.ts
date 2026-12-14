@@ -24,6 +24,7 @@ const CheckInSchema = z.object({
 });
 
 const PatchSchema = z.discriminatedUnion('action', [
+  z.object({action:z.literal('undo'),date:z.iso.date(),run_id:z.string(),day_key:z.string(),id:z.string()}),
   z.object({
     action: z.literal('set'),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -65,6 +66,7 @@ export const PATCH = withErrors(async (req: Request) => {
   }
 
   const d = parsed.data;
+  if(d.action==='undo') return ok(await sessionService.undo(userId,d));
   if (d.action === 'set') return ok(await sessionService.saveSet(userId, d));
   if (d.action === 'checkin') return ok(await sessionService.saveCheckIn(userId, d));
   return ok(await sessionService.close(userId, d));

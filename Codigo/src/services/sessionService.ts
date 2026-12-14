@@ -140,6 +140,7 @@ function buildSessionItems(
     for (const item of planItems) {
       const swappedId =
         log?.log_obj.swaps[item.ex_id] ??
+        (user.state_obj.temporary?.date===date ? user.state_obj.temporary.swaps[item.ex_id] : undefined) ??
         user.state_obj.custom_swaps[item.ex_id] ??
         item.ex_id;
       const ex = exercises.get(swappedId) ?? exercises.get(item.ex_id);
@@ -180,7 +181,8 @@ function buildSessionItems(
           ...PlainLanguageAdapter.layer2(item, ex, mem),
           e1rm: mem?.e1rm ?? null,
         },
-        substitutes: ex.meta_obj.substitutes
+        substitutes: [...new Set([item.ex_id,...(exercises.get(item.ex_id)?.meta_obj.substitutes ?? [])])]
+          .filter(id => exercises.has(id) && !planItems.some(other => other!==item && other.ex_id===id))
           .map((sid) => ({ id: sid, name: exercises.get(sid)?.name ?? sid }))
           .filter((s) => s.id !== ex.id),
         done,
@@ -301,12 +303,28 @@ export const sessionService = {
         sets: nextSets,
         checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
         ...(existing?.log_obj.body_kg !== undefined ? { body_kg: existing.log_obj.body_kg } : {}),
-        swaps: existing?.log_obj.swaps ?? {},
+        swaps: { ...existing?.log_obj.swaps, [item.original_ex_id]:item.ex_id },
       },
       closed_at: existing?.closed_at ?? null,
     });
 
     return { ok: true };
+  },
+
+  async undo(userId:string,input:{date:string;day_key:string;run_id:string;id:string}) {
+    const {user,plan} = await loadActiveContext(userId,input.date,input.day_key);
+    const log = (await userRepo.getLogs(userId,{date:input.date})).find(l =>
+      belongs(l,user.state_obj) && l.day_key===input.day_key);
+    if (!log || (user.state_obj.run_id ?? plan.id)!==input.run_id || log.closed_at) {
+      throw new AppError('locked','Esta sesión cambió o está cerrada.',409);
+    }
+    const target = log.log_obj.sets.find(s=>s.id===input.id);
+    if (!target) return {ok:true};
+    if(log.log_obj.sets.some(s=>s.ex_id===target.ex_id && s.set_idx>target.set_idx)){
+      throw new AppError('not_last','Deshaz primero la última serie.');
+    }
+    await userRepo.upsertLog({...log,log_obj:{...log.log_obj,sets:log.log_obj.sets.filter(s=>s.id!==target.id)}});
+    return {ok:true};
   },
 
   async saveCheckIn(

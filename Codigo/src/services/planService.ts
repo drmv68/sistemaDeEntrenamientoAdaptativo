@@ -1,12 +1,13 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { catalog } from '@/lib/cycle';
+import { belongs,catalog } from '@/lib/cycle';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { STEP_OPTIONS } from '@/config/constants';
 import { EXERCISE_CATALOG } from '@/config/exerciseCatalog';
 import { BaselineEngine } from '@/engines';
-import { mondayOfWeek, todayBogota, weekOf } from '@/lib/calendar';
+import { addDays } from '@/engines/math';
+import { dayKeysFor, dayLabelFor, mondayOfWeek, todayBogota, weekOf } from '@/lib/calendar';
 import { parseAndValidateExcel } from '@/lib/excelPlanParser';
 import { AppError } from '@/lib/http';
 import { getSupabase } from '@/lib/supabase';
@@ -14,7 +15,7 @@ import { userRepo } from '@/services/userRepo';
 import type { Plan, PlanCardDTO } from '@/types/contracts';
 
 export type LightEdit =
-  | { type: 'swap'; ex_id: string; to: string }
+  | { type: 'swap'; permanent?:boolean; ex_id: string; to: string }
   | { type: 'step'; ex_id: string; step: number }
   | { type: 'move_day'; from: string; to: string };
 
@@ -119,7 +120,7 @@ export const planService = {
     await userRepo.saveState(userId, {
       ...user.state_obj,
       run_id: crypto.randomUUID(),
-      day_moves: {},
+      day_moves: {}, temporary:undefined, custom_swaps:{},
       active_plan_id: plan.id,
       plan_start_date: start,
       deload_flag: false,
@@ -140,10 +141,13 @@ export const planService = {
         await userRepo.getExercises());
       const orig = exMap.get(edit.ex_id);
       if (!orig) throw new AppError('ex_not_found', 'Ejercicio no encontrado.', 404);
-      if (!orig.meta_obj.substitutes.includes(edit.to)) {
+      if (!exMap.has(edit.to) || (edit.to!==edit.ex_id && !orig.meta_obj.substitutes.includes(edit.to))) {
         throw new AppError('swap_not_allowed', 'Solo puedes elegir un sustituto permitido.', 400);
       }
-      state.custom_swaps = { ...state.custom_swaps, [edit.ex_id]: edit.to };
+      const date=todayBogota();
+      const swaps={...(state.temporary?.date===date ? state.temporary.swaps : {}),[edit.ex_id]:edit.to};
+      state.temporary={date,swaps};
+      if(edit.permanent) state.custom_swaps={...state.custom_swaps,[edit.ex_id]:edit.to};
     } else if (edit.type === 'step') {
       if (!(STEP_OPTIONS as readonly number[]).includes(edit.step)) {
         throw new AppError('edit_locked', 'Salto de peso no permitido.', 400);
@@ -153,7 +157,8 @@ export const planService = {
       if (mondayOfWeek(edit.from) !== mondayOfWeek(edit.to)) {
         throw new AppError('edit_locked', 'Solo puedes mover el día dentro de la misma semana.', 400);
       }
-      if (Object.values(state.day_moves).includes(edit.to)) {
+      const agenda=await this.agenda(userId);
+      if (!agenda.some(d=>d.date===edit.from && d.movable) || !agenda.some(d=>d.date===edit.to && d.free)) {
         throw new AppError('edit_locked', 'Ya tienes una sesión asignada en ese día.', 400);
       }
       state.day_moves = { ...state.day_moves, [edit.from]: edit.to };
@@ -190,6 +195,27 @@ export const planService = {
       e1rm_map: { ...user.state_obj.e1rm_map, [exId]: mem },
     });
     return { e1rm: mem.e1rm };
+  },
+
+  async agenda(userId:string) {
+    const state=(await userRepo.getPublic(userId))?.state_obj;
+    if(!state?.active_plan_id || !state.plan_start_date) return [];
+    const today=todayBogota();
+    const monday=mondayOfWeek(today);
+    const [plan,logs,base]=await Promise.all([this.getPlan(state.active_plan_id),userRepo.getLogs(userId,{from:monday}),userRepo.getExercises()]);
+    const week=weekOf(state.plan_start_date,today);
+    if(!plan || week>plan.weeks_total) return [];
+    const ex=catalog(plan,base);
+    return Array.from({length:7},(_,i)=>{
+      const date=addDays(monday,i);
+      const turns=dayKeysFor(plan,date,state.day_moves).map(key=>({
+        key, label:dayLabelFor(date,key),
+        exercises:(plan.plan_obj.weeks[String(week)]?.[key]??[]).map(it=>ex.get(it.ex_id)?.name ?? it.ex_id)
+      }));
+      const occupied=logs.some(log=>belongs(log,state)&&log.session_date===date);
+      const valid=date>=today && !occupied && !state.day_moves[date] && !Object.values(state.day_moves).includes(date);
+      return {date, turns, free: valid && !turns.length,movable: valid && turns.length>0};
+    });
   },
 
   async exercises(userId:string) {

@@ -6,6 +6,8 @@ import {
   VolumeMatrixEngine,
   addDays,
 } from '@/engines';
+import { belongs,catalog } from '@/lib/cycle';
+import { isStrength } from '@/engines/units';
 import { todayBogota, weekOf } from '@/lib/calendar';
 import { AppError } from '@/lib/http';
 import { planService } from '@/services/planService';
@@ -21,12 +23,14 @@ export const progressService = {
 
     const today = todayBogota();
     const fromDate = addDays(today, -(STREAK_DAYS - 1));
-    const [logs, exercises, plan] = await Promise.all([
-      userRepo.getLogs(userId, { from: fromDate, limit: 250 }),
+    const since=user.state_obj.plan_start_date;
+    const [logs, base, plan] = await Promise.all([
+      userRepo.getLogs(userId, { from: since && since<fromDate ? since : fromDate }),
       userRepo.getExercises(),
       user.state_obj.active_plan_id ? planService.getPlan(user.state_obj.active_plan_id) : null,
     ]);
 
+    const exercises=catalog(plan,base);
     const rawWeek = user.state_obj.plan_start_date
       ? weekOf(user.state_obj.plan_start_date, today)
       : 1;
@@ -36,8 +40,9 @@ export const progressService = {
     const setsByEx: Record<string, number> = {};
     for (const log of logs) {
       if (log.week_num !== week) continue;
-      if (plan && log.plan_id !== plan.id) continue;
+      if (plan && !belongs(log,user.state_obj)) continue;
       for (const s of log.log_obj.sets) {
+        if(!isStrength(s.ex_id)) continue;
         setsByEx[s.ex_id] = (setsByEx[s.ex_id] ?? 0) + 1;
       }
     }
@@ -52,7 +57,7 @@ export const progressService = {
     // 2) Racha de los últimos 84 días
     const statusByDate = new Map<string, Readiness>();
     for (const log of logs) {
-      if (!log.status) continue;
+      if (!log.status || !log.closed_at || log.session_date<fromDate) continue;
       const prev = statusByDate.get(log.session_date);
       if (!prev || STATUS_RANK[log.status] > STATUS_RANK[prev]) {
         statusByDate.set(log.session_date, log.status);
@@ -86,7 +91,7 @@ export const progressService = {
     });
 
     const strength: StrengthSeries[] = [];
-    for (const exId of candidateIds.slice(0, 6)) {
+    for (const exId of candidateIds.filter(isStrength)) {
       const mem = user.state_obj.e1rm_map[exId];
       if (!mem || mem.samples.length === 0) continue;
       strength.push({
@@ -108,8 +113,8 @@ export const progressService = {
     nutEngine.dispose();
 
     // 5) Resumen
-    const planLogs = plan ? logs.filter((l) => l.plan_id === plan.id) : logs;
-    const doneSessions = planLogs.filter((l) => l.closed_at !== null || l.log_obj.sets.length > 0).length;
+    const planLogs = plan ? logs.filter((l) => belongs(l,user.state_obj)) : logs;
+    const doneSessions = planLogs.filter((l) => l.closed_at !== null && l.log_obj.sets.length > 0).length;
     const totalSessions = plan
       ? Object.values(plan.plan_obj.weeks).reduce((acc, w) => acc + Object.keys(w).length, 0)
       : doneSessions;
@@ -123,8 +128,8 @@ export const progressService = {
       summary: {
         done_sessions: doneSessions,
         total_sessions: totalSessions,
-        fire_days: logs.filter((l) => l.status === 'fire').length,
-        tired_days: logs.filter((l) => l.status === 'tired').length,
+        fire_days: streak.filter((l) => l.status === 'fire').length,
+        tired_days: streak.filter((l) => l.status === 'tired').length,
       },
     };
   },

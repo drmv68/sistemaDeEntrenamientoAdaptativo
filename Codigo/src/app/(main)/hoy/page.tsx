@@ -91,7 +91,7 @@ export default function HoyPage() {
         ? {
             ...prev,
             items: prev.items.map((it) =>
-              it.ex_id === exId ? { ...it, done: [...it.done, set] } : it,
+              it.ex_id === exId ? { ...it, done: [...it.done.filter(s=>s.id!==set.id),set].sort((a,b)=>a.set_idx-b.set_idx) } : it,
             ),
           }
         : prev,
@@ -104,14 +104,14 @@ export default function HoyPage() {
     });
   };
 
-  const handleSwap = async (fromId: string, toId: string) => {
+  const handleSwap = async (fromId: string, toId: string,permanent:boolean) => {
     const target = session.items.find((it) => it.ex_id === fromId);
     const origId = target?.original_ex_id ?? fromId;
     const res = await api<{ ok: boolean }>('/api/plans', {
       method: 'PATCH',
       body: JSON.stringify({
         action: 'edit',
-        edit: { type: 'swap', ex_id: origId, to: toId },
+        edit: { type: 'swap', ex_id: origId, to: toId, permanent },
       }),
     });
     if (res.ok) {
@@ -192,6 +192,14 @@ export default function HoyPage() {
             item={item}
             disabled={!session.editable || Boolean(closedInfo)}
             onSet={(s) => handleSet(item.ex_id, s)}
+            onStep={async step=>{
+              const res=await api('/api/plans',{method:'PATCH',body:JSON.stringify({action:'edit',edit:{type:'step',ex_id:item.ex_id,step}})});
+              if(res.ok) await refetch(); else setActionError(res.error.message);
+            }}
+            onUndo={s=>{
+              mutate(prev=>prev ? {...prev,items:prev.items.map(it=>({...it,done:it.done.filter(x=>x.id!==s.id)}))} : prev);
+              void sendOrQueue('undo-'+s.id,'/api/session','PATCH',{action:'undo',day_key:session.day_key,date:session.date,id:s.id});
+            }}
             onSwap={handleSwap}
           />
         ))}

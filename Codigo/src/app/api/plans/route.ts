@@ -12,7 +12,7 @@ const PatchPlanSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('edit'),
     edit: z.discriminatedUnion('type', [
-      z.object({ type: z.literal('swap'), ex_id: z.string().min(1), to: z.string().min(1) }),
+      z.object({ type: z.literal('swap'), permanent:z.boolean().optional(), ex_id: z.string().min(1), to: z.string().min(1) }),
       z.object({ type: z.literal('step'), ex_id: z.string().min(1), step: z.number() }),
       z.object({ type: z.literal('move_day'), from: z.string().min(8), to: z.string().min(8) }),
     ]),
@@ -45,6 +45,7 @@ export const GET = withErrors(async (req: Request) => {
   }
 
   const userId = await requireUserId(req);
+  if (url.searchParams.has('agenda')) return ok(await planService.agenda(userId));
   if (url.searchParams.has('exercises')) return ok(await planService.exercises(userId));
   const plans = await planService.list(userId);
   return ok(plans);

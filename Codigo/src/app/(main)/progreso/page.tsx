@@ -113,7 +113,7 @@ export default function ProgresoPage() {
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">{COPY.progress.strength}</h2>
             {progress.strength.length > 1 && (
-              <div className="flex gap-1 overflow-x-auto">
+              <div className="flex gap-1 overflow-x-auto whitespace-nowrap">
                 {progress.strength.map((st, i) => (
                   <button
                     key={st.ex_id}
@@ -125,13 +125,17 @@ export default function ProgresoPage() {
                         : 'border-white/10 text-[#A1A1AA]'
                     }`}
                   >
-                    {st.name.split(' ')[0]}
+                    {st.name}
                   </button>
                 ))}
               </div>
             )}
           </div>
-          <StrengthChart series={currentSeries} />
+          <StrengthChart key={currentSeries.ex_id} series={currentSeries} />
+          <details className="text-xs text-zinc-400">
+            <summary>Historial de fuerza estimada · {currentSeries.name}</summary>
+            {currentSeries.points.slice().reverse().map((p,i)=><p className="py-1" key={i}>{p.date} · {p.e1rm} kg</p>)}
+          </details>
         </Card>
       )}
 

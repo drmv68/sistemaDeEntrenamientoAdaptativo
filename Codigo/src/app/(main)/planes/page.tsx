@@ -1,4 +1,6 @@
 'use client';
+import {Week} from '@/ui/features/Week';
+import {pendingCount} from '@/lib/offlineQueue';
 import { useCallback, useEffect, useState } from 'react';
 import { useAccount } from '@/ui/Account';
 import { COPY } from '@/config/copy';
@@ -32,6 +34,8 @@ export default function PlanesPage() {
   }, [loadPlans]);
 
   const handleActivate = async (planId: string) => {
+    if(pendingCount()){ setMsg("Sincroniza primero tus series en Hoy.");return; }
+    if(plans.some(p=>p.active) && !confirm("¿Cambiar de programa? Conservarás tu historial.")) return;
     setActivating(planId);
     setMsg('');
     try {
@@ -98,6 +102,7 @@ export default function PlanesPage() {
         </section>
       )}
 
+      <Week key={plans.find(p=>p.active)?.id} />
       {admin && <ExcelImporter onImported={loadPlans} />}
 
       <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />
