@@ -1,0 +1,214 @@
+'use client';
+import { useState } from 'react';
+import { SET_DEFAULTS } from '@/config/constants';
+import { COPY } from '@/config/copy';
+import { MUSCLE_LABEL } from '@/config/muscles';
+import type { Pain, SessionItemDTO, SetLog, Tech } from '@/types/contracts';
+import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
+import { useHaptics } from '@/ui/hooks/useHaptics';
+import { Button } from '@/ui/primitives/Button';
+import { Card } from '@/ui/primitives/Card';
+import { NumberStepper } from '@/ui/primitives/NumberStepper';
+import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
+import { SwapSheet } from './SwapSheet';
+
+export interface ExerciseCardProps {
+  item: SessionItemDTO;
+  disabled?: boolean;
+  onSet: (set: SetLog) => void;
+  onSwap: (fromExId: string, toExId: string) => void;
+}
+
+export function ExerciseCard({ item, disabled = false, onSet, onSwap }: ExerciseCardProps) {
+  const { vibrate } = useHaptics();
+  const timer = useRestTimer();
+  const [kg, setKg] = useState(item.prediction.kg);
+  const [reps, setReps] = useState(item.prediction.reps);
+  const [issueOpen, setIssueOpen] = useState(false);
+  const [swapOpen, setSwapOpen] = useState(false);
+  const [pain, setPain] = useState<Pain>(SET_DEFAULTS.pain);
+  const [tech, setTech] = useState<Tech>(SET_DEFAULTS.tech);
+  const [expandedDone, setExpandedDone] = useState(false);
+
+  const targetSets = item.prediction.sets;
+  const doneCount = item.done.length;
+  const completed = doneCount >= targetSets;
+
+  const logCurrentSet = () => {
+    if (disabled) return;
+    vibrate('done');
+    const setLog: SetLog = {
+      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${item.ex_id}-${Date.now()}`,
+      ex_id: item.ex_id,
+      set_idx: doneCount + 1,
+      kg,
+      reps,
+      rir: item.prediction.rir,
+      pain,
+      tech,
+      done_at: new Date().toISOString(),
+    };
+    onSet(setLog);
+    if (doneCount + 1 < targetSets) {
+      timer.start(item.plan.rest_s);
+    }
+    setPain(0);
+    setTech(4);
+    setIssueOpen(false);
+  };
+
+  if (completed && !expandedDone) {
+    const last = item.done[item.done.length - 1];
+    return (
+      <Card
+        state="solid"
+        onClick={() => setExpandedDone(true)}
+        className="flex items-center justify-between py-3 opacity-80 transition-all duration-200 cursor-pointer"
+      >
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-[#F4F4F5]">{item.name}</p>
+          <p className="text-xs tabular-nums text-[#A1A1AA]">
+            {doneCount}×{last?.reps ?? reps} · {last?.kg ?? kg} kg ✓
+          </p>
+        </div>
+        <span className="text-xs font-medium text-[#10B981]">{COPY.session.done}</span>
+      </Card>
+    );
+  }
+
+  return (
+    <>
+      <Card
+        state={item.prediction.action === 'cut_pain' ? 'fire' : undefined}
+        className="space-y-3.5 transition-all duration-200"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <SmartDisclosure
+            title={item.name}
+            trigger={
+              <div className="text-left">
+                <span className="inline-block rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-[#A1A1AA]">
+                  {MUSCLE_LABEL[item.chip]}
+                </span>
+                <h2 className="mt-1 text-base font-semibold leading-snug underline decoration-white/15 underline-offset-4">
+                  {item.name}
+                </h2>
+              </div>
+            }
+            simple={() => (
+              <div className="space-y-1.5">
+                <p>{item.layer1.tip}</p>
+                <p className="text-xs text-[#A1A1AA]">
+                  Objetivo: {targetSets} series de {item.plan.rep_min}–{item.plan.rep_max} reps.
+                </p>
+              </div>
+            )}
+            tech={() => (
+              <div className="space-y-1">
+                <p>{item.layer2.tech}</p>
+                <p className="text-[#E4E4E7]">{item.layer2.science}</p>
+              </div>
+            )}
+          />
+
+          <div className="flex items-center gap-1 pt-1" aria-label={`Series ${doneCount} de ${targetSets}`}>
+            {Array.from({ length: targetSets }, (_, i) => (
+              <span
+                key={i}
+                className={`h-2 w-2 rounded-full transition-colors ${
+                  i < doneCount ? 'bg-[#10B981]' : 'bg-white/15'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+
+        <p className="text-xs text-[#A1A1AA]">{item.prediction.reason_simple}</p>
+
+        <div className="flex items-center justify-between gap-2">
+          <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />
+          <NumberStepper label="Reps" value={reps} step={1} min={1} max={40} onChange={setReps} />
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button full size="lg" disabled={disabled} onClick={logCurrentSet}>
+            ✓ Serie {Math.min(doneCount + 1, targetSets)} de {targetSets}
+          </Button>
+          {completed && (
+            <Button variant="ghost" onClick={() => setExpandedDone(false)}>
+              Ocultar
+            </Button>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between text-xs">
+          <button
+            type="button"
+            onClick={() => setIssueOpen((v) => !v)}
+            className="text-[#71717A] hover:text-[#A1A1AA] cursor-pointer"
+          >
+            {COPY.session.somethingWrong}
+          </button>
+          {item.substitutes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSwapOpen(true)}
+              className="text-[#71717A] hover:text-[#A1A1AA] cursor-pointer"
+            >
+              {COPY.session.busy}
+            </button>
+          )}
+        </div>
+
+        {issueOpen && (
+          <div className="space-y-2 rounded-xl border border-white/[0.06] bg-black/35 p-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[#A1A1AA]">Dolor articular (0–3):</span>
+              <div className="flex gap-1">
+                {([0, 1, 2, 3] as Pain[]).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPain(p)}
+                    className={`h-8 w-8 rounded-lg border cursor-pointer ${
+                      pain === p ? 'border-[#F59E0B] text-[#F59E0B]' : 'border-white/10 text-[#A1A1AA]'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[#A1A1AA]">Calidad técnica (1–5):</span>
+              <div className="flex gap-1">
+                {([1, 2, 3, 4, 5] as Tech[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTech(t)}
+                    className={`h-8 w-8 rounded-lg border cursor-pointer ${
+                      tech === t ? 'border-[#10B981] text-[#10B981]' : 'border-white/10 text-[#A1A1AA]'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <SwapSheet
+        open={swapOpen}
+        onClose={() => setSwapOpen(false)}
+        exerciseName={item.name}
+        substitutes={item.substitutes}
+        onSwap={(toId) => onSwap(item.ex_id, toId)}
+      />
+    </>
+  );
+}
