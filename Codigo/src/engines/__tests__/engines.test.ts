@@ -61,6 +61,16 @@ describe('math & BaselineEngine', () => {
     const fromMem = mEng.compute({ exercise: press, memory: mem, target: { reps: 10, rir: 2 } });
     expect(fromMem.source).toBe('memory');
     expect(fromMem.kg).toBe(25);
+
+    const adaptive = new AdaptiveEngine({ today: '2026-12-14' });
+    const firstSessionPred = adaptive.predict(
+      makeItem({ rep_min: 10, rep_max: 12, rir: 2 }),
+      mem,
+      fromMem.kg,
+      { is_deload: false, step_kg: press.step_kg, substitutes: [] },
+    );
+    expect(firstSessionPred.kg).toBe(25);
+    expect(firstSessionPred.action).toBe('new');
   });
 });
 

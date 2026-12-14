@@ -44,7 +44,7 @@ export class BaselineEngine extends BaseEngine<BaselineConfig, BaselineInput, Ba
       slope: 0,
       sd: 0,
       last_kg: kg,
-      last_reps: [reps],
+      last_reps: [],
       last_rir: rir,
       last_pain: 0,
       last_tech: 4,

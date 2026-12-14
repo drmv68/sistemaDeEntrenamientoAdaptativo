@@ -10,7 +10,12 @@ import type { Plan, SessionLog, UserPublic } from '@/types/contracts';
 import { emptyUserState } from '@/types/contracts';
 
 const vacBuf = readFileSync(join(process.cwd(), 'data', 'plans', 'vacacional_8s.xlsx'));
-const vacPlan: Plan = parseAndValidateExcel(vacBuf, CATALOG_BY_ID).plan!;
+const vacParsed = parseAndValidateExcel(vacBuf, CATALOG_BY_ID);
+const vacPlan: Plan = vacParsed.plan!;
+const mergedExercises = new Map([
+  ...CATALOG_BY_ID.entries(),
+  ...vacParsed.exercises.map((e) => [e.id, e] as const),
+]);
 
 const mockUser: UserPublic = {
   id: 'dani',
@@ -46,7 +51,7 @@ vi.mock('@/services/userRepo', () => ({
       storedLogs = [full, ...storedLogs.filter((l) => !(l.session_date === full.session_date && l.day_key === full.day_key))];
       return full;
     }),
-    getExercises: vi.fn(async () => new Map(CATALOG_BY_ID)),
+    getExercises: vi.fn(async () => new Map(mergedExercises)),
   },
 }));
 
