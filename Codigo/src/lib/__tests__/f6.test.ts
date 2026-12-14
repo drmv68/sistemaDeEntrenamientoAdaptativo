@@ -78,12 +78,12 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     savedState = { ...mockUser.state_obj, e1rm_map: {}, deload_flag: false, deload_until: null };
   });
 
-  it('arma sesión doble del lunes con clima y cierre idempotente actualizando e1RM', async () => {
+  it('arma sesión doble del lunes sin esperar al clima y cierre idempotente actualizando e1RM', async () => {
     // 2026-12-14 es lunes: debe traer lun_am y lun_pm
     const session = await sessionService.getToday('dani', { date: '2026-12-14', dayKey: 'lun_am' });
     expect(session.week).toBe(1);
     expect(session.sibling_days).toEqual(['lun_am', 'lun_pm']);
-    expect(session.extras.hot).toBe(true);
+    expect(session.extras).toEqual({});
     expect(session.items.length).toBeGreaterThan(0);
 
     const firstEx = session.items[0]!;

@@ -11,6 +11,9 @@ export function Account({id, admin, children}: {id:string; admin:boolean; childr
   const [ready, setReady] = useState('');
   useEffect(() => {
     setAccount(id);
+    if ('serviceWorker' in navigator && process.env.NODE_ENV==='production' && navigator.onLine) {
+      void navigator.serviceWorker.register('/sw.js').then(reg=>reg.active?.postMessage('refresh')).catch(()=>{});
+    }
     const timer = setTimeout(() => setReady(id), 0);
     const reload = (event: StorageEvent) => {
       if (event.key === 'gym.account' && event.newValue !== id) location.reload();

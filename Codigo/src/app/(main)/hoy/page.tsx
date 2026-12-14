@@ -23,6 +23,23 @@ export default function HoyPage() {
   const { data: session, loading, error, mutate, refetch } = useApi<SessionDTO>(path);
 
 
+  const [extras,setExtras]=useState<{date:string;hot?:boolean;holiday?:string}>();
+  const date=session?.date;
+  useEffect(()=>{
+    if(!date || !navigator.onLine) return;
+    const controller=new AbortController();
+    const opts={signal:controller.signal, priority:'low' as const};
+    const timer=setTimeout(()=>{
+      void api<{hot:boolean}|null>('/api/proxy/weather',opts).then(res=>{
+        if(!controller.signal.aborted && res.ok && res.data?.hot) setExtras(prev=>({...prev,date,hot:true}));
+      });
+      void api<string|null>('/api/proxy/holidays?date='+date,opts).then(res=>{
+        if(!controller.signal.aborted && res.ok && res.data) setExtras(prev=>({...prev,date,holiday:res.data ?? undefined}));
+      });
+    },350);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[date]);
+
   const [closing, setClosing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [queued, setQueued] = useState(0);
@@ -162,7 +179,7 @@ export default function HoyPage() {
   return (
     <main className="space-y-4">
       <SessionHeader
-        session={session}
+        session={extras?.date===session.date ? {...session,extras} : session}
         doneSets={doneSets}
         totalSets={totalSets}
         onSelectDay={(dk) => setDayParam(dk)}

@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { todayBogota } from '@/lib/calendar';
 import { pendingCount } from '@/lib/offlineQueue';
 import { CACHE_PREFIX } from '@/config/constants';
 import { api, account } from '@/lib/apiClient';
@@ -48,11 +49,13 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
     abortRef.current = ac;
 
     const key = account + ':' + path;
-    const cached = account ? readCached<T>(key) : null;
+    const value = account ? readCached<T>(key) : null;
+    const cached = path.startsWith('/api/session') && (value as {date?:string}|null)?.date !== todayBogota() ? null : value;
     if (cached !== null) {
       setData(cached);
       setLoading(false);
     } else {
+      setData(null);
       setLoading(true);
     }
 

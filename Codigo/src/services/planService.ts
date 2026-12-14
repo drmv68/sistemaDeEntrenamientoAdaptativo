@@ -19,8 +19,11 @@ export type LightEdit =
   | { type: 'step'; ex_id: string; step: number }
   | { type: 'move_day'; from: string; to: string };
 
+const cache=new Map<string,{plan:Plan;until:number}>();
 export const planService = {
   async getPlan(planId: string): Promise<Plan | null> {
+    const saved=cache.get(planId);
+    if(saved && saved.until>Date.now()) return saved.plan;
     const db = getSupabase();
     const { data, error } = await db
       .from('plans')
@@ -28,6 +31,10 @@ export const planService = {
       .eq('id', planId)
       .maybeSingle();
     if (error) throw error;
+    if(data) {
+      if(cache.size>=12) cache.delete(cache.keys().next().value!);
+      cache.set(planId,{plan:data as Plan,until:Date.now()+300_000});
+    }
     return (data as Plan | null) ?? null;
   },
 
@@ -35,7 +42,7 @@ export const planService = {
     const db = getSupabase();
     const res = await db
       .from('plans')
-      .select('id,title,weeks_total,plan_obj')
+      .select('id,title,weeks_total,description:plan_obj->>description')
       .order('created_at', { ascending: true });
     if (res.error) throw res.error;
     let data = res.data;
@@ -44,7 +51,7 @@ export const planService = {
       await this.seedDefaults();
       const retry = await db
         .from('plans')
-        .select('id,title,weeks_total,plan_obj')
+        .select('id,title,weeks_total,description:plan_obj->>description')
         .order('created_at', { ascending: true });
       if (retry.error) throw retry.error;
       data = retry.data ?? [];
@@ -55,13 +62,13 @@ export const planService = {
     const start = user?.state_obj.plan_start_date ?? null;
     const today = todayBogota();
 
-    return (data as Plan[]).map((p) => {
+    return data.map((p) => {
       const finished = Boolean(p.id===activeId && start && weekOf(start,today)>p.weeks_total);
       const active = p.id === activeId && !finished;
       return {
         id: p.id,
         title: p.title,
-        description: p.plan_obj.description ?? '',
+        description: String(p.description ?? ''),
         weeks_total: p.weeks_total,
         finished, active,
         current_week: active && start ? Math.min(p.weeks_total, weekOf(start, today)) : null,

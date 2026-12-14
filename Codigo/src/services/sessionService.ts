@@ -19,7 +19,6 @@ import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { dayKeysFor, dayLabelFor, todayBogota, weekOf } from '@/lib/calendar';
 import { belongs,catalog } from '@/lib/cycle';
 import { AppError } from '@/lib/http';
-import { externalService } from '@/services/externalService';
 import { planService } from '@/services/planService';
 import { userRepo } from '@/services/userRepo';
 import type {
@@ -225,11 +224,9 @@ export const sessionService = {
     const dayKey =
       opts?.dayKey && siblingDays.includes(opts.dayKey) ? opts.dayKey : siblingDays[0]!;
 
-    const [logs, exercises, holidayRes, weatherRes] = await Promise.all([
+    const [logs, exercises] = await Promise.all([
       userRepo.getLogs(userId, { date }),
       userRepo.getExercises(),
-      externalService.getHolidayForDate(date).catch(() => null),
-      externalService.getWeather().catch(() => null),
     ]);
 
     const log = logs.find((l) => belongs(l,user.state_obj) && l.session_date === date && l.day_key === dayKey);
@@ -252,10 +249,7 @@ export const sessionService = {
       checkin: log?.log_obj.reported ? log.log_obj.checkin : undefined,
       run_id: user.state_obj.run_id ?? plan.id,
       items,
-      extras: {
-        ...(holidayRes ? { holiday: holidayRes } : {}),
-        ...(weatherRes?.hot ? { hot: true } : {}),
-      },
+      extras: {},
       plan_finished: false,
     };
   },
