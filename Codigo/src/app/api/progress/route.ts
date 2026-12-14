@@ -13,7 +13,7 @@ const WeightSchema = z.object({
 export const GET = withErrors(async (req: Request) => {
   const userId = await requireUserId(req);
   const data = await progressService.get(userId);
-  return ok(data, 200, { 'Cache-Control': 'private, max-age=60' });
+  return ok(data, 200, { 'Cache-Control': 'private, no-store' });
 });
 
 export const PATCH = withErrors(async (req: Request) => {

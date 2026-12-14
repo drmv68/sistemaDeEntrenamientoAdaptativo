@@ -20,24 +20,9 @@ function getSecret(): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
-export async function hashPassword(plain: string): Promise<string> {
-  return bcrypt.hash(plain, 10);
-}
-
-const BCRYPT_PREFIX = /^\$2[aby]\$\d{2}\$/;
-
-export async function verifyPassword(
-  plain: string,
-  storedHash: string,
-): Promise<{ ok: boolean; upgrade: boolean }> {
-  if (storedHash.startsWith('plain:')) {
-    return { ok: plain === storedHash.slice(6), upgrade: true };
-  }
-  if (!BCRYPT_PREFIX.test(storedHash)) {
-    return { ok: plain === storedHash, upgrade: true };
-  }
-  const ok = await bcrypt.compare(plain, storedHash);
-  return { ok, upgrade: false };
+export async function verifyPassword(plain: string, hash: string) {
+  if (Buffer.byteLength(plain) > 72 || !/^\$2[aby]\$\d{2}\$.{53}$/.test(hash)) return false;
+  return bcrypt.compare(plain, hash);
 }
 
 export async function signSession(payload: SessionPayload): Promise<string> {

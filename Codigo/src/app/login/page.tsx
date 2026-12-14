@@ -1,12 +1,10 @@
 'use client';
-import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { COPY } from '@/config/copy';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 
 export default function LoginPage() {
-  const router = useRouter();
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -27,8 +25,7 @@ export default function LoginPage() {
         setError(json.error?.message ?? COPY.login.error);
         return;
       }
-      router.replace('/hoy');
-      router.refresh();
+      window.location.replace('/hoy');
     } catch {
       setError(COPY.errors.generic);
     } finally {

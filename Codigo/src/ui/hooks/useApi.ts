@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CACHE_PREFIX } from '@/config/constants';
-import { api } from '@/lib/apiClient';
+import { api, account } from '@/lib/apiClient';
 
 const memCache = new Map<string, unknown>();
 
@@ -46,7 +46,8 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
     const ac = new AbortController();
     abortRef.current = ac;
 
-    const cached = readCached<T>(path);
+    const key = account + ':' + path;
+    const cached = account ? readCached<T>(key) : null;
     if (cached !== null) {
       setData(cached);
       setLoading(false);
@@ -58,7 +59,7 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
     if (ac.signal.aborted) return;
 
     if (res.ok) {
-      writeCached(path, res.data);
+      if (account) writeCached(key, res.data);
       setData(res.data);
       setError(null);
     } else if (res.error.code !== 'aborted') {
@@ -91,7 +92,7 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
     (updater: T | ((prev: T | null) => T | null)) => {
       setData((prev) => {
         const next = typeof updater === 'function' ? (updater as (p: T | null) => T | null)(prev) : updater;
-        if (path && next !== null) writeCached(path, next);
+        if (account && path && next !== null) writeCached(account + ':' + path, next);
         return next;
       });
     },

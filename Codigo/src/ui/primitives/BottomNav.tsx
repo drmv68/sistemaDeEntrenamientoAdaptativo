@@ -1,4 +1,5 @@
 'use client';
+import { Logout } from '@/ui/Account';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { COPY } from '@/config/copy';
@@ -44,6 +45,7 @@ export function BottomNav() {
             </Link>
           );
         })}
+        <Logout />
       </div>
     </nav>
   );

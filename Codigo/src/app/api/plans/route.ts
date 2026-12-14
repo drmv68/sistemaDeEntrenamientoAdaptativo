@@ -1,3 +1,4 @@
+import { canPublish } from '@/lib/access';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { templateSpec, templateWorkbook } from '@/lib/excelPlanParser';
@@ -49,7 +50,8 @@ export const GET = withErrors(async (req: Request) => {
 });
 
 export const POST = withErrors(async (req: Request) => {
-  await requireUserId(req);
+  const id = await requireUserId(req);
+  if (!canPublish(id)) return fail('forbidden', 'Solo el administrador puede publicar planes.', 403);
   const form = await req.formData();
   const file = form.get('file');
   const replace = form.get('replace') === 'true';

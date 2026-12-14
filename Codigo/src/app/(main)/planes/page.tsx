@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { useAccount } from '@/ui/Account';
 import { COPY } from '@/config/copy';
 import type { PlanCardDTO } from '@/types/contracts';
 import { CalibrateSheet } from '@/ui/features/CalibrateSheet';
@@ -9,6 +10,7 @@ import { Button } from '@/ui/primitives/Button';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 
 export default function PlanesPage() {
+  const { admin } = useAccount();
   const [plans, setPlans] = useState<PlanCardDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [activating, setActivating] = useState<string | null>(null);
@@ -96,7 +98,7 @@ export default function PlanesPage() {
         </section>
       )}
 
-      <ExcelImporter onImported={loadPlans} />
+      {admin && <ExcelImporter onImported={loadPlans} />}
 
       <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />
     </main>

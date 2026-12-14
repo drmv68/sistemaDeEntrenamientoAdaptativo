@@ -1,6 +1,6 @@
 'use client';
 import { QUEUE_KEY } from '@/config/constants';
-import { api } from '@/lib/apiClient';
+import { api, account } from '@/lib/apiClient';
 
 export interface QueuedMutation {
   id: string;
@@ -15,7 +15,7 @@ const TRANSIENT_CODES = new Set(['network', 'timeout', 'http_500', 'http_502', '
 function readQueue(): QueuedMutation[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(QUEUE_KEY);
+    const raw = window.localStorage.getItem(QUEUE_KEY + ':' + account);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as QueuedMutation[]) : [];
@@ -27,7 +27,7 @@ function readQueue(): QueuedMutation[] {
 function writeQueue(items: QueuedMutation[]): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
+    window.localStorage.setItem(QUEUE_KEY + ':' + account, JSON.stringify(items));
   } catch {
     // Silencioso si localStorage está lleno o bloqueado
   }

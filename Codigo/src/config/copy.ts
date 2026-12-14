@@ -47,10 +47,10 @@ export const COPY = {
   timer: { rest: 'Descanso', add: '+15 s', skip: 'Saltar' },
   login: {
     title: 'Bienvenido',
-    name: 'Tu nombre',
+    name: 'ID o nombre único',
     password: 'Contraseña',
     enter: 'Entrar',
-    error: 'Nombre o contraseña incorrectos',
+    error: 'Usuario o contraseña incorrectos',
   },
   plans: {
     activate: 'Activar plan',

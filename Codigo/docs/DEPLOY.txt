@@ -5,10 +5,7 @@ GUÍA RÁPIDA DE DESPLIEGUE (Supabase + Vercel + Celular)
    - Crea un proyecto en Supabase.
    - Abre SQL Editor y ejecuta completo: Codigo/supabase/schema.sql
    - Luego ejecuta completo: Codigo/supabase/seed.sql (carga los 29 ejercicios).
-   - Inserta tu usuario inicial en SQL Editor:
-     insert into public.users (id, name, sex, pass_hash, weight_kg, height_cm, level)
-     values ('1001', 'Daniel', 'M', 'plain:TuClaveInicial', 78, 180, 'intermedio');
-     (En el primer login la app reemplaza "plain:..." por hash bcrypt automáticamente.)
+   - Crea cuentas manualmente en public.users con pass_hash bcrypt. Ver docs/ACCESO.md.
 
 2. VARIABLES DE ENTORNO
    Copia Codigo/.env.example en Codigo/.env.local (local) y en Vercel > Settings > Environment Variables:

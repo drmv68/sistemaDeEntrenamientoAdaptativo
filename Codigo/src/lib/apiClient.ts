@@ -1,5 +1,8 @@
 import type { ApiResult } from '@/types/contracts';
 
+export let account = '';
+export function setAccount(scope: string) { account = scope; }
+
 const REQUEST_TIMEOUT_MS = 8000;
 
 export async function api<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
@@ -15,6 +18,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<ApiResul
 
   try {
     const headers = new Headers(init?.headers);
+    if (account) headers.set('x-gym-account', account);
     if (typeof init?.body === 'string' && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
