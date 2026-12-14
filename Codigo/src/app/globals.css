@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #09090B;
+  --card: #121216;
+  --card-hi: #18181D;
+  --border: rgba(255, 255, 255, 0.07);
+  --text: #F4F4F5;
+  --muted: #A1A1AA;
+  --faint: #52525B;
+  --fire: #F59E0B;
+  --solid: #10B981;
+  --tired: #8B5CF6;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
