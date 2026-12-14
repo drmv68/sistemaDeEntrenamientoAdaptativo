@@ -1,0 +1,136 @@
+'use client';
+import { useState, type ChangeEvent } from 'react';
+import { COPY } from '@/config/copy';
+import { Button } from '@/ui/primitives/Button';
+import { Card } from '@/ui/primitives/Card';
+
+export interface ExcelImporterProps {
+  onImported: () => void;
+}
+
+interface TemplateInfo {
+  sheets: { name: string; columns: string[] }[];
+}
+
+export function ExcelImporter({ onImported }: ExcelImporterProps) {
+  const [open, setOpen] = useState(false);
+  const [spec, setSpec] = useState<TemplateInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string; warnings?: string[] } | null>(null);
+
+  const toggleOpen = async () => {
+    const next = !open;
+    setOpen(next);
+    if (next && !spec) {
+      try {
+        const res = await fetch('/api/plans?template=info');
+        const json = (await res.json()) as { ok: boolean; data?: TemplateInfo };
+        if (json.ok && json.data) setSpec(json.data);
+      } catch {
+        // Silencioso en modo offline
+      }
+    }
+  };
+
+  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/plans', { method: 'POST', body: form });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { plan_id: string; warnings: string[] };
+        error?: { message: string };
+      };
+      if (!json.ok) {
+        setStatus({ ok: false, text: json.error?.message ?? COPY.errors.generic });
+        return;
+      }
+      setStatus({
+        ok: true,
+        text: `Plan "${json.data?.plan_id}" guardado para todos.`,
+        warnings: json.data?.warnings,
+      });
+      onImported();
+    } catch {
+      setStatus({ ok: false, text: COPY.errors.generic });
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  if (!open) {
+    return (
+      <Button full variant="ghost" onClick={toggleOpen}>
+        + {COPY.plans.import}
+      </Button>
+    );
+  }
+
+  return (
+    <Card elevated className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold">{COPY.plans.import}</h2>
+        <button type="button" onClick={() => setOpen(false)} className="text-xs text-[#A1A1AA] cursor-pointer">
+          Cerrar
+        </button>
+      </div>
+
+      {spec && (
+        <div className="space-y-2 rounded-xl border border-white/[0.06] bg-black/35 p-3 text-xs">
+          <p className="font-medium text-[#E4E4E7]">Tu Excel debe tener estas 3 hojas:</p>
+          {spec.sheets.map((s) => (
+            <div key={s.name} className="space-y-0.5">
+              <p className="font-semibold text-[#10B981]">{s.name}</p>
+              <p className="text-[11px] text-[#A1A1AA] break-words">{s.columns.join(' · ')}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <a
+          href="/api/plans?template=download"
+          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-xs font-medium text-[#F4F4F5] hover:bg-white/10"
+        >
+          {COPY.plans.template} (.xlsx)
+        </a>
+
+        <label className="inline-flex min-h-[46px] cursor-pointer items-center justify-center rounded-xl bg-[#10B981] px-4 text-sm font-semibold text-[#09090B]">
+          <span>{busy ? 'Validando...' : 'Subir archivo Excel'}</span>
+          <input
+            type="file"
+            accept=".xlsx,.xls"
+            disabled={busy}
+            onChange={handleFile}
+            className="hidden"
+          />
+        </label>
+      </div>
+
+      {status && (
+        <div
+          className={`rounded-xl border p-3 text-xs ${
+            status.ok
+              ? 'border-[#10B981]/35 bg-[#10B981]/10 text-[#6EE7B7]'
+              : 'border-[#EF4444]/35 bg-[#EF4444]/10 text-[#FCA5A5]'
+          }`}
+        >
+          <p>{status.text}</p>
+          {status.warnings && status.warnings.length > 0 && (
+            <ul className="mt-1 list-disc pl-4 text-[#FCD34D]">
+              {status.warnings.slice(0, 4).map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
