@@ -16,8 +16,6 @@ schema.sql (pegar en Supabase > SQL Editor):
         unique(user_id, session_date, day_key))
   indice logs(user_id, session_date desc). Trigger updated_at en users.
   ALTER TABLE ... ENABLE ROW LEVEL SECURITY en las 4 (sin politicas = cliente anonimo bloqueado).
-  Comentario al final con ejemplo:
-  INSERT INTO users(id,name,sex,pass_hash,weight_kg,height_cm,level)
-  VALUES('1075000000','Nombre Apellido','M','plain:1234',78,180,'intermedio');
+  Crear usuarios con hashes bcrypt siguiendo docs/ACCESO.md.
 seed.sql: INSERT del catalogo base de ejercicios (copiar de src/config/exerciseCatalog.ts). Los planes
   se cargan con el importador (/planes) o con planService.seedDefaults().

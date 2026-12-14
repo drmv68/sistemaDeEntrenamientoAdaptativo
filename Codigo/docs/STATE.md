@@ -1,3 +1,6 @@
+# Estado actual
+Consulta docs/ACCESO.md y docs/QA.md para el despliegue actual. Las fases F0–F7 de abajo son el registro histórico y no sustituyen estas guías.
+
 # STATE — bitácora viva (la IA la actualiza al cerrar cada tarea, máx. 5 líneas por entrada)
 
 ## Fases
@@ -19,6 +22,3 @@
 - F5: `calendar.ts`, `excelPlanParser.ts`, `planService.ts`, `/api/plans`, `seed.sql` (29 ejercicios), `vacacional_8s.xlsx` (doble lunes), `alta_densidad_16s.xlsx` (4 mesociclos) y `/planes` con `PlanCard`, `ExcelImporter` y `CalibrateSheet`.
 - F6: `sessionService`, `progressService`, `externalService`, `/api/{session,progress,proxy/[service]}`, `apiClient`, `offlineQueue`, `useApi` y `/hoy` + `/progreso` conectados con optimismo UI y cola offline.
 - F7: PWA instalable (`manifest.json`, `icons/icon.svg`, `icon-maskable.svg`, metadata Apple Web App), cabeceras de seguridad en `next.config.ts`, auditoría cliente/servidor sin fugas, guía `docs/DEPLOY.txt` y build de producción limpio.
-
-## Pendientes / bugs conocidos
-- Ninguno pendiente en código; listo para configurar variables en Vercel/Supabase y usar en celular.

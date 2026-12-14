@@ -1,7 +1,9 @@
 import type { ApiResult } from '@/types/contracts';
 
 export let account = '';
-export function setAccount(scope: string) { account = scope; }
+export function setAccount(scope: string) {
+  account = scope;
+}
 
 const REQUEST_TIMEOUT_MS = 8000;
 
@@ -46,7 +48,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<ApiResul
       ok: false,
       error: {
         code: aborted ? (extSignal?.aborted ? 'aborted' : 'timeout') : 'network',
-        message: aborted ? 'La conexión tardó demasiado.' : 'Sin conexión. Se guardará para sincronizar luego.',
+        message: aborted
+          ? 'La conexión tardó demasiado.'
+          : 'Sin conexión. Se guardará para sincronizar luego.',
       },
     };
   } finally {

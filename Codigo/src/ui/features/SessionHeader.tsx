@@ -11,28 +11,21 @@ export interface SessionHeaderProps {
   onSelectDay?: (dayKey: string) => void;
 }
 
-export function SessionHeader({
-  session,
-  doneSets,
-  totalSets,
-  onSelectDay,
-}: SessionHeaderProps) {
+export function SessionHeader({ session, doneSets, totalSets, onSelectDay }: SessionHeaderProps) {
   const ratio = totalSets > 0 ? doneSets / totalSets : 0;
 
   return (
     <header className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-xs text-[#A1A1AA]">
-            {COPY.session.week(session.week, session.weeks_total)}
-          </p>
+          <p className="text-xs text-[#A1A1AA]">{COPY.session.week(session.week, session.weeks_total)}</p>
           <h1 className="text-xl font-semibold tracking-tight">{session.day_label}</h1>
         </div>
         <ProgressRing value={ratio} size={48} label={`${doneSets}/${totalSets}`} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {session.status && <StatusPill status={session.status} />}
+        {!session.closed && session.status && <StatusPill status={session.status} />}
         {session.is_deload && (
           <span className="rounded-full border border-[#8B5CF6]/40 bg-[#8B5CF6]/15 px-3 py-1 text-xs text-[#C4B5FD]">
             {COPY.session.deload}

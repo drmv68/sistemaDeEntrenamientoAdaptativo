@@ -31,6 +31,18 @@ function writeCached<T>(key: string, value: T): void {
   }
 }
 
+export function clearAccountCache() {
+  const prefix = account + ':';
+  for (const key of memCache.keys()) if (key.startsWith(prefix)) memCache.delete(key);
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith(CACHE_PREFIX + prefix)) window.localStorage.removeItem(key);
+    }
+  } catch {
+    /* Caché no disponible */
+  }
+}
+
 export interface UseApiOptions {
   revalidateOnFocus?: boolean;
 }
@@ -50,7 +62,10 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
 
     const key = account + ':' + path;
     const value = account ? readCached<T>(key) : null;
-    const cached = path.startsWith('/api/session') && (value as {date?:string}|null)?.date !== todayBogota() ? null : value;
+    const cached =
+      path.startsWith('/api/session') && (value as { date?: string } | null)?.date !== todayBogota()
+        ? null
+        : value;
     if (cached !== null) {
       setData(cached);
       setLoading(false);
@@ -64,6 +79,10 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
     if (ac.signal.aborted) return;
     if (res.ok && cached && pendingCount() && path.startsWith('/api/session')) return;
 
+    if (!res.ok && res.error.code === 'unauthorized') {
+      location.replace('/login');
+      return;
+    }
     if (res.ok) {
       if (account) writeCached(key, res.data);
       setData(res.data);

@@ -18,11 +18,7 @@ export function ok<T>(data: T, status = 200, headers?: HeadersInit): NextRespons
   return NextResponse.json({ ok: true, data }, { status, headers });
 }
 
-export function fail(
-  code: string,
-  message: string,
-  status = 400,
-): NextResponse<ApiResult<never>> {
+export function fail(code: string, message: string, status = 400): NextResponse<ApiResult<never>> {
   return NextResponse.json({ ok: false, error: { code, message } }, { status });
 }
 

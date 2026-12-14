@@ -84,12 +84,13 @@ export const externalService = {
 };
 
 // Consultar únicamente términos del catálogo, sin perfil, cargas ni identificadores de usuario.
-export async function wgerGuide(term:string){
-  const name=term.trim().replace(/\b\w/g,c=>c.toUpperCase());
-  const translations=await fetchJson<{results:{name:string;exercise:number}[]}>(
-    'https://wger.de/api/v2/exercise-translation/?language=2&limit=1&name='+encodeURIComponent(name),
-    CACHE_TTL_S.media);
-  const row=translations?.results?.[0];
-  if(!row || row.name.toLowerCase()!==name.toLowerCase() || !Number.isInteger(row.exercise)) return null;
-  return {name:row.name,url:'https://wger.de/en/exercise/'+row.exercise+'/view/'};
+export async function wgerGuide(term: string) {
+  const name = term.trim().replace(/\b\w/g, (c) => c.toUpperCase());
+  const translations = await fetchJson<{ results: { name: string; exercise: number }[] }>(
+    'https://wger.de/api/v2/exercise-translation/?language=2&limit=1&name=' + encodeURIComponent(name),
+    CACHE_TTL_S.media,
+  );
+  const row = translations?.results?.[0];
+  if (!row || row.name.toLowerCase() !== name.toLowerCase() || !Number.isInteger(row.exercise)) return null;
+  return { name: row.name, url: 'https://wger.de/en/exercise/' + row.exercise + '/view/' };
 }

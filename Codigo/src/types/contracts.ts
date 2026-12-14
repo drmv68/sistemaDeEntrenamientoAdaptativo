@@ -5,8 +5,7 @@ export type { MuscleId } from '@/config/muscles';
 export type Sex = 'M' | 'F';
 export type Level = 'novato' | 'intermedio' | 'avanzado';
 export type Readiness = 'fire' | 'solid' | 'tired';
-export type Technique =
-  | 'normal' | 'myo_reps' | 'rest_pause' | 'cluster' | 'drop_set' | 'stretched_partials';
+export type Technique = 'normal' | 'myo_reps' | 'rest_pause' | 'cluster' | 'drop_set' | 'stretched_partials';
 export type Priority = 1 | 2 | 3;
 export type Pain = 0 | 1 | 2 | 3;
 export type Tech = 1 | 2 | 3 | 4 | 5;
@@ -37,7 +36,7 @@ export interface UserState {
   active_plan_id: string | null;
   plan_start_date: string | null;
   e1rm_map: Record<string, ExerciseMemory>;
-  temporary?: { date:string; swaps:Record<string,string> };
+  temporary?: { date: string; swaps: Record<string, string> };
   custom_swaps: Record<string, string>; // ex_id original -> sustituto
   step_overrides: Record<string, number>;
   day_moves: Record<string, string>; // fecha original -> fecha nueva
@@ -133,6 +132,8 @@ export interface LogObj {
   run_id?: string;
   reported?: boolean;
   pending_close?: boolean;
+  receipt?: string;
+  prior?: { memory: Record<string, ExerciseMemory>; flag: boolean; until: string | null };
   sets: SetLog[];
   checkin: CheckIn;
   body_kg?: number;
@@ -152,8 +153,7 @@ export interface SessionLog {
 }
 
 // ---------- Motores / DTOs ----------
-export type PredictionAction =
-  | 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
+export type PredictionAction = 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
 
 export interface Prediction {
   kg: number;
@@ -180,9 +180,10 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
-  summary?: ReturnType<typeof import('@/engines/summary').weeklySummary> & { records?:string[] };
+  summary?: ReturnType<typeof import('@/engines/summary').weeklySummary> & { records?: string[] };
   run_id?: string;
   closed?: boolean;
+  correctable?: boolean;
   checkin?: CheckIn;
   date: string;
   week: number;
@@ -245,9 +246,7 @@ export interface PlanCardDTO {
   current_week: number | null;
 }
 
-export type ApiResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: { code: string; message: string } };
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
 export const emptyUserState = (): UserState => ({
   active_plan_id: null,

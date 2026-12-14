@@ -1,8 +1,7 @@
 MODULO: src/lib/ — utilidades de infraestructura.
 supabase.ts (F4, SOLO servidor; primera linea `import 'server-only'`): createClient(URL, SERVICE_ROLE_KEY,
   {auth:{persistSession:false}}) singleton perezoso. Lanza error claro si faltan env vars.
-auth.ts (F4, servidor): hashPassword (bcrypt 10), verifyPassword(plain, hash): si hash empieza "plain:" compara
-  texto y devuelve {ok, upgrade:true}; signSession({sub,name,sex}) JWT HS256 (jose) exp JWT_DAYS;
+auth.ts (F4, servidor): verifyPassword solo acepta bcrypt y devuelve boolean; signSession({sub,name,sex}) JWT HS256 (jose) exp JWT_DAYS;
   readSession(req|cookies) → payload|null; setSessionCookie(res) httpOnly, secure (en prod), sameSite lax,
   path /, maxAge; clearSessionCookie.
 http.ts (F4, servidor): ok(data) / fail(code,message,status) → NextResponse ApiResult; requireUser(req) →

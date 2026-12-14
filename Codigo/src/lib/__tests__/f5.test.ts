@@ -6,13 +6,7 @@ import { join } from 'node:path';
 import * as XLSX from 'xlsx';
 import { CATALOG_BY_ID } from '@/config/exerciseCatalog';
 import { parseAndValidateExcel, templateWorkbook } from '@/lib/excelPlanParser';
-import {
-  dayKeysFor,
-  dayLabelFor,
-  isoWeekday,
-  mondayOfWeek,
-  weekOf,
-} from '@/lib/calendar';
+import { dayKeysFor, dayLabelFor, isoWeekday, mondayOfWeek, weekOf } from '@/lib/calendar';
 
 describe('F5 — excelPlanParser', () => {
   it('parsea vacacional_8s.xlsx sin errores', () => {
@@ -59,12 +53,31 @@ describe('F5 — excelPlanParser', () => {
 
   it('reporta errores claros con hoja, fila y columna si el Excel es inválido', () => {
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['clave', 'valor'], ['plan_id', 'x']]), 'META');
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ['clave', 'valor'],
+        ['plan_id', 'x'],
+      ]),
+      'META',
+    );
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['ex_id', 'nombre']]), 'EJERCICIOS');
     XLSX.utils.book_append_sheet(
       wb,
       XLSX.utils.aoa_to_sheet([
-        ['semana', 'dia_turno', 'orden', 'ex_id', 'series', 'reps_min', 'reps_max', 'rir', 'descanso_seg', 'tempo', 'tecnica'],
+        [
+          'semana',
+          'dia_turno',
+          'orden',
+          'ex_id',
+          'series',
+          'reps_min',
+          'reps_max',
+          'rir',
+          'descanso_seg',
+          'tempo',
+          'tecnica',
+        ],
         ['1', 'lun', 1, 'no_existe', 3, 12, 8, 1, 30, '', 'otra'],
       ]),
       'RUTINA',
@@ -104,9 +117,9 @@ describe('F5 — calendar helpers', () => {
 
 import { storageKey, belongs } from '@/lib/cycle';
 import { emptyUserState, type SessionLog } from '@/types/contracts';
-it('no mezcla ciclos del mismo plan en la misma fecha',()=>{
-  expect(storageKey('lun_am','b')).not.toBe(storageKey('lun_am','a'));
+it('no mezcla ciclos del mismo plan en la misma fecha', () => {
+  expect(storageKey('lun_am', 'b')).not.toBe(storageKey('lun_am', 'a'));
   expect(storageKey('lun_am')).toBe('lun_am');
-  const log={plan_id:'a',log_obj:{run_id:'old'}} as SessionLog;
-  expect(belongs(log,{...emptyUserState(),active_plan_id:'a',run_id:'new'})).toBe(false);
+  const log = { plan_id: 'a', log_obj: { run_id: 'old' } } as SessionLog;
+  expect(belongs(log, { ...emptyUserState(), active_plan_id: 'a', run_id: 'new' })).toBe(false);
 });

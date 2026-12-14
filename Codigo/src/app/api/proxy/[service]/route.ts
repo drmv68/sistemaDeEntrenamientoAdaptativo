@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CACHE_TTL_S } from '@/config/constants';
 import { AppError, ok, withErrors } from '@/lib/http';
-import { externalService,wgerGuide } from '@/services/externalService';
+import { externalService, wgerGuide } from '@/services/externalService';
 
 export const runtime = 'nodejs';
 
@@ -11,9 +11,15 @@ const WeatherQuery = z.object({
 });
 
 const HolidaysQuery = z.object({
-  country: z.string().regex(/^[A-Z]{2}$/i).default('CO'),
+  country: z
+    .string()
+    .regex(/^[A-Z]{2}$/i)
+    .default('CO'),
   year: z.coerce.number().int().min(2020).max(2050).optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
 
 const MediaQuery = z.object({
@@ -45,8 +51,8 @@ export const GET = withErrors(async (req: Request, ctx: { params: Promise<{ serv
     });
   }
 
-  if(service==='wger'){
-    const {q}=MediaQuery.parse(sp);
+  if (service === 'wger') {
+    const { q } = MediaQuery.parse(sp);
     return ok(await wgerGuide(q));
   }
   if (service === 'media') {

@@ -25,9 +25,7 @@ export async function middleware(req: NextRequest) {
     try {
       const { payload } = await jwtVerify(token, secret);
       if (payload.sub) {
-        const headers = new Headers(req.headers);
-        headers.set('x-user-id', payload.sub);
-        return NextResponse.next({ request: { headers } });
+        return NextResponse.next();
       }
     } catch {
       // Token inválido o expirado -> redirigir o 401 abajo

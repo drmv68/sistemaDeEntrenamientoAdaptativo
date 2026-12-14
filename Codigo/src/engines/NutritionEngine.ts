@@ -18,7 +18,9 @@ export class NutritionEngine extends BaseEngine<Record<string, never>, Nutrition
       return { weekly_avg: [], rate_kg_week: null, kcal_adjust: 0, message: 'Anota tu peso para empezar.' };
     }
 
-    const sorted = body_weights.filter(w => !start_date || w.date >= start_date).sort((a, b) => a.date.localeCompare(b.date));
+    const sorted = body_weights
+      .filter((w) => !start_date || w.date >= start_date)
+      .sort((a, b) => a.date.localeCompare(b.date));
     const anchor = start_date ?? sorted[0]!.date;
 
     const byWeek = new Map<number, number[]>();
@@ -42,10 +44,7 @@ export class NutritionEngine extends BaseEngine<Record<string, never>, Nutrition
       };
     }
 
-    const rate = roundTo(
-      linearSlope(weekly_avg.map((w) => ({ x: w.week, y: w.kg }))),
-      0.01,
-    );
+    const rate = roundTo(linearSlope(weekly_avg.map((w) => ({ x: w.week, y: w.kg }))), 0.01);
 
     if (rate >= NUTRITION.gain_min && rate <= NUTRITION.gain_max) {
       return {
@@ -58,10 +57,7 @@ export class NutritionEngine extends BaseEngine<Record<string, never>, Nutrition
 
     const targetMid = (NUTRITION.gain_min + NUTRITION.gain_max) / 2;
     const rawAdjust = (targetMid - rate) * NUTRITION.kcal_per_kg_week;
-    const kcal_adjust = roundTo(
-      clamp(rawAdjust, -NUTRITION.clamp, NUTRITION.clamp),
-      NUTRITION.step,
-    );
+    const kcal_adjust = roundTo(clamp(rawAdjust, -NUTRITION.clamp, NUTRITION.clamp), NUTRITION.step);
 
     const message =
       kcal_adjust > 0

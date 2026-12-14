@@ -23,12 +23,16 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   const timer = useTimer(() => {
     vibrate('timerEnd');
     try {
-      if(!localStorage.getItem('gym.alerts:'+account)||Notification.permission!=='granted') return;
-      const title='Descanso terminado';
-      if(navigator.serviceWorker?.controller) {
-        void navigator.serviceWorker.ready.then(reg=>reg.showNotification(title,{tag:'descanso'})).catch(()=>{});
+      if (!localStorage.getItem('gym.alerts:' + account) || Notification.permission !== 'granted') return;
+      const title = 'Descanso terminado';
+      if (navigator.serviceWorker?.controller) {
+        void navigator.serviceWorker.ready
+          .then((reg) => reg.showNotification(title, { tag: 'descanso' }))
+          .catch(() => {});
       } else new Notification(title);
-    } catch { /* Los permisos son opcionales. */ }
+    } catch {
+      /* Los permisos son opcionales. */
+    }
   });
 
   return (

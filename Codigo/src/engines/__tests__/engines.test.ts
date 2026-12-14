@@ -122,12 +122,15 @@ describe('AdaptiveEngine', () => {
   });
 
   it('respeta descargas de Excel y no sube si falta una serie', () => {
-    const ctx = {is_deload:true,step_kg:2.5,substitutes:[],scheduled:true};
-    expect(eng.predict({...item,sets:2,rir:4},baseMem,20,ctx)).toMatchObject({sets:2,rir:4});
-    expect(eng.predict(item,{...baseMem,last_reps:[12]},20,{...ctx,is_deload:false,scheduled:false}).action).toBe('hold');
-    expect(eng.project({...baseMem,slope:-1},1)[0]?.e1rm).toBe(34);
-    expect(eng.updateMemory(undefined,[makeSet({ex_id:'cardio_zona2'})])).toBeUndefined();
-    expect(eng.updateMemory(undefined,[makeSet({ex_id:'caminata_granjero'})])).toBeUndefined();
+    const ctx = { is_deload: true, step_kg: 2.5, substitutes: [], scheduled: true };
+    expect(eng.predict({ ...item, sets: 2, rir: 4 }, baseMem, 20, ctx)).toMatchObject({ sets: 2, rir: 4 });
+    expect(
+      eng.predict(item, { ...baseMem, last_reps: [12] }, 20, { ...ctx, is_deload: false, scheduled: false })
+        .action,
+    ).toBe('hold');
+    expect(eng.project({ ...baseMem, slope: -1 }, 1)[0]?.e1rm).toBe(34);
+    expect(eng.updateMemory(undefined, [makeSet({ ex_id: 'cardio_zona2' })])).toBeUndefined();
+    expect(eng.updateMemory(undefined, [makeSet({ ex_id: 'caminata_granjero' })])).toBeUndefined();
   });
 
   it('updates EWMA, detects consecutive drops and projects forward', () => {

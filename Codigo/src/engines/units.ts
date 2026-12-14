@@ -3,4 +3,6 @@ export function unitFor(id: string) {
   if (id === 'caminata_granjero') return 'm';
   return 'reps';
 }
-export function isStrength(id:string) { return unitFor(id) === 'reps'; }
+export function isStrength(id: string) {
+  return unitFor(id) === 'reps';
+}

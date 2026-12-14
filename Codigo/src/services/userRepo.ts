@@ -2,7 +2,7 @@ import 'server-only';
 import { storageKey } from '@/lib/cycle';
 import { AppError } from '@/lib/http';
 function conflict(): never {
-  throw new AppError('conflict','Otro cambio se guardó primero. Vuelve a sincronizar.',409);
+  throw new AppError('conflict', 'Otro cambio se guardó primero. Vuelve a sincronizar.', 409);
 }
 import { EXERCISE_CATALOG } from '@/config/exerciseCatalog';
 import { getSupabase } from '@/lib/supabase';
@@ -41,7 +41,7 @@ function toUserRow(row: Record<string, unknown>): UserPublic {
 }
 
 export const userRepo = {
-  async findLogin(input: string): Promise<Pick<UserRow, 'id'|'name'|'sex'|'pass_hash'> | null> {
+  async findLogin(input: string): Promise<Pick<UserRow, 'id' | 'name' | 'sex' | 'pass_hash'> | null> {
     const db = getSupabase();
     const columns = 'id,name,sex,pass_hash';
     const direct = await db.from('users').select(columns).eq('id', input).maybeSingle();
@@ -49,50 +49,68 @@ export const userRepo = {
     if (direct.data) return direct.data;
     // Compatibilidad con nombres únicos. Nunca leer el estado deportivo al iniciar sesión.
     if (/[%_*\\]/.test(input)) return null;
-    const matches = await db.from('users').select(columns).ilike('name', input + '%').limit(20);
+    const matches = await db
+      .from('users')
+      .select(columns)
+      .ilike('name', input + '%')
+      .limit(20);
     if (matches.error) throw matches.error;
     const target = normName(input);
     const rows = matches.data ?? [];
-    const exact = rows.filter(row => normName(row.name) === target);
-    const candidates = exact.length ? exact : rows.filter(row => normName(row.name).split(' ')[0] === target);
+    const exact = rows.filter((row) => normName(row.name) === target);
+    const candidates = exact.length
+      ? exact
+      : rows.filter((row) => normName(row.name).split(' ')[0] === target);
     return candidates.length === 1 && rows.length < 20 ? candidates[0]! : null;
   },
 
   async getPublic(id: string): Promise<UserPublic | null> {
-    const { data, error } = await getSupabase().from('users')
-      .select('id,name,sex,weight_kg,height_cm,level,state_obj').eq('id', id).maybeSingle();
+    const { data, error } = await getSupabase()
+      .from('users')
+      .select('id,name,sex,weight_kg,height_cm,level,state_obj')
+      .eq('id', id)
+      .maybeSingle();
     if (error) throw error;
     return data ? toUserRow(data) : null;
   },
 
   async saveState(id: string, state: UserState): Promise<void> {
     const db = getSupabase();
-    const query = db.from('users').update({ state_obj: { ...state, revision: crypto.randomUUID() } }).eq('id',id);
-    const {data,error} = await (state.revision
-      ? query.eq('state_obj->>revision',state.revision)
-      : query.is('state_obj->>revision',null)).select('id').maybeSingle();
+    const query = db
+      .from('users')
+      .update({ state_obj: { ...state, revision: crypto.randomUUID() } })
+      .eq('id', id);
+    const { data, error } = await (
+      state.revision
+        ? query.eq('state_obj->>revision', state.revision)
+        : query.is('state_obj->>revision', null)
+    )
+      .select('id')
+      .maybeSingle();
     if (error) throw error;
     if (!data) conflict();
   },
 
   async getLogs(
     userId: string,
-    opts?: { offset?:number; from?: string; date?:string; limit?: number },
+    opts?: { offset?: number; from?: string; date?: string; limit?: number },
   ): Promise<SessionLog[]> {
     const db = getSupabase();
     let q = db
       .from('logs')
       .select('id,user_id,plan_id,session_date,week_num,day_key,status,log_obj,closed_at')
       .eq('user_id', userId)
-      .order('session_date', { ascending: false }).order('id');
-    if(opts?.offset!==undefined) q=q.range(opts.offset,opts.offset+249);
-    if (opts?.date) q=q.eq('session_date',opts.date);
+      .order('session_date', { ascending: false })
+      .order('id');
+    if (opts?.offset !== undefined) q = q.range(opts.offset, opts.offset + 249);
+    if (opts?.date) q = q.eq('session_date', opts.date);
     if (opts?.from) q = q.gte('session_date', opts.from);
     if (opts?.limit) q = q.limit(opts.limit);
     const { data, error } = await q;
     if (error) throw error;
-    return ((data ?? []) as SessionLog[]).map(log => ({
-      ...log, day_key:log.log_obj.run_id ? log.day_key.split('@')[0]! : log.day_key,
+    return ((data ?? []) as SessionLog[]).map((log) => ({
+      ...log,
+      day_key: log.log_obj.run_id ? log.day_key.split('@')[0]! : log.day_key,
     }));
   },
 
@@ -100,16 +118,26 @@ export const userRepo = {
     const db = getSupabase();
     // Escritura condicional atómica. Las filas anteriores a la actualización no tienen revisión.
     const previous = log.log_obj.revision;
-    const payload = { ...log, day_key: storageKey(log.day_key,log.log_obj.run_id), log_obj: { ...log.log_obj, revision: crypto.randomUUID() } };
-    const update = db.from('logs').update(payload).eq('user_id',log.user_id).eq('id',log.id ?? '');
+    const payload = {
+      ...log,
+      day_key: storageKey(log.day_key, log.log_obj.run_id),
+      log_obj: { ...log.log_obj, revision: crypto.randomUUID() },
+    };
+    const update = db
+      .from('logs')
+      .update(payload)
+      .eq('user_id', log.user_id)
+      .eq('id', log.id ?? '');
     const query = log.id
-      ? (previous ? update.eq('log_obj->>revision',previous) : update.is('log_obj->>revision',null))
+      ? previous
+        ? update.eq('log_obj->>revision', previous)
+        : update.is('log_obj->>revision', null)
       : db.from('logs').insert(payload);
-    const { data,error } = await query.select().maybeSingle();
+    const { data, error } = await query.select().maybeSingle();
     if (error?.code === '23505') conflict();
     if (error) throw error;
     if (!data) conflict();
-    return {...data, day_key:log.day_key} as SessionLog;
+    return { ...data, day_key: log.day_key } as SessionLog;
   },
 
   async getExercises(ids?: readonly string[]): Promise<Map<string, Exercise>> {

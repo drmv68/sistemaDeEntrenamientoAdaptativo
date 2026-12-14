@@ -1,0 +1,17 @@
+# Entrenamiento adaptativo · verificación
+
+## Configuración
+Las cuatro tablas existentes siguen siendo suficientes. No borres tablas ni repitas la carga inicial de producción. Revisa ACCESO.md y DEPLOY.txt. En Planes, como administrador, usa Importar Excel y Revisar Excel del despliegue. El banco reconoce el contenido por huella SHA-256. Publicar otra versión conserva las inscripciones anteriores. En las nuevas activaciones, day_key en logs incluye el identificador del ciclo tras @. La interfaz lo separa al leer.
+
+La sincronización manual hacia Google Calendar es opcional. Sin configuración, cada turno abre un evento editable. Para enviar la semana completa activa Calendar API en Google Cloud, crea un cliente OAuth web, registra los orígenes de la aplicación y configura NEXT_PUBLIC_GOOGLE_CLIENT_ID antes de compilar. El token solo se usa en memoria, con permiso calendar.events.owned. Se actualizan eventos de la semana por turno. No se importan cambios de Google ni se borran eventos anteriores. El usuario confirma los horarios propuestos de Bogotá (07–08 y 17–18).
+
+## Qué medir
+La comparación semanal usa la misma fecha menos siete días, turno y ciclo. Se promedian cambios porcentuales por ejercicio de fuerza común, con la mejor serie de 1 a 12 repeticiones, sin RIR. No estima porcentajes con datos ausentes. El tiempo transcurrido entre registros excluye el calentamiento anterior a la primera serie. La proyección selecciona la última marca o una tendencia según error retrospectivo. La confianza es orientativa. El intervalo entre registros incluye la ejecución.
+
+## Comprobaciones antes de publicar
+1. Ejecutar npm ci, npm run typecheck, npm run lint, npm test y npm run build en Codigo.
+2. En una cuenta de prueba abrir Hoy, guardar, corregir y deshacer una serie. Completar AM, corregir la última sesión y abrir PM. El segundo turno sigue abierto.
+3. Con el turno cargado y el service worker activo, cortar la conexión, anotar, recargar y reconectar. Confirmar que se guarda una sola vez. Exportar pendientes en caso de conflicto antes de apartarlos. Cerrar sesión en dispositivos compartidos.
+4. Revisar Progreso, descarga CSV, catálogo, incremento y agenda. Verificar que una cuenta sin permiso no pueda publicar.
+5. Verificar contra un proyecto Supabase de pruebas que las escrituras condicionales den conflicto si cambia la revisión. La sesión usa una escritura atómica por fila y un cierre reanudable con recibo entre tablas. No es una transacción SQL entre tablas.
+6. Probar avisos y pantalla activa con permiso del usuario en el equipo final. El descanso necesita que el navegador permita ejecutar la aplicación. El modo sin conexión permite retomar turnos descargados hoy, no crear una sesión nueva desde cero.

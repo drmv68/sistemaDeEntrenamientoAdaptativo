@@ -1,6 +1,8 @@
 'use client';
-import {Week} from '@/ui/features/Week';
-import {pendingCount} from '@/lib/offlineQueue';
+import { api } from '@/lib/apiClient';
+import { clearAccountCache } from '@/ui/hooks/useApi';
+import { Week } from '@/ui/features/Week';
+import { pendingCount } from '@/lib/offlineQueue';
 import { useCallback, useEffect, useState } from 'react';
 import { useAccount } from '@/ui/Account';
 import { COPY } from '@/config/copy';
@@ -21,9 +23,9 @@ export default function PlanesPage() {
 
   const loadPlans = useCallback(async () => {
     try {
-      const res = await fetch('/api/plans');
-      const json = (await res.json()) as { ok: boolean; data?: PlanCardDTO[] };
-      if (json.ok && json.data) setPlans(json.data);
+      const res = await api<PlanCardDTO[]>('/api/plans');
+      if (res.ok) setPlans(res.data);
+      else setMsg(res.error.message);
     } finally {
       setLoading(false);
     }
@@ -34,36 +36,43 @@ export default function PlanesPage() {
   }, [loadPlans]);
 
   const handleActivate = async (planId: string) => {
-    if(pendingCount()){ setMsg("Sincroniza primero tus series en Hoy.");return; }
-    if(plans.some(p=>p.active) && !confirm("¿Cambiar de programa? Conservarás tu historial.")) return;
+    if (pendingCount()) {
+      setMsg('Sincroniza primero tus series en Hoy.');
+      return;
+    }
+    if (plans.some((p) => p.active) && !confirm('¿Cambiar de programa? Conservarás tu historial.')) return;
     setActivating(planId);
     setMsg('');
     try {
-      const res = await fetch('/api/plans', {
+      const result = await api('/api/plans', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'select', plan_id: planId }),
       });
-      const json = (await res.json()) as { ok: boolean };
-      if (json.ok) {
-        setMsg('Plan activado. Tu fuerza aprendida se mantuvo intacta.');
-        await loadPlans();
+      if (!result.ok) {
+        setMsg(result.error.message);
+        return;
       }
+      clearAccountCache();
+      setMsg('Plan activado. Se conservan tus marcas.');
+      await loadPlans();
     } finally {
       setActivating(null);
     }
   };
 
   const handleCalibrate = async (payload: { ex_id: string; kg: number; reps: number }) => {
-    const res = await fetch('/api/plans', {
+    if (pendingCount()) {
+      setMsg('Sincroniza tus pendientes antes de calibrar.');
+      return;
+    }
+    const res = await api<{ e1rm: number }>('/api/plans', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'calibrate', ...payload }),
     });
-    const json = (await res.json()) as { ok: boolean; data?: { e1rm: number } };
-    if (json.ok && json.data) {
-      setMsg(`Marca calibrada (e1RM ${json.data.e1rm} kg).`);
-    }
+    if (res.ok) {
+      clearAccountCache();
+      setMsg('Marca calibrada · ' + res.data.e1rm + ' kg de fuerza estimada.');
+    } else setMsg(res.error.message);
   };
 
   return (
@@ -91,18 +100,14 @@ export default function PlanesPage() {
         </div>
       ) : (
         <section className="space-y-3">
+          {!plans.length && <p className="text-sm text-zinc-400">Aún no hay planes publicados.</p>}
           {plans.map((p) => (
-            <PlanCard
-              key={p.id}
-              plan={p}
-              loading={activating === p.id}
-              onActivate={handleActivate}
-            />
+            <PlanCard key={p.id} plan={p} loading={activating === p.id} onActivate={handleActivate} />
           ))}
         </section>
       )}
 
-      <Week key={plans.find(p=>p.active)?.id} />
+      <Week key={plans.find((p) => p.active)?.id} />
       {admin && <ExcelImporter onImported={loadPlans} />}
 
       <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />

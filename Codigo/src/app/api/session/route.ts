@@ -14,7 +14,7 @@ const SetSchema = z.object({
   rir: z.number().int().min(0).max(10),
   pain: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
   tech: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
-  done_at: z.string().min(1),
+  done_at: z.iso.datetime({ offset: true }),
 });
 
 const CheckInSchema = z.object({
@@ -24,17 +24,29 @@ const CheckInSchema = z.object({
 });
 
 const PatchSchema = z.discriminatedUnion('action', [
-  z.object({action:z.literal('undo'),date:z.iso.date(),run_id:z.string(),day_key:z.string(),id:z.string()}),
+  z.object({
+    action: z.literal('undo'),
+    date: z.iso.date(),
+    run_id: z.string(),
+    day_key: z.string(),
+    id: z.string(),
+  }),
   z.object({
     action: z.literal('set'),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
     run_id: z.string().optional(),
     day_key: z.string().min(1),
     set: SetSchema,
   }),
   z.object({
     action: z.literal('checkin'),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
     run_id: z.string().optional(),
     day_key: z.string().min(1),
     checkin: CheckInSchema,
@@ -42,7 +54,10 @@ const PatchSchema = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('close'),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
     run_id: z.string().optional(),
     day_key: z.string().min(1),
   }),
@@ -66,7 +81,7 @@ export const PATCH = withErrors(async (req: Request) => {
   }
 
   const d = parsed.data;
-  if(d.action==='undo') return ok(await sessionService.undo(userId,d));
+  if (d.action === 'undo') return ok(await sessionService.undo(userId, d));
   if (d.action === 'set') return ok(await sessionService.saveSet(userId, d));
   if (d.action === 'checkin') return ok(await sessionService.saveCheckIn(userId, d));
   return ok(await sessionService.close(userId, d));

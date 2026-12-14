@@ -74,12 +74,11 @@ SETUP (fase 0, dentro de /Codigo; el git esta en la carpeta padre):
 7. DECISIONES YA TOMADAS (no re-discutir)
   - BD: Supabase, 4 tablas (users, exercises, plans, logs), datos dinamicos en JSONB. RLS activado SIN
     politicas: solo el servidor (service role) lee/escribe.
-  - Usuarios: los crea/borra el admin a mano en Supabase. Contraseña inicial "plain:xxxx" se convierte
-    a bcrypt en el primer login. Sin registro publico en v1.
+  - Usuarios: los crea/borra el admin a mano en Supabase. Solo hashes bcrypt desde el alta (docs/ACCESO.md). Sin registro publico en v1.
   - Planes: Banco comun. Importacion por Excel con plantilla fija (docs/PLANTILLA_EXCEL.txt).
     Cambiar de plan conserva la memoria de fuerza (e1rm_map).
   - Edicion ligera: solo sustitutos validos, mover dia, salto de peso. Lo demas bloqueado.
-  - Sesiones: editable hasta 24 h despues de cerrada; luego sellada.
+  - Sesiones: corrección del último cierre hasta 24 h si aún se puede reconstruir.
   - Volumen fraccional: directas x1 + indirectas x0.5. e1RM Epley con tope 12 (reps+RIR de la MISMA serie).
   - Cache cliente: hook propio useApi (memoria + localStorage). Sin TanStack.
   - Idioma UI: español simple. Zona horaria America/Bogota.

@@ -12,7 +12,12 @@ const PatchPlanSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('edit'),
     edit: z.discriminatedUnion('type', [
-      z.object({ type: z.literal('swap'), permanent:z.boolean().optional(), ex_id: z.string().min(1), to: z.string().min(1) }),
+      z.object({
+        type: z.literal('swap'),
+        permanent: z.boolean().optional(),
+        ex_id: z.string().min(1),
+        to: z.string().min(1),
+      }),
       z.object({ type: z.literal('step'), ex_id: z.string().min(1), step: z.number() }),
       z.object({ type: z.literal('move_day'), from: z.string().min(8), to: z.string().min(8) }),
     ]),
@@ -58,7 +63,7 @@ export const POST = withErrors(async (req: Request) => {
   const file = form.get('file');
   if (form.get('sync') === 'true') {
     await planService.seedDefaults();
-    return ok({plan_id:'Banco de GitHub',warnings:[]});
+    return ok({ plan_id: 'Banco de GitHub', warnings: [] });
   }
 
   if (!(file instanceof File)) {

@@ -1,9 +1,8 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
-import { api } from '@/lib/apiClient';
 import { todayBogota } from '@/lib/calendar';
-import { enqueue } from '@/lib/offlineQueue';
+import { enqueue, flush, initOfflineSync } from '@/lib/offlineQueue';
 import type { ProgressDTO } from '@/types/contracts';
 import { NutritionCard } from '@/ui/features/NutritionCard';
 import { useApi } from '@/ui/hooks/useApi';
@@ -16,6 +15,15 @@ import { StrengthChart } from '@/ui/visuals/StrengthChart';
 
 export default function ProgresoPage() {
   const { data: progress, loading, error, mutate, refetch } = useApi<ProgressDTO>('/api/progress');
+  const [notice, setNotice] = useState('');
+  useEffect(
+    () =>
+      initOfflineSync((result) => {
+        setNotice(result.error ?? '');
+        if (!result.remaining) void refetch();
+      }),
+    [refetch],
+  );
   const [selectedEx, setSelectedEx] = useState(0);
 
   if (loading && !progress) {
@@ -42,8 +50,8 @@ export default function ProgresoPage() {
 
   const currentSeries = progress.strength[selectedEx] ?? progress.strength[0];
 
-  const insight=progress.insights;
-  const analysis=currentSeries?.analysis;
+  const insight = progress.insights;
+  const analysis = currentSeries?.analysis;
   const stats = [
     { label: 'Sesiones', value: `${progress.summary.done_sessions}/${progress.summary.total_sessions}` },
     { label: 'On Fire', value: String(progress.summary.fire_days) },
@@ -67,20 +75,15 @@ export default function ProgresoPage() {
         : prev,
     );
 
-    const payload = { body_kg: kg, date:todayBogota() };
-    const res = await api<ProgressDTO>('/api/progress', {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      mutate(res.data);
-    } else if (res.error.code === 'network' || res.error.code === 'timeout') {
-      enqueue({
-        id: `weight-${payload.date}`,
-        url: '/api/progress',
-        method: 'PATCH',
-        body: payload,
-      });
+    const payload = { body_kg: kg, date: todayBogota() };
+    try {
+      enqueue({ id: 'weight-' + payload.date, url: '/api/progress', method: 'PATCH', body: payload });
+      const result = await flush();
+      setNotice(result.error ?? 'Peso guardado.');
+      if (!result.remaining) await refetch();
+    } catch {
+      setNotice('No se pudo guardar el peso. Revisa el almacenamiento.');
+      await refetch();
     }
   };
 
@@ -122,9 +125,7 @@ export default function ProgresoPage() {
                     type="button"
                     onClick={() => setSelectedEx(i)}
                     className={`rounded-full px-2.5 py-1 text-[11px] border cursor-pointer ${
-                      i === selectedEx
-                        ? 'border-[#10B981] text-[#10B981]'
-                        : 'border-white/10 text-[#A1A1AA]'
+                      i === selectedEx ? 'border-[#10B981] text-[#10B981]' : 'border-white/10 text-[#A1A1AA]'
                     }`}
                   >
                     {st.name}
@@ -134,27 +135,68 @@ export default function ProgresoPage() {
             )}
           </div>
           <StrengthChart key={currentSeries.ex_id} series={currentSeries} />
-          {analysis && <div className="text-xs leading-5 text-zinc-400">
-            <p>Confianza orientativa · {analysis.confidence} ({analysis.count} registros)</p>
-            {analysis.mae!==null && <p>Error medio histórico · {analysis.mae} kg · {analysis.trend?'Tendencia':'Última marca'}</p>}
-            {analysis.stable && <p>Fuerza estable en las últimas cuatro sesiones (variación de hasta 2 %).</p>}
-            {analysis.declining && <p>Dos descensos seguidos. Revisa la técnica y el contexto de esas sesiones.</p>}
-          </div>}
+          {analysis && (
+            <div className="text-xs leading-5 text-zinc-400">
+              <p>
+                Confianza orientativa · {analysis.confidence} ({analysis.count} registros)
+              </p>
+              {analysis.mae !== null && (
+                <p>
+                  Error medio histórico · {analysis.mae} kg · {analysis.trend ? 'Tendencia' : 'Última marca'}
+                </p>
+              )}
+              {analysis.stable && (
+                <p>Fuerza estable en las últimas cuatro sesiones (variación de hasta 2 %).</p>
+              )}
+              {analysis.declining && (
+                <p>Dos descensos seguidos. Revisa la técnica y el contexto de esas sesiones.</p>
+              )}
+            </div>
+          )}
           <details className="text-xs text-zinc-400">
             <summary>Historial de fuerza estimada · {currentSeries.name}</summary>
-            {currentSeries.points.slice().reverse().map((p,i)=><p className="py-1" key={i}>{p.date} · {p.e1rm} kg</p>)}
+            {currentSeries.points
+              .slice()
+              .reverse()
+              .map((p, i) => (
+                <p className="py-1" key={i}>
+                  {p.date} · {p.e1rm} kg
+                </p>
+              ))}
           </details>
         </Card>
       )}
 
-      {insight && <Card className="space-y-2 text-sm">
-        <h2 className="font-semibold">Tu ritmo de entrenamiento</h2>
-        {insight.adherence!==null && <p>{insight.adherence} % de los turnos programados hasta hoy</p>}
-        {insight.shifts.filter(t=>t.sessions).map(t=><p key={t.turn}>{t.turn} · {t.sessions} sesiones · {t.fire} On Fire</p>)}
-        {insight.recent>0 && <p>Cansancio en {insight.tired} de tus últimas {insight.recent} sesiones</p>}
-        {insight.interval!==null && <p className="text-xs text-zinc-400">Cuando mantuviste las repeticiones al mismo peso, la mediana entre registros fue {insight.interval} s. Incluye la ejecución.</p>}
-      </Card>}
-      <a href="/api/progress?export=1" download className="block py-3 text-center text-sm text-emerald-300">Descargar historial CSV</a>
+      {insight && (
+        <Card className="space-y-2 text-sm">
+          <h2 className="font-semibold">Tu ritmo de entrenamiento</h2>
+          {insight.adherence !== null && <p>{insight.adherence} % de los turnos programados hasta hoy</p>}
+          {insight.shifts
+            .filter((t) => t.sessions)
+            .map((t) => (
+              <p key={t.turn}>
+                {t.turn} · {t.sessions} sesiones · {t.fire} On Fire
+              </p>
+            ))}
+          {insight.recent > 0 && (
+            <p>
+              Cansancio en {insight.tired} de tus últimas {insight.recent} sesiones
+            </p>
+          )}
+          {insight.interval !== null && (
+            <p className="text-xs text-zinc-400">
+              Cuando mantuviste las repeticiones al mismo peso, la mediana entre registros fue{' '}
+              {insight.interval} s. Incluye la ejecución.
+            </p>
+          )}
+        </Card>
+      )}
+      <a href="/api/progress?export=1" download className="block py-3 text-center text-sm text-emerald-300">
+        Descargar historial CSV
+      </a>
+      <p className="text-xs" role="status">
+        {notice}
+      </p>
       <NutritionCard nutrition={progress.nutrition} onLogWeight={(kg) => void handleLogWeight(kg)} />
     </main>
   );

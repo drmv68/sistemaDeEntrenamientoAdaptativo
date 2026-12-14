@@ -14,8 +14,10 @@ export interface CalibrateSheetProps {
 }
 
 export function CalibrateSheet({ open, onClose, onCalibrate }: CalibrateSheetProps) {
-  const {data,error} = useApi<{id:string;name:string;step_kg:number}[]>(open ? '/api/plans?exercises' : null);
-  const exercises = (data ?? []).filter(ex=>isStrength(ex.id));
+  const { data, error } = useApi<{ id: string; name: string; step_kg: number }[]>(
+    open ? '/api/plans?exercises' : null,
+  );
+  const exercises = (data ?? []).filter((ex) => isStrength(ex.id));
   const [selected, setExId] = useState('');
   const exId = selected || exercises[0]?.id || '';
   const [kg, setKg] = useState(25);
