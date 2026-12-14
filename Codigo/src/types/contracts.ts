@@ -19,6 +19,7 @@ export interface ExerciseMemory {
   slope: number; // kg de e1RM por semana
   sd: number;
   last_kg: number;
+  last_complete?: boolean;
   last_reps: number[];
   last_rir: number;
   last_pain: number;
@@ -111,6 +112,7 @@ export interface SetLog {
   kg: number;
   reps: number;
   rir: number;
+  effort_reported?: boolean;
   pain: Pain;
   tech: Tech;
   done_at: string;

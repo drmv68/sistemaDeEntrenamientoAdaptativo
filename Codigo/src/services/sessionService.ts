@@ -14,6 +14,7 @@ import {
   addDays,
   epley,
 } from '@/engines';
+import { isStrength } from '@/engines/units';
 import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { dayKeysFor, dayLabelFor, todayBogota, weekOf } from '@/lib/calendar';
 import { AppError } from '@/lib/http';
@@ -151,6 +152,7 @@ function buildSessionItems(
         stepOverride: stepKg,
       });
       const prediction = adaptive.predict(item, mem, baseRes.kg, {
+        scheduled: plan.plan_obj.deload_weeks.includes(week),
         is_deload: isDeload,
         step_kg: stepKg,
         substitutes: ex.meta_obj.substitutes,
@@ -401,11 +403,15 @@ export const sessionService = {
     const readiness = new ReadinessEngine();
 
     try {
+      const targets = buildSessionItems(user,plan,week,input.day_key,date,
+        plan.plan_obj.deload_weeks.includes(week) || Boolean(user.state_obj.deload_flag &&
+        (!user.state_obj.deload_until || date <= user.state_obj.deload_until)),existing,await userRepo.getExercises());
       const nextMap: Record<string, ExerciseMemory> = { ...user.state_obj.e1rm_map };
       const perfSamples: ReadinessPerfSample[] = [];
       let weekDrops = 0;
 
       for (const [exId, sets] of byEx.entries()) {
+        if (!isStrength(exId)) continue;
         const rawPrev = nextMap[exId];
         // Idempotencia ante re-cierre el mismo día: evita duplicar muestra en EWMA
         const prev = rawPrev
@@ -418,13 +424,14 @@ export const sessionService = {
           if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) weekDrops += 1;
         }
 
-        const updated = adaptive.updateMemory(prev, sets, date);
+        const updated = adaptive.updateMemory(prev, sets, date,
+          targets.find(it => it.ex_id === exId)?.prediction.sets ?? Infinity);
         if (updated) nextMap[exId] = updated;
       }
 
       // Contabiliza caídas de otras sesiones cerradas esta misma semana
       for (const other of logs) {
-        if (other.id === existing.id || other.week_num !== week || other.plan_id !== plan.id) continue;
+        if (!other.closed_at || other.id === existing.id || other.week_num !== week || other.plan_id !== plan.id) continue;
         const otherByEx = new Map<string, SetLog[]>();
         for (const s of other.log_obj.sets) {
           otherByEx.set(s.ex_id, [...(otherByEx.get(s.ex_id) ?? []), s]);
@@ -443,7 +450,7 @@ export const sessionService = {
 
       const triggerDeload =
         !plan.plan_obj.deload_weeks.includes(week) &&
-        adaptive.needsDeload(Object.values(nextMap), weekDrops);
+        adaptive.needsDeload([...byEx.keys()].flatMap(id => nextMap[id] ? [nextMap[id]] : []), weekDrops);
 
       const expiredDeload = Boolean(
         user.state_obj.deload_until && date > user.state_obj.deload_until,

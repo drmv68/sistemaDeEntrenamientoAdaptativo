@@ -18,7 +18,7 @@ export class NutritionEngine extends BaseEngine<Record<string, never>, Nutrition
       return { weekly_avg: [], rate_kg_week: null, kcal_adjust: 0, message: 'Anota tu peso para empezar.' };
     }
 
-    const sorted = [...body_weights].sort((a, b) => a.date.localeCompare(b.date));
+    const sorted = body_weights.filter(w => !start_date || w.date >= start_date).sort((a, b) => a.date.localeCompare(b.date));
     const anchor = start_date ?? sorted[0]!.date;
 
     const byWeek = new Map<number, number[]>();

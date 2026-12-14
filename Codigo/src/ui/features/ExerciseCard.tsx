@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { unitFor } from '@/engines/units';
 import { SET_DEFAULTS } from '@/config/constants';
 import { COPY } from '@/config/copy';
 import { MUSCLE_LABEL } from '@/config/muscles';
@@ -38,6 +39,8 @@ export interface ExerciseCardProps {
 export function ExerciseCard({ item, disabled = false, onSet, onSwap }: ExerciseCardProps) {
   const { vibrate } = useHaptics();
   const timer = useRestTimer();
+  const unit = unitFor(item.ex_id);
+  const [effort,setEffort] = useState<number | null>(null);
   const [kg, setKg] = useState(item.prediction.kg);
   const [reps, setReps] = useState(item.prediction.reps);
   const [issueOpen, setIssueOpen] = useState(false);
@@ -61,7 +64,8 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
       set_idx: doneCount + 1,
       kg,
       reps,
-      rir: item.prediction.rir,
+      rir: effort ?? 0,
+      effort_reported: effort !== null,
       pain,
       tech,
       done_at: new Date().toISOString(),
@@ -70,6 +74,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
     if (doneCount + 1 < targetSets) {
       timer.start(item.plan.rest_s);
     }
+    setEffort(null);
     setPain(0);
     setTech(4);
     setIssueOpen(false);
@@ -117,7 +122,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
               <div className="space-y-1.5">
                 <p>{item.layer1.tip}</p>
                 <p className="text-xs text-[#A1A1AA]">
-                  Objetivo: {targetSets} series de {item.plan.rep_min}–{item.plan.rep_max} reps.
+                  Objetivo: {targetSets} series de {item.plan.rep_min}–{item.plan.rep_max} {unit}.
                 </p>
                 <MediaHint query={item.layer1.media_query} />
               </div>
@@ -145,10 +150,16 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
         <p className="text-xs text-[#A1A1AA]">{item.prediction.reason_simple}</p>
 
         <div className="flex items-center justify-between gap-2">
-          <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />
-          <NumberStepper label="Reps" value={reps} step={1} min={1} max={40} onChange={setReps} />
+          {unit !== 'min' && <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />}
+          <NumberStepper label={unit === 'reps' ? 'Reps' : unit === 'min' ? 'Minutos' : 'Metros'} value={reps} step={1} min={1} max={100} onChange={setReps} />
         </div>
 
+        {unit === 'reps' && <details className="text-xs text-zinc-400">
+          <summary>¿Cuántas más podías hacer? {effort ?? '· opcional'} · Objetivo {item.prediction.rir}</summary>
+          <div className="flex gap-2 pt-2">{[0,1,2,3,4,5].map(n =>
+            <button key={n} aria-pressed={effort===n} className="min-h-10 grow rounded-lg bg-white/5 aria-pressed:bg-emerald-800"
+              onClick={()=>setEffort(n===effort?null:n)}>{n === 5 ? '5+' : n}</button>)}</div>
+        </details>}
         <div className="flex items-center gap-2">
           <Button full size="lg" disabled={disabled || completed} onClick={logCurrentSet}>
             ✓ Serie {Math.min(doneCount + 1, targetSets)} de {targetSets}
