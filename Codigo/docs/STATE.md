@@ -5,7 +5,7 @@
 - [x] F1 Motores (engines) + tests
 - [x] F2 UI base + /preview (mocks)
 - [x] F3 Visuales + features + /hoy y /progreso (mocks)
-- [ ] F4 Supabase + auth + middleware + /login
+- [x] F4 Supabase + auth + middleware + /login
 - [ ] F5 Importador Excel + Banco de planes + /planes
 - [ ] F6 APIs session/progress/proxy + UI conectada + offline
 - [ ] F7 PWA + auditoría + build + deploy
@@ -15,6 +15,7 @@
 - F1: 7 módulos POO en `src/engines/` + `math.ts` + 6 suites de pruebas Vitest en verde.
 - F2: Sistema OLED (`theme.ts`), hooks (`useDevice`, `useHaptics`, `useTimer`), 8 primitives, `SmartDisclosure` de 3 capas (lazy en DOM) y `/preview` con `mockData.ts`.
 - F3: `BodyMapSVG` (18 músculos), `StreakCalendar` (84 días), `StrengthChart` (real + proyección), `DynamicTimerPill` global, 5 `ui/features/` y pantallas `/hoy` y `/progreso` (mocks).
+- F4: Cliente Supabase solo servidor (`supabase.ts`), `userRepo` con caché 5 min de ejercicios, JWT HS256 `HttpOnly` + upgrade `plain:`->`bcrypt` (`auth.ts`, `/api/auth`), `middleware.ts` y `/login`.
 
 ## Pendientes / bugs conocidos
 - `supabase/seed.sql` se llenará al cerrar F5 junto con los planes iniciales.
