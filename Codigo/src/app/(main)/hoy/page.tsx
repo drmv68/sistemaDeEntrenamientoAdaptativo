@@ -23,6 +23,7 @@ import { Skeleton } from '@/ui/primitives/Skeleton';
 import { SessionSummary } from '@/ui/features/SessionSummary';
 import { Share, WorkoutTools } from '@/ui/features/WorkoutTools';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
+import { usesPlates } from '@/lib/workoutDisplay';
 import { Plates } from '@/ui/features/Plates';
 
 export default function HoyPage() {
@@ -170,7 +171,7 @@ export default function HoyPage() {
     const r = new ReadinessEngine();
     const out = r.compute({ checkin, perf: [] });
     r.dispose();
-    mutate((prev) => (prev ? { ...prev, status: out.status } : prev));
+    mutate((prev) => (prev ? { ...prev, status: out.status, checkin } : prev));
     void sendOrQueue(`checkin-${session.date}-${session.day_key}`, '/api/session', 'PATCH', {
       action: 'checkin',
       date: session.date,
@@ -286,7 +287,11 @@ export default function HoyPage() {
         </p>
       )}
       {session.editable && (
-        <DailyCheckIn key={session.date + session.day_key} initial={session.checkin} onSave={handleCheckIn} />
+        <DailyCheckIn
+          key={session.date + session.day_key + JSON.stringify(session.checkin)}
+          initial={session.checkin}
+          onSave={handleCheckIn}
+        />
       )}
 
       <section className="space-y-3" aria-label="Ejercicios de hoy">
@@ -326,7 +331,7 @@ export default function HoyPage() {
         ))}
       </section>
 
-      <Plates />
+      {!closedInfo && session.items.some((i) => usesPlates(i.name)) && <Plates />}
       {!closedInfo && (
         <Button
           full

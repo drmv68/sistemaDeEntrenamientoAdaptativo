@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { shortChip } from '@/lib/workoutDisplay';
 import { COPY } from '@/config/copy';
 import { todayBogota } from '@/lib/calendar';
 import { enqueue, flush, initOfflineSync } from '@/lib/offlineQueue';
@@ -118,17 +119,20 @@ export default function ProgresoPage() {
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">{COPY.progress.strength}</h2>
             {progress.strength.length > 1 && (
-              <div className="flex gap-1 overflow-x-auto whitespace-nowrap">
+              <div className="flex min-w-0 gap-1 overflow-x-auto whitespace-nowrap">
                 {progress.strength.map((st, i) => (
                   <button
                     key={st.ex_id}
+                    title={st.name}
+                    aria-label={st.name}
+                    aria-pressed={i === selectedEx}
                     type="button"
                     onClick={() => setSelectedEx(i)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] border cursor-pointer ${
+                    className={`min-h-10 shrink-0 rounded-full px-2.5 py-1 text-[11px] border cursor-pointer ${
                       i === selectedEx ? 'border-[#10B981] text-[#10B981]' : 'border-white/10 text-[#A1A1AA]'
                     }`}
                   >
-                    {st.name}
+                    {shortChip(st.name)}
                   </button>
                 ))}
               </div>

@@ -20,12 +20,12 @@ const ENERGY_ICONS: Record<Energy, string> = {
   5: '⚡',
 };
 
-export function DailyCheckIn({ initial = CHECKIN_DEFAULTS, onSave }: DailyCheckInProps) {
+export function DailyCheckIn({ initial, onSave }: DailyCheckInProps) {
   const [open, setOpen] = useState(false);
-  const [sleep, setSleep] = useState(initial.sleep_h);
-  const [energy, setEnergy] = useState<Energy>(initial.energy);
-  const [pain, setPain] = useState<Pain>(initial.pain);
-  const [saved, setSaved] = useState(false);
+  const [sleep, setSleep] = useState(initial?.sleep_h ?? CHECKIN_DEFAULTS.sleep_h);
+  const [energy, setEnergy] = useState<Energy>(initial?.energy ?? CHECKIN_DEFAULTS.energy);
+  const [pain, setPain] = useState<Pain>(initial?.pain ?? CHECKIN_DEFAULTS.pain);
+  const saved = Boolean(initial);
 
   if (!open) {
     return (
@@ -34,7 +34,9 @@ export function DailyCheckIn({ initial = CHECKIN_DEFAULTS, onSave }: DailyCheckI
         onClick={() => setOpen(true)}
         className="flex w-full min-h-[44px] items-center justify-between rounded-2xl border border-white/[0.07] bg-[#121216] px-4 py-2.5 text-left text-xs text-[#A1A1AA] hover:text-[#F4F4F5] cursor-pointer"
       >
-        <span>{saved ? `Hoy: ${sleep}h sueño · ${ENERGY_ICONS[energy]}` : COPY.checkin.title}</span>
+        <span>
+          {saved ? `✓ ${initial!.sleep_h} h de sueño · ${ENERGY_ICONS[initial!.energy]}` : COPY.checkin.title}
+        </span>
         <span className="text-[11px] text-[#10B981]">{saved ? 'Editar' : 'Opcional'}</span>
       </button>
     );
@@ -46,7 +48,12 @@ export function DailyCheckIn({ initial = CHECKIN_DEFAULTS, onSave }: DailyCheckI
         <span className="text-sm font-medium">{COPY.checkin.title}</span>
         <button
           type="button"
-          onClick={() => setOpen(false)}
+          onClick={() => {
+            setSleep(initial?.sleep_h ?? CHECKIN_DEFAULTS.sleep_h);
+            setEnergy(initial?.energy ?? CHECKIN_DEFAULTS.energy);
+            setPain(initial?.pain ?? CHECKIN_DEFAULTS.pain);
+            setOpen(false);
+          }}
           className="text-xs text-[#A1A1AA] cursor-pointer"
         >
           Cerrar
@@ -102,7 +109,7 @@ export function DailyCheckIn({ initial = CHECKIN_DEFAULTS, onSave }: DailyCheckI
         full
         onClick={() => {
           onSave({ sleep_h: sleep, energy, pain });
-          setSaved(true);
+
           setOpen(false);
         }}
       >
