@@ -7,7 +7,7 @@
 - [x] F3 Visuales + features + /hoy y /progreso (mocks)
 - [x] F4 Supabase + auth + middleware + /login
 - [x] F5 Importador Excel + Banco de planes + /planes
-- [ ] F6 APIs session/progress/proxy + UI conectada + offline
+- [x] F6 APIs session/progress/proxy + UI conectada + offline
 - [ ] F7 PWA + auditoría + build + deploy
 
 ## Decisiones tomadas (agregar aquí)
@@ -17,6 +17,7 @@
 - F3: `BodyMapSVG` (18 músculos), `StreakCalendar` (84 días), `StrengthChart` (real + proyección), `DynamicTimerPill` global, 5 `ui/features/` y pantallas `/hoy` y `/progreso` (mocks).
 - F4: Cliente Supabase solo servidor (`supabase.ts`), `userRepo` con caché 5 min de ejercicios, JWT HS256 `HttpOnly` + upgrade `plain:`->`bcrypt` (`auth.ts`, `/api/auth`), `middleware.ts` y `/login`.
 - F5: `calendar.ts`, `excelPlanParser.ts`, `planService.ts`, `/api/plans`, `seed.sql` (29 ejercicios), `vacacional_8s.xlsx` (doble lunes), `alta_densidad_16s.xlsx` (4 mesociclos) y `/planes` con `PlanCard`, `ExcelImporter` y `CalibrateSheet`.
+- F6: `sessionService`, `progressService`, `externalService`, `/api/{session,progress,proxy/[service]}`, `apiClient`, `offlineQueue`, `useApi` y `/hoy` + `/progreso` conectados con optimismo UI y cola offline.
 
 ## Pendientes / bugs conocidos
-- Conectar `/hoy` y `/progreso` en F6 contra `/api/session`, `/api/progress` y `/api/proxy/[service]`.
+- Cerrar F7 con manifest/SW PWA, auditoría integral y `next build` de producción.

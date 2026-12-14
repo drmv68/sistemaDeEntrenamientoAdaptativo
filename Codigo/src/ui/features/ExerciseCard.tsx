@@ -10,7 +10,23 @@ import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 import { NumberStepper } from '@/ui/primitives/NumberStepper';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
+import { useApi } from '@/ui/hooks/useApi';
 import { SwapSheet } from './SwapSheet';
+
+function MediaHint({ query }: { query?: string }) {
+  const path = query ? `/api/proxy/media?q=${encodeURIComponent(query)}` : null;
+  const { data } = useApi<{ name: string; gifUrl: string }>(path, { revalidateOnFocus: false });
+  if (!data?.gifUrl) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={data.gifUrl}
+      alt={data.name}
+      loading="lazy"
+      className="mt-2 h-36 w-full rounded-xl border border-white/10 bg-black/40 object-contain"
+    />
+  );
+}
 
 export interface ExerciseCardProps {
   item: SessionItemDTO;
@@ -103,6 +119,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
                 <p className="text-xs text-[#A1A1AA]">
                   Objetivo: {targetSets} series de {item.plan.rep_min}–{item.plan.rep_max} reps.
                 </p>
+                <MediaHint query={item.layer1.media_query} />
               </div>
             )}
             tech={() => (
