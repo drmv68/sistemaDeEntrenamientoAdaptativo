@@ -6,7 +6,7 @@
 - [x] F2 UI base + /preview (mocks)
 - [x] F3 Visuales + features + /hoy y /progreso (mocks)
 - [x] F4 Supabase + auth + middleware + /login
-- [ ] F5 Importador Excel + Banco de planes + /planes
+- [x] F5 Importador Excel + Banco de planes + /planes
 - [ ] F6 APIs session/progress/proxy + UI conectada + offline
 - [ ] F7 PWA + auditoría + build + deploy
 
@@ -16,6 +16,7 @@
 - F2: Sistema OLED (`theme.ts`), hooks (`useDevice`, `useHaptics`, `useTimer`), 8 primitives, `SmartDisclosure` de 3 capas (lazy en DOM) y `/preview` con `mockData.ts`.
 - F3: `BodyMapSVG` (18 músculos), `StreakCalendar` (84 días), `StrengthChart` (real + proyección), `DynamicTimerPill` global, 5 `ui/features/` y pantallas `/hoy` y `/progreso` (mocks).
 - F4: Cliente Supabase solo servidor (`supabase.ts`), `userRepo` con caché 5 min de ejercicios, JWT HS256 `HttpOnly` + upgrade `plain:`->`bcrypt` (`auth.ts`, `/api/auth`), `middleware.ts` y `/login`.
+- F5: `calendar.ts`, `excelPlanParser.ts`, `planService.ts`, `/api/plans`, `seed.sql` (29 ejercicios), `vacacional_8s.xlsx` (doble lunes), `alta_densidad_16s.xlsx` (4 mesociclos) y `/planes` con `PlanCard`, `ExcelImporter` y `CalibrateSheet`.
 
 ## Pendientes / bugs conocidos
-- `supabase/seed.sql` se llenará al cerrar F5 junto con los planes iniciales.
+- Conectar `/hoy` y `/progreso` en F6 contra `/api/session`, `/api/progress` y `/api/proxy/[service]`.
