@@ -4,7 +4,7 @@
 - [x] F0 Setup, configs, contracts.ts, constants, schema.sql
 - [x] F1 Motores (engines) + tests
 - [x] F2 UI base + /preview (mocks)
-- [ ] F3 Visuales + features + /hoy y /progreso (mocks)
+- [x] F3 Visuales + features + /hoy y /progreso (mocks)
 - [ ] F4 Supabase + auth + middleware + /login
 - [ ] F5 Importador Excel + Banco de planes + /planes
 - [ ] F6 APIs session/progress/proxy + UI conectada + offline
@@ -14,6 +14,7 @@
 - F0: Next.js 16.5 + React 19 + TS 6 strict + Tailwind v4 + Vitest 5 instalados en Codigo/. `typecheck` y `lint` en verde.
 - F1: 7 módulos POO en `src/engines/` + `math.ts` + 6 suites de pruebas Vitest en verde.
 - F2: Sistema OLED (`theme.ts`), hooks (`useDevice`, `useHaptics`, `useTimer`), 8 primitives, `SmartDisclosure` de 3 capas (lazy en DOM) y `/preview` con `mockData.ts`.
+- F3: `BodyMapSVG` (18 músculos), `StreakCalendar` (84 días), `StrengthChart` (real + proyección), `DynamicTimerPill` global, 5 `ui/features/` y pantallas `/hoy` y `/progreso` (mocks).
 
 ## Pendientes / bugs conocidos
 - `supabase/seed.sql` se llenará al cerrar F5 junto con los planes iniciales.
