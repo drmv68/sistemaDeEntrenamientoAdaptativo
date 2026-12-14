@@ -1,0 +1,30 @@
+PLANTILLA UNIVERSAL DE EXCEL PARA IMPORTAR PLANES (la usa src/lib/excelPlanParser.ts)
+==================================================================================
+3 hojas con estos nombres EXACTOS. Fila 1 = encabezados exactos (minusculas). Sin celdas combinadas.
+
+HOJA "META" (formato clave | valor, columnas: clave, valor)
+  plan_id          texto sin espacios      ej: vacacional_8s
+  titulo           texto                   ej: Especializacion Vacacional 8 semanas
+  descripcion      texto corto (1 frase)
+  semanas_totales  entero                  ej: 8
+  semanas_descarga lista con comas         ej: 4,8
+  prioridades      musculo:nivel,...       ej: triceps:1,delt_lat:1,delt_post:1,biceps:1,pecho_sup:2,cuadriceps:3
+  horario          diaSemana:dia_turno|... ej: 1:lun_am|1:lun_pm|2:mar|3:mie|4:jue|5:vie|6:sab
+                   (1=lunes ... 7=domingo; varios turnos el mismo dia = sesion doble)
+
+HOJA "EJERCICIOS" (una fila por ejercicio)
+  ex_id | nombre | compuesto (SI/NO) | salto_kg (1.25/2.5/5) | ratio_base (opcional, num)
+  | musculo_primario | musculos_secundarios (comas) | sustitutos (ex_id con comas)
+  | guia_simple (1 frase) | ciencia_tecnica (texto corto) | media_busqueda (nombre en ingles, opcional)
+  Musculos validos: ids de src/config/muscles.ts. Si ex_id ya existe en BD, se actualiza (upsert).
+
+HOJA "RUTINA" (una fila por ejercicio por dia por semana)
+  semana | dia_turno | orden | ex_id | series | reps_min | reps_max | rir | descanso_seg | tempo | tecnica
+  tecnica: normal | myo_reps | rest_pause | cluster | drop_set | stretched_partials (vacio = normal)
+  tempo: "3-1-1-0" o vacio. rir: 0..4. Atajo: semana "1-3" = repetir la fila en semanas 1,2,3.
+
+VALIDACIONES (errores con hoja/fila/columna, en español simple):
+  - ex_id de RUTINA debe existir en EJERCICIOS o en BD. dia_turno debe existir en horario.
+  - reps_min <= reps_max; series 1..8; descanso_seg >= 45 (aviso si < 60).
+  - Aviso (no error) si un musculo supera el tope de volumen fraccional de su prioridad en alguna semana.
+  - Toda semana 1..semanas_totales debe tener al menos 1 fila.
