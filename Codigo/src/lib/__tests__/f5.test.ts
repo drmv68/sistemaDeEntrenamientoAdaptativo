@@ -38,6 +38,17 @@ describe('F5 — excelPlanParser', () => {
     expect(Object.keys(res.plan?.plan_obj.weeks ?? {})).toHaveLength(16);
   });
 
+  it('parsea gluteo_pierna_8s.xlsx sin errores ni alertas de sobrevolumen', () => {
+    const buf = readFileSync(join(process.cwd(), 'data', 'plans', 'gluteo_pierna_8s.xlsx'));
+    const res = parseAndValidateExcel(buf, CATALOG_BY_ID);
+    expect(res.errors).toEqual([]);
+    expect(res.warnings).toEqual([]);
+    expect(res.ok).toBe(true);
+    expect(res.plan?.id).toBe('gluteo_pierna_8s');
+    expect(res.exercises).toHaveLength(3);
+    expect(res.plan?.weeks_total).toBe(8);
+  });
+
   it('genera una plantilla descargable válida de ida y vuelta', () => {
     const buf = templateWorkbook();
     const res = parseAndValidateExcel(buf, CATALOG_BY_ID);
