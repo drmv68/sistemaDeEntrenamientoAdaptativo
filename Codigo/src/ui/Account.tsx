@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Skeleton } from '@/ui/primitives/Skeleton';
 import { watchTraining } from '@/lib/trainingAlerts';
 import { setAccount } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
@@ -44,7 +45,19 @@ export function Account({ id, admin, children }: { id: string; admin: boolean; c
       window.removeEventListener('storage', reload);
     };
   }, [id]);
-  return <Context.Provider value={{ id, admin }}>{ready === id ? children : null}</Context.Provider>;
+  return (
+    <Context.Provider value={{ id, admin }}>
+      {ready === id ? (
+        children
+      ) : (
+        <div className="mx-auto max-w-md space-y-4 px-4 pt-5" role="status" aria-label="Cargando tu cuenta">
+          <Skeleton className="h-16" />
+          <Skeleton className="h-12" />
+          <Skeleton className="h-48" />
+        </div>
+      )}
+    </Context.Provider>
+  );
 }
 
 export function Logout() {

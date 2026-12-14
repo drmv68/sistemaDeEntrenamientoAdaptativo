@@ -5,6 +5,17 @@ import { resultText } from './SessionSummary';
 import { account } from '@/lib/apiClient';
 
 export function WorkoutTools() {
+  const [alerts, setAlerts] = useState(() => {
+    try {
+      return (
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        Boolean(localStorage.getItem('gym.alerts:' + account))
+      );
+    } catch {
+      return false;
+    }
+  });
   const [keep, setKeep] = useState(false);
   const [hint, setHint] = useState('');
   useEffect(() => {
@@ -33,7 +44,8 @@ export function WorkoutTools() {
   async function toggleAlerts() {
     try {
       const key = 'gym.alerts:' + account;
-      if (localStorage.getItem(key)) {
+      if (alerts) {
+        setAlerts(false);
         localStorage.removeItem(key);
         setHint('Avisos desactivados.');
         return;
@@ -41,6 +53,7 @@ export function WorkoutTools() {
       if (!('Notification' in window) || (await Notification.requestPermission()) !== 'granted')
         throw Error();
       localStorage.setItem(key, '1');
+      setAlerts(true);
       setHint('Avisos de descanso activos mientras la aplicación esté abierta.');
     } catch {
       setHint('Revisa la compatibilidad y los permisos de avisos.');
@@ -55,8 +68,12 @@ export function WorkoutTools() {
       >
         {keep ? '✓ ' : ''}Pantalla activa
       </button>
-      <button className="rounded-xl bg-white/5 px-3 py-3" onClick={toggleAlerts}>
-        Avisos de descanso
+      <button
+        aria-pressed={alerts}
+        className="rounded-xl bg-white/5 px-3 py-3 aria-pressed:bg-emerald-800"
+        onClick={toggleAlerts}
+      >
+        {alerts ? '✓ ' : ''}Avisos de descanso
       </button>
       {hint && <p role="status">{hint}</p>}
     </div>

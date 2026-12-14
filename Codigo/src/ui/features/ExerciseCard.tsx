@@ -1,4 +1,5 @@
 'use client';
+import { showEffort } from '@/lib/workoutDisplay';
 import { useState } from 'react';
 import { unitFor } from '@/engines/units';
 import { SET_DEFAULTS, STEP_OPTIONS } from '@/config/constants';
@@ -232,22 +233,6 @@ export function ExerciseCard({
             )}
           </div>
         )}
-        {onStep && !disabled && unit !== 'min' && (
-          <label className="text-xs text-zinc-400">
-            Incremento
-            <select
-              className="ml-2 bg-zinc-900 p-2"
-              value={item.step_kg}
-              onChange={(e) => onStep(Number(e.target.value))}
-            >
-              {[...new Set([item.step_kg, ...STEP_OPTIONS])].map((n) => (
-                <option key={n} value={n}>
-                  {n} kg
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         <div className="flex items-center justify-between gap-2">
           {unit !== 'min' && (
             <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />
@@ -262,47 +247,32 @@ export function ExerciseCard({
           />
         </div>
 
-        {unit === 'reps' && doneCount + 1 === targetSets && !editing && (
+        {showEffort(unit, doneCount + 1, targetSets, Boolean(editing)) && (!disabled || editing) && (
           <fieldset className="space-y-2">
-            <legend className="text-xs text-zinc-400">Última serie · ¿Cuántas más podrías hacer?</legend>
-            <div className="grid grid-cols-4 gap-1">
-              {['Muy fácil', 'Bien', 'Difícil', 'Al límite'].map((label, i) => {
-                const n = 3 - i;
-                return (
-                  <button
-                    className="rounded-xl bg-white/5 py-2 text-xs aria-pressed:bg-emerald-800"
-                    aria-pressed={effort === n}
-                    key={n}
-                    onClick={() => setEffort(effort === n ? null : n)}
-                  >
-                    {label}
-                    <br />
-                    {n === 3 ? '3+' : n}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
-        )}
-        {unit === 'reps' && (
-          <details className="text-xs text-zinc-400">
-            <summary>
-              ¿Cuántas más podías hacer? {effort ?? '· opcional'} · Objetivo {item.prediction.rir}
-            </summary>
-            <div className="flex gap-2 pt-2">
+            <legend className="text-xs text-zinc-300">¿Cuántas más podías hacer?</legend>
+            <div className="grid grid-cols-6 gap-1">
               {[0, 1, 2, 3, 4, 5].map((n) => (
                 <button
+                  type="button"
                   key={n}
+                  className="min-h-11 rounded-xl bg-white/5 text-sm aria-pressed:bg-emerald-800"
                   aria-pressed={effort === n}
-                  className="min-h-10 grow rounded-lg bg-white/5 aria-pressed:bg-emerald-800"
-                  onClick={() => setEffort(n === effort ? null : n)}
+                  onClick={() => setEffort(effort === n ? null : n)}
                 >
                   {n === 5 ? '5+' : n}
                 </button>
               ))}
             </div>
-          </details>
+            <p className="text-xs text-zinc-400">
+              {effort === null
+                ? 'Opcional · Si lo omites usamos la meta de ' + item.prediction.rir
+                : effort === 0
+                  ? 'Al límite'
+                  : 'En reserva · ' + effort}
+            </p>
+          </fieldset>
         )}
+
         <div className="flex items-center gap-2">
           <Button
             full
@@ -347,6 +317,22 @@ export function ExerciseCard({
 
         {issueOpen && (
           <div className="space-y-2 rounded-xl border border-white/[0.06] bg-black/35 p-3 text-xs">
+            {onStep && !disabled && unit !== 'min' && (
+              <label className="text-xs text-zinc-400">
+                Incremento
+                <select
+                  className="ml-2 bg-zinc-900 p-2"
+                  value={item.step_kg}
+                  onChange={(e) => onStep(Number(e.target.value))}
+                >
+                  {[...new Set([item.step_kg, ...STEP_OPTIONS])].map((n) => (
+                    <option key={n} value={n}>
+                      {n} kg
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className="flex items-center justify-between">
               <span className="text-[#A1A1AA]">Dolor articular (0–3):</span>
               <div className="flex gap-1">
