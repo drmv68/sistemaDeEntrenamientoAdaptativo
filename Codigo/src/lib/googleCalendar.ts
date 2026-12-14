@@ -47,6 +47,13 @@ export function loadCalendar() {
   });
 }
 
+export async function calendarEventId(owner: string, date: string, key: string) {
+  const input = new TextEncoder().encode([owner, date, key].join('|'));
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', input)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
 export async function syncWeek(days: Day[]) {
   const google = identity();
   if (!clientId || !google) throw Error('Conecta Google Calendar.');
@@ -60,14 +67,11 @@ export async function syncWeek(days: Day[]) {
       })
       .requestAccessToken();
   });
-  // Una sola dirección. Identificadores estables por semana y turno, sin almacenar tokens.
+  // Una sola dirección. Identificadores estables por fecha y turno, sin almacenar tokens.
   const endpoint = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
   for (const day of days)
     for (const turn of day.turns) {
-      const input = new TextEncoder().encode([account, days[0]?.date, turn.key].join('|'));
-      const id = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', input)), (b) =>
-        b.toString(16).padStart(2, '0'),
-      ).join('');
+      const id = await calendarEventId(account, day.date, turn.key);
       const stamp = (h: number) => ({
         dateTime: day.date + 'T' + String(h).padStart(2, '0') + ':00:00-05:00',
         timeZone: 'America/Bogota',

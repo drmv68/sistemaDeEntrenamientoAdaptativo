@@ -1,3 +1,4 @@
+import { namePattern, MAX_MATCHES } from '@/lib/login';
 import 'server-only';
 import { storageKey } from '@/lib/cycle';
 import { AppError } from '@/lib/http';
@@ -22,15 +23,6 @@ function mergeState(raw: Partial<UserState> | null | undefined): UserState {
   return { ...emptyUserState(), ...(raw ?? {}) };
 }
 
-function normName(s: string): string {
-  return s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
-}
-
 function toUserRow(row: Record<string, unknown>): UserPublic {
   return {
     ...(row as unknown as UserPublic),
@@ -41,27 +33,21 @@ function toUserRow(row: Record<string, unknown>): UserPublic {
 }
 
 export const userRepo = {
-  async findLogin(input: string): Promise<Pick<UserRow, 'id' | 'name' | 'sex' | 'pass_hash'> | null> {
+  async findLogin(input: string): Promise<Pick<UserRow, 'id' | 'name' | 'sex' | 'pass_hash'>[]> {
     const db = getSupabase();
     const columns = 'id,name,sex,pass_hash';
     const direct = await db.from('users').select(columns).eq('id', input).maybeSingle();
     if (direct.error) throw direct.error;
-    if (direct.data) return direct.data;
-    // Compatibilidad con nombres únicos. Nunca leer el estado deportivo al iniciar sesión.
-    if (/[%_*\\]/.test(input)) return null;
+    if (direct.data) return [direct.data];
+    const pattern = namePattern(input);
+    if (!pattern) return [];
     const matches = await db
       .from('users')
       .select(columns)
-      .ilike('name', input + '%')
-      .limit(20);
+      .filter('name', 'imatch', pattern)
+      .limit(MAX_MATCHES + 1);
     if (matches.error) throw matches.error;
-    const target = normName(input);
-    const rows = matches.data ?? [];
-    const exact = rows.filter((row) => normName(row.name) === target);
-    const candidates = exact.length
-      ? exact
-      : rows.filter((row) => normName(row.name).split(' ')[0] === target);
-    return candidates.length === 1 && rows.length < 20 ? candidates[0]! : null;
+    return matches.data ?? [];
   },
 
   async getPublic(id: string): Promise<UserPublic | null> {

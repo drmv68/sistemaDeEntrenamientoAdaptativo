@@ -9,6 +9,7 @@ import {
   addDays,
   epley,
 } from '@/engines';
+import { prescribedEffort } from '@/engines/progression';
 import { weeklySummary } from '@/engines/summary';
 import { isStrength } from '@/engines/units';
 import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
@@ -132,7 +133,7 @@ function buildSessionItems(
     weight_kg: user.weight_kg,
     level: user.level,
   });
-  const adaptive = new AdaptiveEngine({ today: date });
+  const adaptive = new AdaptiveEngine({ today: date, level: user.level });
 
   try {
     const out: SessionItemDTO[] = [];
@@ -316,7 +317,7 @@ export const sessionService = {
       throw new AppError('bad_slot', 'Revisa la serie. El ejercicio o la posición ya cambiaron.', 409);
     }
     const nextSets = prevSets.filter((s) => s.id !== input.set.id);
-    nextSets.push(input.set);
+    nextSets.push(prescribedEffort(input.set, item.prediction.rir));
     nextSets.sort((a, b) => a.set_idx - b.set_idx);
 
     await userRepo.upsertLog({
@@ -496,7 +497,7 @@ export const sessionService = {
         deload_until: prior.until,
       };
     }
-    const adaptive = new AdaptiveEngine({ today: date });
+    const adaptive = new AdaptiveEngine({ today: date, level: user.level });
     const readiness = new ReadinessEngine();
 
     try {
@@ -514,6 +515,14 @@ export const sessionService = {
         existing,
         await userRepo.getExercises(),
       );
+      // Recupera también operaciones de versiones antiguas y correcciones de un cierre.
+      const goals = new Map(targets.map((t) => [t.ex_id, t.prediction.rir]));
+      byEx.clear();
+      existing.log_obj.sets = existing.log_obj.sets.map((s) => {
+        const set = prescribedEffort(s, goals.get(s.ex_id) ?? s.rir);
+        byEx.set(set.ex_id, [...(byEx.get(set.ex_id) ?? []), set]);
+        return set;
+      });
       const nextMap: Record<string, ExerciseMemory> = { ...user.state_obj.e1rm_map };
       const perfSamples: ReadinessPerfSample[] = [];
       let weekDrops = 0;

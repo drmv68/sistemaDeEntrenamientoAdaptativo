@@ -18,3 +18,10 @@ La comparación semanal usa la misma fecha menos siete días, turno y ciclo. Se 
 
 ## Avisos opcionales
 En Planes → Esta semana, activa los avisos de entrenamiento en el dispositivo. El navegador intenta avisar entre las 6:45 y las 7:00 o entre las 16:45 y las 17:00 (Bogotá) si el turno sigue sin empezar. Comprueba la agenda actual antes de avisar. Cada cuenta tiene su preferencia y se guarda el último turno avisado. No hay envío desde el servidor. La app debe seguir ejecutándose, con conexión y sin registros pendientes. Si necesitas avisos con la aplicación cerrada, configura los recordatorios del evento en Google Calendar. Los avisos de descanso se activan por separado en Hoy.
+
+## Progresión de carga
+El RIR omitido usa el objetivo del turno en la memoria. El cero explícito se conserva. El resumen semanal sigue comparando repeticiones y carga sin esfuerzo estimado. No se reescribe el historial cerrado. Se sugiere el siguiente incremento compatible solo si se hizo la sesión del ejercicio completa al mismo peso, sin dolor, técnica mínima 4, todas las series en el máximo y último RIR al menos igual al objetivo. Las descargas tienen prioridad.
+
+Se mide la fracción de hasta doce marcas recientes que igualaron o superaron la fuerza requerida para el nuevo peso con repeticiones mínimas y RIR meta. Es frecuencia histórica, no una predicción clínica. Un novato usa un salto. El segundo salto exige tendencia no negativa, última marca suficiente y ninguna caída en curso. Para intermedio exige al menos seis muestras, todas suficientes, y hasta 4 % total. Para avanzado exige al menos cuatro, tres de cada cuatro suficientes y hasta 5 % total. Estos umbrales son criterios iniciales del producto. No se agregan series.
+
+Los rechazos 400, 403, 404 y 409 se exportan desde Hoy. Los fallos transitorios se reintentan con espera creciente de 5 a 60 segundos. Si cambia una fecha que ya se sincronizó en Calendar, el evento anterior no se borra automáticamente. La primera sincronización tras el cambio de identificadores puede duplicar eventos antiguos.

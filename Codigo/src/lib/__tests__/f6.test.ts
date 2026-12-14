@@ -129,6 +129,29 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(savedState.e1rm_map[firstEx.ex_id]?.ewma).toBe(42);
   });
 
+  it('resuelve omisiones del cliente al guardar y corregir, respetando el cero intencional', async () => {
+    const shift = { date: '2026-12-14', day_key: 'lun_am' };
+    const item = (await sessionService.getToday('dani')).items[0]!;
+    const set = {
+      id: 'omitted',
+      ex_id: item.ex_id,
+      set_idx: 1,
+      kg: 30,
+      reps: 8,
+      rir: 0,
+      effort_reported: false,
+      pain: 0 as const,
+      tech: 4 as const,
+      done_at: '2026-12-14T12:00:00Z',
+    };
+    await sessionService.saveSet('dani', { ...shift, set });
+    expect(storedLogs[0]?.log_obj.sets[0]?.rir).toBe(item.prediction.rir);
+    await sessionService.close('dani', shift);
+    expect(savedState.e1rm_map[item.ex_id]?.last_rir).toBe(item.prediction.rir);
+    await sessionService.saveSet('dani', { ...shift, set: { ...set, effort_reported: true } });
+    expect(savedState.e1rm_map[item.ex_id]?.last_rir).toBe(0);
+  });
+
   it('permite corregir y deshacer sin sumar series', async () => {
     const shift = { date: '2026-12-14', day_key: 'lun_am', run_id: vacPlan.id };
     const set = {

@@ -22,9 +22,9 @@ export type LightEdit =
 
 const cache = new Map<string, { plan: Plan; until: number }>();
 export const planService = {
-  async getPlan(planId: string): Promise<Plan | null> {
+  async getPlan(planId: string, fresh = false): Promise<Plan | null> {
     const saved = cache.get(planId);
-    if (saved && saved.until > Date.now()) return saved.plan;
+    if (!fresh && saved && saved.until > Date.now()) return saved.plan;
     const db = getSupabase();
     const { data, error } = await db
       .from('plans')
@@ -43,7 +43,7 @@ export const planService = {
     const db = getSupabase();
     const res = await db
       .from('plans')
-      .select('id,title,weeks_total,description:plan_obj->>description')
+      .select('id,title,weeks_total,description:plan_obj->>description,archived:plan_obj->>archived')
       .order('created_at', { ascending: true });
     if (res.error) throw res.error;
     let data = res.data;
@@ -52,7 +52,7 @@ export const planService = {
       await this.seedDefaults();
       const retry = await db
         .from('plans')
-        .select('id,title,weeks_total,description:plan_obj->>description')
+        .select('id,title,weeks_total,description:plan_obj->>description,archived:plan_obj->>archived')
         .order('created_at', { ascending: true });
       if (retry.error) throw retry.error;
       data = retry.data ?? [];
@@ -63,19 +63,37 @@ export const planService = {
     const start = user?.state_obj.plan_start_date ?? null;
     const today = todayBogota();
 
-    return (data ?? []).map((p) => {
-      const finished = Boolean(p.id === activeId && start && weekOf(start, today) > p.weeks_total);
-      const active = p.id === activeId && !finished;
-      return {
-        id: p.id,
-        title: p.title,
-        description: String(p.description ?? ''),
-        weeks_total: p.weeks_total,
-        finished,
-        active,
-        current_week: active && start ? Math.min(p.weeks_total, weekOf(start, today)) : null,
-      };
-    });
+    return (data ?? [])
+      .map((p) => {
+        const finished = Boolean(p.id === activeId && start && weekOf(start, today) > p.weeks_total);
+        const active = p.id === activeId && !finished;
+        return {
+          archived: p.archived === 'true',
+          id: p.id,
+          title: p.title,
+          description: String(p.description ?? ''),
+          weeks_total: p.weeks_total,
+          finished,
+          active,
+          current_week: active && start ? Math.min(p.weeks_total, weekOf(start, today)) : null,
+        };
+      })
+      .filter((p) => !p.archived || p.active || canPublish(userId));
+  },
+
+  async archive(userId: string, id: string, archived: boolean) {
+    if (!canPublish(userId))
+      throw new AppError('forbidden', 'Solo administración puede archivar planes.', 403);
+    const plan = await this.getPlan(id, true);
+    if (!plan) throw new AppError('plan_not_found', 'Plan no encontrado.', 404);
+    // El contenido de una versión es inmutable. No modificar las inscripciones ni el historial.
+    const { error } = await getSupabase()
+      .from('plans')
+      .update({ plan_obj: { ...plan.plan_obj, archived } })
+      .eq('id', id);
+    if (error) throw error;
+    cache.delete(id);
+    return { archived };
   },
 
   async importExcel(buffer: Buffer): Promise<{ plan_id: string; warnings: string[] }> {
@@ -114,10 +132,11 @@ export const planService = {
   },
 
   async selectPlan(userId: string, planId: string): Promise<{ active_plan_id: string }> {
-    const [user, plan] = await Promise.all([userRepo.getPublic(userId), this.getPlan(planId)]);
+    const [user, plan] = await Promise.all([userRepo.getPublic(userId), this.getPlan(planId, true)]);
     if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
     if (!plan) throw new AppError('plan_not_found', 'Plan no encontrado.', 404);
 
+    if (plan.plan_obj.archived) throw new AppError('archived', 'Esta versión está archivada.', 409);
     const today = todayBogota();
     const start = mondayOfWeek(today);
     const history = structuredClone(user.state_obj.plan_history);

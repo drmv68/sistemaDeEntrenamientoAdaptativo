@@ -33,11 +33,13 @@ export async function api<T>(path: string, init?: RequestInit): Promise<ApiResul
     });
 
     const json = (await res.json().catch(() => null)) as ApiResult<T> | null;
-    if (json && typeof json.ok === 'boolean') return json;
+    if (json?.ok && res.ok) return json;
+    if (json?.ok === false) return { ok: false, error: { ...json.error, status: res.status } };
 
     return {
       ok: false,
       error: {
+        status: res.status,
         code: res.ok ? 'invalid_response' : `http_${res.status}`,
         message: res.ok ? 'Respuesta inesperada del servidor.' : 'No se pudo completar la operación.',
       },

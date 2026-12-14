@@ -98,7 +98,7 @@ export function ExerciseCard({
       set_idx: editing?.set_idx ?? doneCount + 1,
       kg,
       reps,
-      rir: effort ?? 0,
+      rir: effort ?? item.prediction.rir,
       effort_reported: effort !== null,
       pain,
       tech,
@@ -166,6 +166,16 @@ export function ExerciseCard({
             tech={() => (
               <div className="space-y-1">
                 <p>{item.layer2.tech}</p>
+                {item.prediction.evidence && (
+                  <p className="text-xs text-zinc-300">
+                    {item.prediction.evidence.level} · {item.prediction.evidence.steps}{' '}
+                    {item.prediction.evidence.steps === 1 ? 'incremento' : 'incrementos'} de {item.step_kg}{' '}
+                    kg. {item.prediction.evidence.hits} de {item.prediction.evidence.total} marcas recientes
+                    alcanzaron la fuerza estimada necesaria ({item.prediction.evidence.required} kg).
+                    {item.prediction.evidence.assumed &&
+                      ' Se usó el esfuerzo objetivo porque no lo registraste.'}
+                  </p>
+                )}
                 <p className="text-[#E4E4E7]">{item.layer2.science}</p>
               </div>
             )}

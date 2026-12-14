@@ -8,6 +8,7 @@ import { planService } from '@/services/planService';
 export const runtime = 'nodejs';
 
 const PatchPlanSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('archive'), plan_id: z.string().min(1), archived: z.boolean() }),
   z.object({ action: z.literal('select'), plan_id: z.string().min(1) }),
   z.object({
     action: z.literal('edit'),
@@ -82,6 +83,7 @@ export const PATCH = withErrors(async (req: Request) => {
   const userId = await requireUserId(req);
   const body = PatchPlanSchema.parse(await req.json());
 
+  if (body.action === 'archive') return ok(await planService.archive(userId, body.plan_id, body.archived));
   if (body.action === 'select') {
     return ok(await planService.selectPlan(userId, body.plan_id));
   }

@@ -13,3 +13,7 @@ Para crear un hash desde PowerShell 7, dentro de Codigo y después de npm ci, us
     Read-Host -MaskInput "Clave inicial" | node scripts/hash.mjs
 
 Comprueba que el script haya devuelto un hash antes de guardar el usuario. Para usuarios antiguos que no tengan bcrypt, asigna una clave nueva. Los hashes bcrypt actuales se conservan.
+
+En Planes → Generar hash bcrypt, la API administrativa devuelve una sal de coste 12. El navegador calcula el hash y permite copiarlo. La clave no se envía al servidor. El alta sigue siendo manual en public.users. Para entrar, el ID exacto tiene prioridad. Un nombre completo o primer nombre admite tildes y espacios variables. Usa el ID si hay más de seis candidatos o si varias cuentas comparten nombre y clave.
+
+Archivar una versión conserva el programa y sus registros para quienes siguen entrenando. Las nuevas activaciones quedan bloqueadas hasta restaurarla. No se necesita una migración SQL.

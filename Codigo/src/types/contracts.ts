@@ -91,6 +91,7 @@ export interface PlanItem {
 }
 
 export interface PlanObj {
+  archived?: boolean;
   exercises?: Exercise[];
   description: string;
   deload_weeks: number[];
@@ -156,6 +157,7 @@ export interface SessionLog {
 export type PredictionAction = 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
 
 export interface Prediction {
+  evidence?: ReturnType<typeof import('@/engines/progression').nextLoad>['evidence'];
   kg: number;
   reps: number;
   sets: number;
@@ -237,6 +239,7 @@ export interface ProgressDTO {
 }
 
 export interface PlanCardDTO {
+  archived?: boolean;
   id: string;
   title: string;
   description: string;
@@ -246,7 +249,8 @@ export interface PlanCardDTO {
   current_week: number | null;
 }
 
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
+export type ApiResult<T> =
+  { ok: true; data: T } | { ok: false; error: { code: string; message: string; status?: number } };
 
 export const emptyUserState = (): UserState => ({
   active_plan_id: null,
