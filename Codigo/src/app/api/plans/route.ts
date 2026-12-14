@@ -45,6 +45,7 @@ export const GET = withErrors(async (req: Request) => {
   }
 
   const userId = await requireUserId(req);
+  if (url.searchParams.has('exercises')) return ok(await planService.exercises(userId));
   const plans = await planService.list(userId);
   return ok(plans);
 });
@@ -54,7 +55,10 @@ export const POST = withErrors(async (req: Request) => {
   if (!canPublish(id)) return fail('forbidden', 'Solo el administrador puede publicar planes.', 403);
   const form = await req.formData();
   const file = form.get('file');
-  const replace = form.get('replace') === 'true';
+  if (form.get('sync') === 'true') {
+    await planService.seedDefaults();
+    return ok({plan_id:'Banco de GitHub',warnings:[]});
+  }
 
   if (!(file instanceof File)) {
     return fail('missing_file', 'Adjunta un archivo .xlsx.', 400);
@@ -64,7 +68,7 @@ export const POST = withErrors(async (req: Request) => {
   }
 
   const buf = Buffer.from(await file.arrayBuffer());
-  const result = await planService.importExcel(buf, replace);
+  const result = await planService.importExcel(buf);
   return ok(result, 201);
 });
 

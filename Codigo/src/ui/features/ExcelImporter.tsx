@@ -18,6 +18,19 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string; warnings?: string[] } | null>(null);
 
+  const sync = async () => {
+    setBusy(true);
+    try {
+      const form=new FormData();
+      form.append('sync','true');
+      const res=await fetch('/api/plans',{method:'POST',body:form});
+      if(!res.ok) throw Error();
+      setStatus({ok:true,text:'Versiones del despliegue revisadas. Los planes activos se conservan.'});
+      onImported();
+    } catch { setStatus({ok:false,text:'No se pudo actualizar el banco.'}); }
+    finally { setBusy(false); }
+  };
+
   const toggleOpen = async () => {
     const next = !open;
     setOpen(next);
@@ -101,6 +114,7 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
           {COPY.plans.template} (.xlsx)
         </a>
 
+        <Button variant="ghost" disabled={busy} onClick={sync}>Revisar Excel del despliegue</Button>
         <label className="inline-flex min-h-[46px] cursor-pointer items-center justify-center rounded-xl bg-[#10B981] px-4 text-sm font-semibold text-[#09090B]">
           <span>{busy ? 'Validando...' : 'Subir archivo Excel'}</span>
           <input

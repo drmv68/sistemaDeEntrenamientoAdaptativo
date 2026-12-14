@@ -101,3 +101,12 @@ describe('F5 — calendar helpers', () => {
     expect(dayLabelFor('2026-12-14', 'lun_am')).toBe('Lunes · Mañana');
   });
 });
+
+import { storageKey, belongs } from '@/lib/cycle';
+import { emptyUserState, type SessionLog } from '@/types/contracts';
+it('no mezcla ciclos del mismo plan en la misma fecha',()=>{
+  expect(storageKey('lun_am','b')).not.toBe(storageKey('lun_am','a'));
+  expect(storageKey('lun_am')).toBe('lun_am');
+  const log={plan_id:'a',log_obj:{run_id:'old'}} as SessionLog;
+  expect(belongs(log,{...emptyUserState(),active_plan_id:'a',run_id:'new'})).toBe(false);
+});

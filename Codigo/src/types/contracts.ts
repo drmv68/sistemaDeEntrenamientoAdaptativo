@@ -90,6 +90,7 @@ export interface PlanItem {
 }
 
 export interface PlanObj {
+  exercises?: Exercise[];
   description: string;
   deload_weeks: number[];
   priority: Partial<Record<MuscleId, Priority>>;
@@ -234,6 +235,7 @@ export interface PlanCardDTO {
   description: string;
   weeks_total: number;
   active: boolean;
+  finished?: boolean;
   current_week: number | null;
 }
 

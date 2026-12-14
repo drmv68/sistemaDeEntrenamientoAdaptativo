@@ -1,4 +1,5 @@
 import 'server-only';
+import { storageKey } from '@/lib/cycle';
 import { AppError } from '@/lib/http';
 function conflict(): never {
   throw new AppError('conflict','Otro cambio se guardó primero. Vuelve a sincronizar.',409);
@@ -76,7 +77,7 @@ export const userRepo = {
 
   async getLogs(
     userId: string,
-    opts?: { from?: string; limit?: number },
+    opts?: { from?: string; date?:string; limit?: number },
   ): Promise<SessionLog[]> {
     const db = getSupabase();
     let q = db
@@ -84,18 +85,21 @@ export const userRepo = {
       .select('id,user_id,plan_id,session_date,week_num,day_key,status,log_obj,closed_at')
       .eq('user_id', userId)
       .order('session_date', { ascending: false });
+    if (opts?.date) q=q.eq('session_date',opts.date);
     if (opts?.from) q = q.gte('session_date', opts.from);
     if (opts?.limit) q = q.limit(opts.limit);
     const { data, error } = await q;
     if (error) throw error;
-    return (data ?? []) as SessionLog[];
+    return ((data ?? []) as SessionLog[]).map(log => ({
+      ...log, day_key:log.log_obj.run_id ? log.day_key.split('@')[0]! : log.day_key,
+    }));
   },
 
   async upsertLog(log: Omit<SessionLog, 'id'> & { id?: string }): Promise<SessionLog> {
     const db = getSupabase();
     // Escritura condicional atómica. Las filas anteriores a la actualización no tienen revisión.
     const previous = log.log_obj.revision;
-    const payload = { ...log, log_obj: { ...log.log_obj, revision: crypto.randomUUID() } };
+    const payload = { ...log, day_key: storageKey(log.day_key,log.log_obj.run_id), log_obj: { ...log.log_obj, revision: crypto.randomUUID() } };
     const update = db.from('logs').update(payload).eq('user_id',log.user_id).eq('id',log.id ?? '');
     const query = log.id
       ? (previous ? update.eq('log_obj->>revision',previous) : update.is('log_obj->>revision',null))
@@ -104,7 +108,7 @@ export const userRepo = {
     if (error?.code === '23505') conflict();
     if (error) throw error;
     if (!data) conflict();
-    return data as SessionLog;
+    return {...data, day_key:log.day_key} as SessionLog;
   },
 
   async getExercises(ids?: readonly string[]): Promise<Map<string, Exercise>> {

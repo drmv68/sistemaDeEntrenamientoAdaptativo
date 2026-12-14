@@ -110,6 +110,7 @@ export function parseAndValidateExcel(
     errors.push({ sheet: 'META', row: 5, col: 'semanas_totales', msg: 'semanas_totales debe ser entero entre 1 y 52.' });
   }
 
+  if (errors.length) return { ok:false,plan:null,exercises:[],errors,warnings };
   const deloadWeeks = (metaMap.get('semanas_descarga') ?? '')
     .split(',')
     .map((s) => Number(s.trim()))
@@ -132,7 +133,7 @@ export function parseAndValidateExcel(
   for (const part of (metaMap.get('horario') ?? '').split('|')) {
     const [wd, dk] = part.split(':').map((s) => s.trim());
     if (!wd || !dk) continue;
-    if (!/^[1-7]$/.test(wd)) {
+    if (!/^[1-7]$/.test(wd) || !/^[a-z0-9_-]+$/i.test(dk) || dk in Object.prototype) {
       errors.push({ sheet: 'META', row: 8, col: 'horario', msg: `Día inválido "${wd}" (usa 1..7).` });
       continue;
     }
@@ -155,7 +156,7 @@ export function parseAndValidateExcel(
     if (!id && !name) return;
 
     const primary = str(raw.musculo_primario);
-    if (!id || !name) {
+    if (!id || !name || !/^[a-z0-9_-]+$/i.test(id) || id in Object.prototype || exercises.some(e=>e.id===id)) {
       errors.push({ sheet: 'EJERCICIOS', row: rowNum, col: 'ex_id', msg: 'ex_id y nombre son obligatorios.' });
       return;
     }
@@ -234,10 +235,10 @@ export function parseAndValidateExcel(
     if (!Number.isInteger(sets) || sets < 1 || sets > 8) {
       errors.push({ sheet: 'RUTINA', row: rowNum, col: 'series', msg: 'series debe ser entre 1 y 8.' });
     }
-    if (!Number.isInteger(repMin) || !Number.isInteger(repMax) || repMin < 1 || repMin > repMax) {
+    if (!Number.isInteger(repMin) || !Number.isInteger(repMax) || repMin < 1 || repMin > repMax || repMax > 100) {
       errors.push({ sheet: 'RUTINA', row: rowNum, col: 'reps_min', msg: 'reps_min debe ser <= reps_max.' });
     }
-    if (!Number.isFinite(rir) || rir < 0 || rir > 5) {
+    if (!Number.isInteger(rir) || rir < 0 || rir > 5) {
       errors.push({ sheet: 'RUTINA', row: rowNum, col: 'rir', msg: 'rir debe estar entre 0 y 5.' });
     }
     if (!Number.isFinite(restS) || restS < 45) {

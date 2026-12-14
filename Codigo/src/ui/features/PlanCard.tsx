@@ -32,7 +32,7 @@ export function PlanCard({ plan, loading = false, onActivate }: PlanCardProps) {
         </div>
       ) : (
         <Button full variant="ghost" loading={loading} onClick={() => onActivate(plan.id)}>
-          {COPY.plans.activate}
+          {plan.finished ? 'Repetir programa' : COPY.plans.activate}
         </Button>
       )}
     </Card>

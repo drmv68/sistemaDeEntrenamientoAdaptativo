@@ -17,6 +17,7 @@ import {
 import { isStrength } from '@/engines/units';
 import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { dayKeysFor, dayLabelFor, todayBogota, weekOf } from '@/lib/calendar';
+import { belongs,catalog } from '@/lib/cycle';
 import { AppError } from '@/lib/http';
 import { externalService } from '@/services/externalService';
 import { planService } from '@/services/planService';
@@ -121,6 +122,7 @@ function buildSessionItems(
   log: SessionLog | undefined,
   exercises: Map<string, Exercise>,
 ): SessionItemDTO[] {
+  exercises = catalog(plan,exercises);
   const planItems = [...(plan.plan_obj.weeks[String(week)]?.[dayKey] ?? [])].sort(
     (a, b) => a.order - b.order,
   );
@@ -222,13 +224,13 @@ export const sessionService = {
       opts?.dayKey && siblingDays.includes(opts.dayKey) ? opts.dayKey : siblingDays[0]!;
 
     const [logs, exercises, holidayRes, weatherRes] = await Promise.all([
-      userRepo.getLogs(userId, { from: date, limit: 12 }),
+      userRepo.getLogs(userId, { date }),
       userRepo.getExercises(),
       externalService.getHolidayForDate(date).catch(() => null),
       externalService.getWeather().catch(() => null),
     ]);
 
-    const log = logs.find((l) => l.session_date === date && l.day_key === dayKey);
+    const log = logs.find((l) => belongs(l,user.state_obj) && l.session_date === date && l.day_key === dayKey);
     const autoDeload = Boolean(deload_flag && (!deload_until || date <= deload_until));
     const isDeload = plan.plan_obj.deload_weeks.includes(week) || autoDeload;
 
@@ -266,8 +268,8 @@ export const sessionService = {
       throw new AppError('changed_plan','El registro pertenece a otro ciclo.',409);
     }
 
-    const logs = await userRepo.getLogs(userId, { from: date, limit: 12 });
-    const existing = logs.find((l) => l.session_date === date && l.day_key === input.day_key);
+    const logs = await userRepo.getLogs(userId, { date });
+    const existing = logs.find((l) => belongs(l,user.state_obj) && l.session_date === date && l.day_key === input.day_key);
     if (existing?.closed_at) {
       throw new AppError('edit_locked', 'La sesión lleva más de 24 h cerrada y no admite cambios.', 403);
     }
@@ -295,6 +297,7 @@ export const sessionService = {
       status: existing?.status ?? null,
       log_obj: {
         ...existing?.log_obj,
+        run_id:user.state_obj.run_id,
         sets: nextSets,
         checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
         ...(existing?.log_obj.body_kg !== undefined ? { body_kg: existing.log_obj.body_kg } : {}),
@@ -316,8 +319,8 @@ export const sessionService = {
       throw new AppError('changed_plan','El registro pertenece a otro ciclo.',409);
     }
 
-    const logs = await userRepo.getLogs(userId, { from: date, limit: 12 });
-    const existing = logs.find((l) => l.session_date === date && l.day_key === input.day_key);
+    const logs = await userRepo.getLogs(userId, { date });
+    const existing = logs.find((l) => belongs(l,user.state_obj) && l.session_date === date && l.day_key === input.day_key);
     if (existing?.closed_at) {
       throw new AppError('edit_locked', 'La sesión lleva más de 24 h cerrada y no admite cambios.', 403);
     }
@@ -336,6 +339,7 @@ export const sessionService = {
       status,
       log_obj: {
         ...existing?.log_obj,
+        run_id:user.state_obj.run_id,
         reported: true,
         sets: existing?.log_obj.sets ?? [],
         checkin: input.checkin,
@@ -384,7 +388,7 @@ export const sessionService = {
     }
 
     const logs = await userRepo.getLogs(userId, { limit: 30 });
-    const existing = logs.find((l) => l.session_date === date && l.day_key === input.day_key);
+    const existing = logs.find((l) => belongs(l,user.state_obj) && l.session_date === date && l.day_key === input.day_key);
     if (!existing?.log_obj.sets.length) {
       throw new AppError('no_sets', 'Registra al menos una serie antes de terminar la sesión.', 400);
     }
@@ -431,7 +435,7 @@ export const sessionService = {
 
       // Contabiliza caídas de otras sesiones cerradas esta misma semana
       for (const other of logs) {
-        if (!other.closed_at || other.id === existing.id || other.week_num !== week || other.plan_id !== plan.id) continue;
+        if (!belongs(other,user.state_obj) || !other.closed_at || other.id === existing.id || other.week_num !== week || other.plan_id !== plan.id) continue;
         const otherByEx = new Map<string, SetLog[]>();
         for (const s of other.log_obj.sets) {
           otherByEx.set(s.ex_id, [...(otherByEx.get(s.ex_id) ?? []), s]);
