@@ -6,6 +6,16 @@ import './globals.css';
 export const metadata: Metadata = {
   title: COPY.app.name,
   description: COPY.app.tagline,
+  manifest: '/manifest.json',
+  icons: {
+    icon: '/icons/icon.svg',
+    apple: '/icons/icon.svg',
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'GYM',
+  },
 };
 
 export const viewport: Viewport = {
