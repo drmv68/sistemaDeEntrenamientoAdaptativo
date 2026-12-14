@@ -7,7 +7,7 @@ import { Card } from '@/ui/primitives/Card';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [id, setId] = useState('');
+  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -20,7 +20,7 @@ export default function LoginPage() {
       const res = await fetch('/api/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: id.trim(), password }),
+        body: JSON.stringify({ name: name.trim(), password }),
       });
       const json = (await res.json()) as { ok: boolean; error?: { message: string } };
       if (!json.ok) {
@@ -51,18 +51,17 @@ export default function LoginPage() {
       <Card>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="user-id" className="block text-xs text-[#A1A1AA]">
-              {COPY.login.id}
+            <label htmlFor="user-name" className="block text-xs text-[#A1A1AA]">
+              {COPY.login.name}
             </label>
             <input
-              id="user-id"
+              id="user-name"
               type="text"
-              inputMode="numeric"
               autoComplete="username"
               required
-              value={id}
-              onChange={(e) => setId(e.target.value)}
-              placeholder="Ej. 1075000000"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ej. Yuyu"
               className="w-full min-h-[46px] rounded-xl border border-white/10 bg-black/40 px-3.5 text-base text-[#F4F4F5] placeholder:text-[#52525B] focus:border-[#10B981] focus:outline-none"
             />
           </div>

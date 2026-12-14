@@ -17,6 +17,24 @@ function mergeState(raw: Partial<UserState> | null | undefined): UserState {
   return { ...emptyUserState(), ...(raw ?? {}) };
 }
 
+function normName(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function toUserRow(row: Record<string, unknown>): UserRow {
+  return {
+    ...(row as unknown as UserRow),
+    weight_kg: Number(row.weight_kg),
+    height_cm: row.height_cm !== null ? Number(row.height_cm) : null,
+    state_obj: mergeState(row.state_obj as Partial<UserState>),
+  };
+}
+
 export const userRepo = {
   async getUser(id: string): Promise<UserRow | null> {
     const db = getSupabase();
@@ -27,12 +45,24 @@ export const userRepo = {
       .maybeSingle();
     if (error) throw error;
     if (!data) return null;
-    return {
-      ...(data as UserRow),
-      weight_kg: Number(data.weight_kg),
-      height_cm: data.height_cm !== null ? Number(data.height_cm) : null,
-      state_obj: mergeState(data.state_obj as Partial<UserState>),
-    };
+    return toUserRow(data as Record<string, unknown>);
+  },
+
+  async findUsersByName(inputName: string): Promise<UserRow[]> {
+    const target = normName(inputName);
+    if (!target) return [];
+    const db = getSupabase();
+    const { data, error } = await db
+      .from('users')
+      .select('id,name,sex,pass_hash,weight_kg,height_cm,level,state_obj');
+    if (error) throw error;
+    const all = ((data ?? []) as Record<string, unknown>[]).map(toUserRow);
+
+    const exact = all.filter((u) => normName(u.name) === target);
+    if (exact.length > 0) return exact;
+
+    // Permite entrar con solo el primer nombre (ej. "daniel" para "Daniel Mosquera")
+    return all.filter((u) => normName(u.name).split(' ')[0] === target);
   },
 
   async getPublic(id: string): Promise<UserPublic | null> {
