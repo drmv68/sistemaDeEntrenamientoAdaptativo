@@ -1,5 +1,7 @@
 'use client';
-import { useState } from 'react';
+import { changeEvent, enabled, toggleTraining } from '@/lib/trainingAlerts';
+import { useAccount } from '@/ui/Account';
+import { useState, useSyncExternalStore } from 'react';
 import { calendarLink, loadCalendar, syncWeek } from '@/lib/googleCalendar';
 import { api } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
@@ -7,7 +9,22 @@ import { useApi } from '@/ui/hooks/useApi';
 import { Card } from '@/ui/primitives/Card';
 export type Turn = { key: string; label: string; exercises: string[] };
 type Day = { date: string; turns: Turn[]; free: boolean; movable: boolean };
+function subscribe(listener: () => void) {
+  window.addEventListener(changeEvent, listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    window.removeEventListener(changeEvent, listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+
 export function Week() {
+  const { id } = useAccount();
+  const active = useSyncExternalStore(
+    subscribe,
+    () => enabled(id),
+    () => false,
+  );
   const { data, refetch, error } = useApi<Day[]>('/api/plans?agenda');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -26,6 +43,30 @@ export function Week() {
   return (
     <Card className="space-y-3 text-sm">
       <h2 className="font-semibold">Esta semana</h2>
+      <div className="text-xs text-zinc-400">
+        <button
+          type="button"
+          aria-pressed={active}
+          className="min-h-11 rounded-xl bg-white/5 px-3 text-zinc-200 aria-pressed:bg-emerald-800"
+          onClick={async () => {
+            try {
+              await toggleTraining(id);
+              setMessage(
+                active
+                  ? 'Avisos de entrenamiento desactivados.'
+                  : 'Avisos de entrenamiento activos en este dispositivo.',
+              );
+            } catch {
+              setMessage('Revisa los permisos de notificaciones y almacenamiento del navegador.');
+            }
+          }}
+        >
+          {active ? '✓ Avisos de entrenamiento activos' : 'Activar avisos de entrenamiento'}
+        </button>
+        <p className="mt-2">
+          15 min antes del turno de las 7 o las 17 h de Bogotá, con la app abierta y conexión.
+        </p>
+      </div>
       {data.map((d) => (
         <section key={d.date} className="border-t border-white/10 pt-2">
           <div className="flex items-center justify-between text-xs text-zinc-400">

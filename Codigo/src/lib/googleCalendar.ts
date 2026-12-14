@@ -1,3 +1,4 @@
+import { turnHour } from '@/config/constants';
 import type { Turn } from '@/ui/features/Week';
 import { account } from './apiClient';
 
@@ -22,7 +23,7 @@ function identity() {
 
 export function calendarLink(date: string, turn: Turn) {
   const day = date.replaceAll('-', '');
-  const h = turn.key.endsWith('_pm') ? 17 : 7;
+  const h = turnHour(turn.key);
   const query = new URLSearchParams({
     action: 'TEMPLATE',
     text: 'Entrenamiento · ' + turn.label,
@@ -71,7 +72,7 @@ export async function syncWeek(days: Day[]) {
         dateTime: day.date + 'T' + String(h).padStart(2, '0') + ':00:00-05:00',
         timeZone: 'America/Bogota',
       });
-      const hour = turn.key.endsWith('_pm') ? 17 : 7;
+      const hour = turnHour(turn.key);
       const event = {
         summary: 'Entrenamiento · ' + turn.label,
         description: turn.exercises.join('\n'),

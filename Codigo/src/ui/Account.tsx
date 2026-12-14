@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { watchTraining } from '@/lib/trainingAlerts';
 import { setAccount } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
 import { CACHE_PREFIX } from '@/config/constants';
@@ -35,7 +36,9 @@ export function Account({ id, admin, children }: { id: string; admin: boolean; c
       /* El modo privado puede denegar almacenamiento. */
     }
     window.addEventListener('storage', reload);
+    const stopTraining = watchTraining(id);
     return () => {
+      stopTraining();
       window.removeEventListener('pageshow', onShow);
       clearTimeout(timer);
       window.removeEventListener('storage', reload);

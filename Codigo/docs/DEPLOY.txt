@@ -2,9 +2,11 @@ GUÍA RÁPIDA DE DESPLIEGUE (Supabase + Vercel + Celular)
 =====================================================
 
 1. BASE DE DATOS (Supabase)
+   Para una instalación existente, conserva las tablas y los datos. Revisa supabase/verify.sql y docs/ACCESO.md.
+   Solo en un proyecto nuevo sigue estos pasos.
    - Crea un proyecto en Supabase.
    - Abre SQL Editor y ejecuta completo: Codigo/supabase/schema.sql
-   - Luego ejecuta completo: Codigo/supabase/seed.sql (carga los 29 ejercicios).
+   - Luego ejecuta completo: Codigo/supabase/seed.sql (catálogo inicial).
    - Crea cuentas manualmente en public.users con pass_hash bcrypt. Ver docs/ACCESO.md.
 
 2. VARIABLES DE ENTORNO
@@ -19,7 +21,7 @@ GUÍA RÁPIDA DE DESPLIEGUE (Supabase + Vercel + Celular)
    - Conecta el repositorio de GitHub a Vercel.
    - Configura Root Directory = Codigo
    - Framework Preset = Next.js (Build: npm run build)
-   - Al desplegar, abre /login, inicia sesión, entra a /planes (siembra automática de los Excel de data/plans) y elige tu plan.
+   - Al desplegar, abre /login, inicia sesión, entra a /planes y elige tu plan. Solo un administrador publica los Excel de data/plans.
 
 4. PROBAR EN LOCAL Y CELULAR
    - En PC: `cd Codigo && npm run dev -- -H 0.0.0.0`

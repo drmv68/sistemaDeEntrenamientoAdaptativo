@@ -237,6 +237,13 @@ export const planService = {
       const turns = dayKeysFor(plan, date, state.day_moves).map((key) => ({
         key,
         label: dayLabelFor(date, key),
+        started: logs.some(
+          (log) =>
+            belongs(log, state) &&
+            log.session_date === date &&
+            log.day_key === key &&
+            Boolean(log.closed_at || log.log_obj.sets.length),
+        ),
         exercises: (plan.plan_obj.weeks[String(week)]?.[key] ?? []).map(
           (it) => ex.get(it.ex_id)?.name ?? it.ex_id,
         ),
