@@ -1,0 +1,131 @@
+import 'server-only';
+import { PROJECTION_WEEKS, STREAK_DAYS } from '@/config/constants';
+import {
+  AdaptiveEngine,
+  NutritionEngine,
+  VolumeMatrixEngine,
+  addDays,
+} from '@/engines';
+import { todayBogota, weekOf } from '@/lib/calendar';
+import { AppError } from '@/lib/http';
+import { planService } from '@/services/planService';
+import { userRepo } from '@/services/userRepo';
+import type { ProgressDTO, Readiness, StrengthSeries } from '@/types/contracts';
+
+const STATUS_RANK: Record<Readiness, number> = { fire: 3, solid: 2, tired: 1 };
+
+export const progressService = {
+  async get(userId: string): Promise<ProgressDTO> {
+    const user = await userRepo.getPublic(userId);
+    if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
+
+    const today = todayBogota();
+    const fromDate = addDays(today, -(STREAK_DAYS - 1));
+    const [logs, exercises, plan] = await Promise.all([
+      userRepo.getLogs(userId, { from: fromDate, limit: 250 }),
+      userRepo.getExercises(),
+      user.state_obj.active_plan_id ? planService.getPlan(user.state_obj.active_plan_id) : null,
+    ]);
+
+    const rawWeek = user.state_obj.plan_start_date
+      ? weekOf(user.state_obj.plan_start_date, today)
+      : 1;
+    const week = plan ? Math.min(plan.weeks_total, rawWeek) : rawWeek;
+
+    // 1) Volumen semanal fraccional (series realizadas esta semana del plan activo)
+    const setsByEx: Record<string, number> = {};
+    for (const log of logs) {
+      if (log.week_num !== week) continue;
+      if (plan && log.plan_id !== plan.id) continue;
+      for (const s of log.log_obj.sets) {
+        setsByEx[s.ex_id] = (setsByEx[s.ex_id] ?? 0) + 1;
+      }
+    }
+
+    const volEngine = new VolumeMatrixEngine({
+      exercises: Array.from(exercises.values()),
+      priority: plan?.plan_obj.priority,
+    });
+    const volume = volEngine.compute(setsByEx);
+    volEngine.dispose();
+
+    // 2) Racha de los últimos 84 días
+    const statusByDate = new Map<string, Readiness>();
+    for (const log of logs) {
+      if (!log.status) continue;
+      const prev = statusByDate.get(log.session_date);
+      if (!prev || STATUS_RANK[log.status] > STATUS_RANK[prev]) {
+        statusByDate.set(log.session_date, log.status);
+      }
+    }
+    const streak: ProgressDTO['streak'] = [];
+    for (let i = 0; i < STREAK_DAYS; i++) {
+      const d = addDays(fromDate, i);
+      streak.push({ date: d, status: statusByDate.get(d) ?? 'rest' });
+    }
+
+    // 3) Series de fuerza + proyección 4 semanas (hasta 6 ejercicios principales)
+    const planExOrder = new Set<string>();
+    if (plan) {
+      for (const weekDays of Object.values(plan.plan_obj.weeks)) {
+        for (const items of Object.values(weekDays)) {
+          for (const it of items) planExOrder.add(it.ex_id);
+        }
+      }
+    }
+
+    const adaptive = new AdaptiveEngine({ today });
+    const candidateIds = Object.keys(user.state_obj.e1rm_map).sort((a, b) => {
+      const aIn = planExOrder.has(a) ? 0 : 1;
+      const bIn = planExOrder.has(b) ? 0 : 1;
+      if (aIn !== bIn) return aIn - bIn;
+      const lenDiff =
+        (user.state_obj.e1rm_map[b]?.samples.length ?? 0) -
+        (user.state_obj.e1rm_map[a]?.samples.length ?? 0);
+      return lenDiff;
+    });
+
+    const strength: StrengthSeries[] = [];
+    for (const exId of candidateIds.slice(0, 6)) {
+      const mem = user.state_obj.e1rm_map[exId];
+      if (!mem || mem.samples.length === 0) continue;
+      strength.push({
+        ex_id: exId,
+        name: exercises.get(exId)?.name ?? exId,
+        points: mem.samples,
+        projection: adaptive.project(mem, PROJECTION_WEEKS),
+        slope_week: mem.slope,
+      });
+    }
+    adaptive.dispose();
+
+    // 4) Nutrición y tendencia de peso corporal
+    const nutEngine = new NutritionEngine();
+    const nutrition = nutEngine.compute({
+      body_weights: user.state_obj.body_weights,
+      start_date: user.state_obj.plan_start_date ?? undefined,
+    });
+    nutEngine.dispose();
+
+    // 5) Resumen
+    const planLogs = plan ? logs.filter((l) => l.plan_id === plan.id) : logs;
+    const doneSessions = planLogs.filter((l) => l.closed_at !== null || l.log_obj.sets.length > 0).length;
+    const totalSessions = plan
+      ? Object.values(plan.plan_obj.weeks).reduce((acc, w) => acc + Object.keys(w).length, 0)
+      : doneSessions;
+
+    return {
+      week,
+      volume,
+      streak,
+      strength,
+      nutrition,
+      summary: {
+        done_sessions: doneSessions,
+        total_sessions: totalSessions,
+        fire_days: logs.filter((l) => l.status === 'fire').length,
+        tired_days: logs.filter((l) => l.status === 'tired').length,
+      },
+    };
+  },
+};

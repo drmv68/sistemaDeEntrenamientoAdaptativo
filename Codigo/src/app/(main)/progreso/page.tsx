@@ -1,16 +1,44 @@
 'use client';
 import { useState } from 'react';
 import { COPY } from '@/config/copy';
-import { getMockProgress } from '@/lib/mockData';
+import { api } from '@/lib/apiClient';
+import { enqueue } from '@/lib/offlineQueue';
+import type { ProgressDTO } from '@/types/contracts';
 import { NutritionCard } from '@/ui/features/NutritionCard';
+import { useApi } from '@/ui/hooks/useApi';
+import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
+import { Skeleton } from '@/ui/primitives/Skeleton';
 import { BodyMapSVG } from '@/ui/visuals/BodyMapSVG';
 import { StreakCalendar } from '@/ui/visuals/StreakCalendar';
 import { StrengthChart } from '@/ui/visuals/StrengthChart';
 
 export default function ProgresoPage() {
-  const [progress, setProgress] = useState(() => getMockProgress());
+  const { data: progress, loading, error, mutate, refetch } = useApi<ProgressDTO>('/api/progress');
   const [selectedEx, setSelectedEx] = useState(0);
+
+  if (loading && !progress) {
+    return (
+      <main className="space-y-4">
+        <Skeleton className="h-12" />
+        <Skeleton className="h-20" />
+        <Skeleton className="h-56" />
+        <Skeleton className="h-44" />
+      </main>
+    );
+  }
+
+  if (!progress) {
+    return (
+      <main className="space-y-4">
+        <Card className="space-y-3 py-8 text-center">
+          <p className="text-sm font-medium">{error ?? COPY.errors.offline}</p>
+          <Button onClick={() => void refetch()}>Reintentar</Button>
+        </Card>
+      </main>
+    );
+  }
+
   const currentSeries = progress.strength[selectedEx] ?? progress.strength[0];
 
   const stats = [
@@ -19,6 +47,39 @@ export default function ProgresoPage() {
     { label: 'Cansado', value: String(progress.summary.tired_days) },
     { label: 'Semana', value: String(progress.week) },
   ];
+
+  const handleLogWeight = async (kg: number) => {
+    mutate((prev) =>
+      prev
+        ? {
+            ...prev,
+            nutrition: {
+              ...prev.nutrition,
+              weekly_avg: [
+                ...prev.nutrition.weekly_avg.filter((w) => w.week !== prev.week),
+                { week: prev.week, kg },
+              ],
+            },
+          }
+        : prev,
+    );
+
+    const payload = { body_kg: kg };
+    const res = await api<ProgressDTO>('/api/progress', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      mutate(res.data);
+    } else if (res.error.code === 'network' || res.error.code === 'timeout') {
+      enqueue({
+        id: `weight-${new Date().toISOString().slice(0, 10)}`,
+        url: '/api/progress',
+        method: 'PATCH',
+        body: payload,
+      });
+    }
+  };
 
   return (
     <main className="space-y-4">
@@ -73,21 +134,7 @@ export default function ProgresoPage() {
         </Card>
       )}
 
-      <NutritionCard
-        nutrition={progress.nutrition}
-        onLogWeight={(kg) => {
-          setProgress((prev) => ({
-            ...prev,
-            nutrition: {
-              ...prev.nutrition,
-              weekly_avg: [
-                ...prev.nutrition.weekly_avg.slice(0, -1),
-                { week: prev.week, kg },
-              ],
-            },
-          }));
-        }}
-      />
+      <NutritionCard nutrition={progress.nutrition} onLogWeight={(kg) => void handleLogWeight(kg)} />
     </main>
   );
 }

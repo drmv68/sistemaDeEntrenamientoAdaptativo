@@ -1,0 +1,121 @@
+import { vi, describe, it, expect, beforeEach } from 'vitest';
+vi.mock('server-only', () => ({}));
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CATALOG_BY_ID } from '@/config/exerciseCatalog';
+import { parseAndValidateExcel } from '@/lib/excelPlanParser';
+import { api } from '@/lib/apiClient';
+import type { Plan, SessionLog, UserPublic } from '@/types/contracts';
+import { emptyUserState } from '@/types/contracts';
+
+const vacBuf = readFileSync(join(process.cwd(), 'data', 'plans', 'vacacional_8s.xlsx'));
+const vacPlan: Plan = parseAndValidateExcel(vacBuf, CATALOG_BY_ID).plan!;
+
+const mockUser: UserPublic = {
+  id: 'dani',
+  name: 'Daniel',
+  sex: 'M',
+  weight_kg: 78,
+  height_cm: 180,
+  level: 'intermedio',
+  state_obj: {
+    ...emptyUserState(),
+    active_plan_id: vacPlan.id,
+    plan_start_date: '2026-12-14',
+    body_weights: [
+      { date: '2026-12-14', kg: 77.6 },
+      { date: '2026-12-21', kg: 77.9 },
+      { date: '2026-12-28', kg: 78.2 },
+    ],
+  },
+};
+
+let storedLogs: SessionLog[] = [];
+let savedState = mockUser.state_obj;
+
+vi.mock('@/services/userRepo', () => ({
+  userRepo: {
+    getPublic: vi.fn(async () => ({ ...mockUser, state_obj: savedState })),
+    saveState: vi.fn(async (_id: string, next) => {
+      savedState = next;
+    }),
+    getLogs: vi.fn(async () => storedLogs),
+    upsertLog: vi.fn(async (log: Omit<SessionLog, 'id'> & { id?: string }) => {
+      const full: SessionLog = { ...log, id: log.id ?? 'log-1' };
+      storedLogs = [full, ...storedLogs.filter((l) => !(l.session_date === full.session_date && l.day_key === full.day_key))];
+      return full;
+    }),
+    getExercises: vi.fn(async () => new Map(CATALOG_BY_ID)),
+  },
+}));
+
+vi.mock('@/services/planService', () => ({
+  planService: {
+    getPlan: vi.fn(async () => vacPlan),
+  },
+}));
+
+vi.mock('@/services/externalService', () => ({
+  externalService: {
+    getHolidayForDate: vi.fn(async () => null),
+    getWeather: vi.fn(async () => ({ temp_c: 31, hot: true })),
+    getExerciseMedia: vi.fn(async () => null),
+  },
+}));
+
+import { sessionService } from '@/services/sessionService';
+import { progressService } from '@/services/progressService';
+
+describe('F6 — sessionService, progressService & apiClient', () => {
+  beforeEach(() => {
+    storedLogs = [];
+    savedState = { ...mockUser.state_obj, e1rm_map: {}, deload_flag: false, deload_until: null };
+  });
+
+  it('arma sesión doble del lunes con clima y cierre idempotente actualizando e1RM', async () => {
+    // 2026-12-14 es lunes: debe traer lun_am y lun_pm
+    const session = await sessionService.getToday('dani', { date: '2026-12-14', dayKey: 'lun_am' });
+    expect(session.week).toBe(1);
+    expect(session.sibling_days).toEqual(['lun_am', 'lun_pm']);
+    expect(session.extras.hot).toBe(true);
+    expect(session.items.length).toBeGreaterThan(0);
+
+    const firstEx = session.items[0]!;
+    await sessionService.saveSet('dani', {
+      date: '2026-12-14',
+      day_key: 'lun_am',
+      set: {
+        id: 'set-1',
+        ex_id: firstEx.ex_id,
+        set_idx: 1,
+        kg: 22.5,
+        reps: 10,
+        rir: 2,
+        pain: 0,
+        tech: 4,
+        done_at: '2026-12-14T10:00:00Z',
+      },
+    });
+
+    const closed1 = await sessionService.close('dani', { date: '2026-12-14', day_key: 'lun_am' });
+    expect(['fire', 'solid', 'tired']).toContain(closed1.status);
+    expect(savedState.e1rm_map[firstEx.ex_id]?.samples).toHaveLength(1);
+
+    // Re-cerrar el mismo día (edición dentro de 24h) no debe duplicar muestras EWMA
+    await sessionService.close('dani', { date: '2026-12-14', day_key: 'lun_am' });
+    expect(savedState.e1rm_map[firstEx.ex_id]?.samples).toHaveLength(1);
+  });
+
+  it('calcula progreso semanal, racha de 84 días y nutrición', async () => {
+    const progress = await progressService.get('dani');
+    expect(progress.streak).toHaveLength(84);
+    expect(progress.volume.length).toBeGreaterThan(10);
+    expect(progress.nutrition.weekly_avg.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('apiClient nunca lanza excepciones ante fallo de red', async () => {
+    const res = await api<unknown>('http://127.0.0.1:1/unreachable');
+    expect(res.ok).toBe(false);
+  });
+});

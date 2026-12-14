@@ -1,59 +1,167 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
-import { CATALOG_BY_ID } from '@/config/exerciseCatalog';
 import { ReadinessEngine } from '@/engines';
-import { getMockSession } from '@/lib/mockData';
-import type { CheckIn, SessionDTO, SetLog } from '@/types/contracts';
+import { api } from '@/lib/apiClient';
+import { enqueue, initOfflineSync, pendingCount } from '@/lib/offlineQueue';
+import type { CheckIn, Readiness, SessionDTO, SetLog } from '@/types/contracts';
 import { DailyCheckIn } from '@/ui/features/DailyCheckIn';
 import { ExerciseCard } from '@/ui/features/ExerciseCard';
 import { SessionHeader } from '@/ui/features/SessionHeader';
+import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
+import { Skeleton } from '@/ui/primitives/Skeleton';
 import { StatusPill } from '@/ui/primitives/StatusPill';
 
+const RETRY_CODES = new Set(['network', 'timeout', 'http_500', 'http_502', 'http_503', 'http_504']);
+
 export default function HoyPage() {
-  const [session, setSession] = useState<SessionDTO>(() => getMockSession());
-  const [closedResult, setClosedResult] = useState<SessionDTO['status']>(null);
+  const [dayParam, setDayParam] = useState<string | null>(null);
+  const path = dayParam ? `/api/session?day=${encodeURIComponent(dayParam)}` : '/api/session';
+  const { data: session, loading, error, mutate, refetch } = useApi<SessionDTO>(path);
+
+  const [closedInfo, setClosedInfo] = useState<{ status: Readiness; message: string } | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [queued, setQueued] = useState(0);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setQueued(pendingCount()), 0);
+    const stop = initOfflineSync((res) => {
+      setQueued(res.remaining);
+      void refetch();
+    });
+    return () => {
+      window.clearTimeout(t);
+      stop();
+    };
+  }, [refetch]);
+
+  const sendOrQueue = async (
+    mutationId: string,
+    url: string,
+    method: 'PATCH' | 'POST',
+    body: unknown,
+  ) => {
+    const res = await api<unknown>(url, { method, body: JSON.stringify(body) });
+    if (!res.ok) {
+      if (RETRY_CODES.has(res.error.code)) {
+        setQueued(enqueue({ id: mutationId, url, method, body }));
+      } else {
+        setActionError(res.error.message);
+      }
+    } else {
+      setActionError(null);
+    }
+    return res;
+  };
+
+  if (loading && !session) {
+    return (
+      <main className="space-y-4">
+        <Skeleton className="h-16" />
+        <Skeleton className="h-12" />
+        <Skeleton className="h-44" />
+        <Skeleton className="h-44" />
+      </main>
+    );
+  }
+
+  if (!session) {
+    return (
+      <main className="space-y-4">
+        <Card className="space-y-3 py-8 text-center">
+          <p className="text-sm font-medium">{error ?? COPY.errors.offline}</p>
+          <Button onClick={() => void refetch()}>Reintentar</Button>
+        </Card>
+      </main>
+    );
+  }
 
   const totalSets = session.items.reduce((acc, it) => acc + it.prediction.sets, 0);
   const doneSets = session.items.reduce((acc, it) => acc + it.done.length, 0);
 
   const handleSet = (exId: string, set: SetLog) => {
-    setSession((prev) => ({
-      ...prev,
-      items: prev.items.map((it) =>
-        it.ex_id === exId ? { ...it, done: [...it.done, set] } : it,
-      ),
-    }));
+    mutate((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((it) =>
+              it.ex_id === exId ? { ...it, done: [...it.done, set] } : it,
+            ),
+          }
+        : prev,
+    );
+    void sendOrQueue(set.id, '/api/session', 'PATCH', {
+      action: 'set',
+      date: session.date,
+      day_key: session.day_key,
+      set,
+    });
   };
 
-  const handleSwap = (fromId: string, toId: string) => {
-    const sub = CATALOG_BY_ID.get(toId);
-    if (!sub) return;
-    setSession((prev) => ({
-      ...prev,
-      items: prev.items.map((it) =>
-        it.ex_id === fromId
-          ? {
-              ...it,
-              ex_id: sub.id,
-              name: sub.name,
-              step_kg: sub.step_kg,
-              layer1: { tip: sub.meta_obj.simple_tip, media_query: sub.meta_obj.media_query },
-              layer2: { ...it.layer2, science: sub.meta_obj.tech_science },
-            }
-          : it,
-      ),
-    }));
+  const handleSwap = async (fromId: string, toId: string) => {
+    const target = session.items.find((it) => it.ex_id === fromId);
+    const origId = target?.original_ex_id ?? fromId;
+    const res = await api<{ ok: boolean }>('/api/plans', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        action: 'edit',
+        edit: { type: 'swap', ex_id: origId, to: toId },
+      }),
+    });
+    if (res.ok) {
+      await refetch();
+    } else {
+      setActionError(res.error.message);
+    }
   };
 
   const handleCheckIn = (checkin: CheckIn) => {
     const r = new ReadinessEngine();
     const out = r.compute({ checkin, perf: [] });
     r.dispose();
-    setSession((prev) => ({ ...prev, status: out.status }));
+    mutate((prev) => (prev ? { ...prev, status: out.status } : prev));
+    void sendOrQueue(`checkin-${session.date}-${session.day_key}`, '/api/session', 'PATCH', {
+      action: 'checkin',
+      date: session.date,
+      day_key: session.day_key,
+      checkin,
+    });
+  };
+
+  const handleClose = async () => {
+    setClosing(true);
+    setActionError(null);
+    const res = await api<{ status: Readiness; next: { deload_triggered: boolean; message: string } }>(
+      '/api/session',
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ action: 'close', date: session.date, day_key: session.day_key }),
+      },
+    );
+    setClosing(false);
+    if (res.ok) {
+      setClosedInfo({ status: res.data.status, message: res.data.next.message });
+      mutate((prev) => (prev ? { ...prev, status: res.data.status } : prev));
+    } else if (RETRY_CODES.has(res.error.code)) {
+      setQueued(
+        enqueue({
+          id: `close-${session.date}-${session.day_key}`,
+          url: '/api/session',
+          method: 'PATCH',
+          body: { action: 'close', date: session.date, day_key: session.day_key },
+        }),
+      );
+      setClosedInfo({
+        status: session.status ?? 'solid',
+        message: 'Guardado sin conexión. Se sincronizará al volver la red.',
+      });
+    } else {
+      setActionError(res.error.message);
+    }
   };
 
   if (session.plan_finished || session.items.length === 0) {
@@ -78,8 +186,20 @@ export default function HoyPage() {
         session={session}
         doneSets={doneSets}
         totalSets={totalSets}
-        onSelectDay={(dk) => setSession((prev) => ({ ...prev, day_key: dk }))}
+        onSelectDay={(dk) => setDayParam(dk)}
       />
+
+      {queued > 0 && (
+        <p className="rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#FCD34D]">
+          {queued} {queued === 1 ? 'registro guardado' : 'registros guardados'} localmente sin conexión. Se enviarán solos al reconectar.
+        </p>
+      )}
+
+      {actionError && (
+        <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          {actionError}
+        </p>
+      )}
 
       <DailyCheckIn onSave={handleCheckIn} />
 
@@ -88,29 +208,29 @@ export default function HoyPage() {
           <ExerciseCard
             key={item.ex_id}
             item={item}
-            disabled={!session.editable || Boolean(closedResult)}
+            disabled={!session.editable || Boolean(closedInfo)}
             onSet={(s) => handleSet(item.ex_id, s)}
             onSwap={handleSwap}
           />
         ))}
       </section>
 
-      {closedResult ? (
-        <Card state={closedResult} className="flex items-center justify-between">
+      {closedInfo ? (
+        <Card state={closedInfo.status} className="flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold">Sesión guardada</p>
-            <p className="text-xs text-[#A1A1AA]">{COPY.statusHint[closedResult]}</p>
+            <p className="text-xs text-[#A1A1AA]">{closedInfo.message}</p>
           </div>
-          <StatusPill status={closedResult} />
+          <StatusPill status={closedInfo.status} />
         </Card>
       ) : (
         <Button
           full
           size="lg"
-          disabled={doneSets === 0}
-          onClick={() => setClosedResult(session.status ?? 'solid')}
+          disabled={doneSets === 0 || closing || !session.editable}
+          onClick={() => void handleClose()}
         >
-          {COPY.session.finish}
+          {closing ? 'Guardando...' : COPY.session.finish}
         </Button>
       )}
     </main>
