@@ -1,0 +1,102 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CACHE_PREFIX } from '@/config/constants';
+import { api } from '@/lib/apiClient';
+
+const memCache = new Map<string, unknown>();
+
+function readCached<T>(key: string): T | null {
+  if (memCache.has(key)) return memCache.get(key) as T;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as T;
+    memCache.set(key, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCached<T>(key: string, value: T): void {
+  memCache.set(key, value);
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(value));
+  } catch {
+    // Silencioso si localStorage no está disponible
+  }
+}
+
+export interface UseApiOptions {
+  revalidateOnFocus?: boolean;
+}
+
+export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
+  const { revalidateOnFocus = true } = opts;
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState<boolean>(Boolean(path));
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const load = useCallback(async () => {
+    if (!path) return;
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+
+    const cached = readCached<T>(path);
+    if (cached !== null) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    const res = await api<T>(path, { signal: ac.signal });
+    if (ac.signal.aborted) return;
+
+    if (res.ok) {
+      writeCached(path, res.data);
+      setData(res.data);
+      setError(null);
+    } else if (res.error.code !== 'aborted') {
+      setError(res.error.message);
+    }
+    setLoading(false);
+  }, [path]);
+
+  useEffect(() => {
+    if (!path) return;
+    const id = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => {
+      window.clearTimeout(id);
+      abortRef.current?.abort();
+    };
+  }, [path, load]);
+
+  useEffect(() => {
+    if (!revalidateOnFocus || !path) return;
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [path, revalidateOnFocus, load]);
+
+  const mutate = useCallback(
+    (updater: T | ((prev: T | null) => T | null)) => {
+      setData((prev) => {
+        const next = typeof updater === 'function' ? (updater as (p: T | null) => T | null)(prev) : updater;
+        if (path && next !== null) writeCached(path, next);
+        return next;
+      });
+    },
+    [path],
+  );
+
+  return { data, loading, error, mutate, refetch: load };
+}

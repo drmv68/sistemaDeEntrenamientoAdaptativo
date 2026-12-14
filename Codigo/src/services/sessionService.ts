@@ -1,0 +1,454 @@
+import 'server-only';
+import {
+  BODY_WEIGHTS_MAX,
+  CHECKIN_DEFAULTS,
+  DROP_TOLERANCE,
+  EDIT_WINDOW_H,
+} from '@/config/constants';
+import type { MuscleId } from '@/config/muscles';
+import {
+  AdaptiveEngine,
+  BaselineEngine,
+  PlainLanguageAdapter,
+  ReadinessEngine,
+  addDays,
+  epley,
+} from '@/engines';
+import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
+import { dayKeysFor, dayLabelFor, todayBogota, weekOf } from '@/lib/calendar';
+import { AppError } from '@/lib/http';
+import { externalService } from '@/services/externalService';
+import { planService } from '@/services/planService';
+import { userRepo } from '@/services/userRepo';
+import type {
+  CheckIn,
+  Exercise,
+  ExerciseMemory,
+  Plan,
+  Readiness,
+  SessionDTO,
+  SessionItemDTO,
+  SessionLog,
+  SetLog,
+  UserPublic,
+} from '@/types/contracts';
+
+function primaryMuscle(ex: Exercise): MuscleId {
+  const entries = Object.entries(ex.meta_obj.muscles) as [MuscleId, 1 | 0.5 | undefined][];
+  const main = entries.find(([, w]) => w === 1) ?? entries[0];
+  return main?.[0] ?? 'core';
+}
+
+function isLogEditable(log: SessionLog | undefined): boolean {
+  if (!log?.closed_at) return true;
+  return Date.now() - Date.parse(log.closed_at) < EDIT_WINDOW_H * 3600 * 1000;
+}
+
+function upsertBodyWeight(
+  list: readonly { date: string; kg: number }[],
+  date: string,
+  kg: number,
+): { date: string; kg: number }[] {
+  const next = list.filter((entry) => entry.date !== date);
+  next.push({ date, kg });
+  next.sort((a, b) => a.date.localeCompare(b.date));
+  return next.slice(-BODY_WEIGHTS_MAX);
+}
+
+function emptySession(date: string, finished: boolean): SessionDTO {
+  return {
+    date,
+    week: 1,
+    weeks_total: 1,
+    day_key: 'descanso',
+    day_label: 'Día libre',
+    sibling_days: [],
+    is_deload: false,
+    status: null,
+    editable: true,
+    items: [],
+    extras: {},
+    plan_finished: finished,
+  };
+}
+
+async function loadActiveContext(userId: string, date: string, preferredDayKey?: string): Promise<{
+  user: UserPublic;
+  plan: Plan;
+  week: number;
+  siblingDays: string[];
+  dayKey: string;
+}> {
+  const user = await userRepo.getPublic(userId);
+  if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
+
+  const { active_plan_id, plan_start_date, day_moves } = user.state_obj;
+  if (!active_plan_id || !plan_start_date) {
+    throw new AppError('no_plan', 'Elige un plan antes de iniciar tu sesión.', 400);
+  }
+
+  const plan = await planService.getPlan(active_plan_id);
+  if (!plan) throw new AppError('plan_not_found', 'Tu plan activo no existe en el banco.', 404);
+
+  const rawWeek = weekOf(plan_start_date, date);
+  if (rawWeek > plan.weeks_total) {
+    throw new AppError('plan_finished', 'Ya completaste todas las semanas de este plan.', 400);
+  }
+
+  const siblingDays = dayKeysFor(plan, date, day_moves);
+  if (siblingDays.length === 0) {
+    throw new AppError('rest_day', 'Hoy toca descanso según tu calendario.', 400);
+  }
+
+  const dayKey =
+    preferredDayKey && siblingDays.includes(preferredDayKey) ? preferredDayKey : siblingDays[0]!;
+
+  return { user, plan, week: rawWeek, siblingDays, dayKey };
+}
+
+function buildSessionItems(
+  user: UserPublic,
+  plan: Plan,
+  week: number,
+  dayKey: string,
+  date: string,
+  isDeload: boolean,
+  log: SessionLog | undefined,
+  exercises: Map<string, Exercise>,
+): SessionItemDTO[] {
+  const planItems = [...(plan.plan_obj.weeks[String(week)]?.[dayKey] ?? [])].sort(
+    (a, b) => a.order - b.order,
+  );
+  if (planItems.length === 0) return [];
+
+  const baseline = new BaselineEngine({
+    sex: user.sex,
+    weight_kg: user.weight_kg,
+    level: user.level,
+  });
+  const adaptive = new AdaptiveEngine({ today: date });
+
+  try {
+    const out: SessionItemDTO[] = [];
+    for (const item of planItems) {
+      const swappedId =
+        log?.log_obj.swaps[item.ex_id] ??
+        user.state_obj.custom_swaps[item.ex_id] ??
+        item.ex_id;
+      const ex = exercises.get(swappedId) ?? exercises.get(item.ex_id);
+      if (!ex) continue;
+
+      const mem = user.state_obj.e1rm_map[ex.id];
+      const stepKg = user.state_obj.step_overrides[ex.id] ?? ex.step_kg;
+      const baseRes = baseline.compute({
+        exercise: ex,
+        memory: mem,
+        target: { reps: item.rep_min, rir: item.rir },
+        stepOverride: stepKg,
+      });
+      const prediction = adaptive.predict(item, mem, baseRes.kg, {
+        is_deload: isDeload,
+        step_kg: stepKg,
+        substitutes: ex.meta_obj.substitutes,
+      });
+
+      const done = (log?.log_obj.sets ?? [])
+        .filter((s) => s.ex_id === ex.id)
+        .sort((a, b) => a.set_idx - b.set_idx);
+
+      out.push({
+        ex_id: ex.id,
+        original_ex_id: item.ex_id,
+        name: ex.name,
+        chip: primaryMuscle(ex),
+        plan: item,
+        prediction,
+        step_kg: stepKg,
+        layer1: {
+          tip: PlainLanguageAdapter.layer1(item, ex),
+          ...(ex.meta_obj.media_query ? { media_query: ex.meta_obj.media_query } : {}),
+        },
+        layer2: {
+          ...PlainLanguageAdapter.layer2(item, ex, mem),
+          e1rm: mem?.e1rm ?? null,
+        },
+        substitutes: ex.meta_obj.substitutes
+          .map((sid) => ({ id: sid, name: exercises.get(sid)?.name ?? sid }))
+          .filter((s) => s.id !== ex.id),
+        done,
+      });
+    }
+    return out;
+  } finally {
+    baseline.dispose();
+    adaptive.dispose();
+  }
+}
+
+export const sessionService = {
+  async getToday(
+    userId: string,
+    opts?: { date?: string; dayKey?: string },
+  ): Promise<SessionDTO> {
+    const date = opts?.date ?? todayBogota();
+    const user = await userRepo.getPublic(userId);
+    if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
+
+    const { active_plan_id, plan_start_date, day_moves, deload_flag, deload_until } = user.state_obj;
+    if (!active_plan_id || !plan_start_date) return emptySession(date, true);
+
+    const plan = await planService.getPlan(active_plan_id);
+    if (!plan) return emptySession(date, true);
+
+    const week = weekOf(plan_start_date, date);
+    if (week > plan.weeks_total) return emptySession(date, true);
+
+    const siblingDays = dayKeysFor(plan, date, day_moves);
+    if (siblingDays.length === 0) {
+      return {
+        ...emptySession(date, false),
+        week,
+        weeks_total: plan.weeks_total,
+      };
+    }
+
+    const dayKey =
+      opts?.dayKey && siblingDays.includes(opts.dayKey) ? opts.dayKey : siblingDays[0]!;
+
+    const [logs, exercises, holidayRes, weatherRes] = await Promise.all([
+      userRepo.getLogs(userId, { from: date, limit: 12 }),
+      userRepo.getExercises(),
+      externalService.getHolidayForDate(date).catch(() => null),
+      externalService.getWeather().catch(() => null),
+    ]);
+
+    const log = logs.find((l) => l.session_date === date && l.day_key === dayKey);
+    const autoDeload = Boolean(deload_flag && (!deload_until || date <= deload_until));
+    const isDeload = plan.plan_obj.deload_weeks.includes(week) || autoDeload;
+
+    const items = buildSessionItems(user, plan, week, dayKey, date, isDeload, log, exercises);
+
+    return {
+      date,
+      week,
+      weeks_total: plan.weeks_total,
+      day_key: dayKey,
+      day_label: dayLabelFor(date, dayKey),
+      sibling_days: siblingDays,
+      is_deload: isDeload,
+      status: log?.status ?? null,
+      editable: isLogEditable(log),
+      items,
+      extras: {
+        ...(holidayRes ? { holiday: holidayRes } : {}),
+        ...(weatherRes?.hot ? { hot: true } : {}),
+      },
+      plan_finished: false,
+    };
+  },
+
+  async saveSet(
+    userId: string,
+    input: { date?: string; day_key: string; set: SetLog },
+  ): Promise<{ ok: true }> {
+    const date = input.date ?? todayBogota();
+    const { plan, week } = await loadActiveContext(userId, date, input.day_key);
+
+    const logs = await userRepo.getLogs(userId, { from: date, limit: 12 });
+    const existing = logs.find((l) => l.session_date === date && l.day_key === input.day_key);
+    if (!isLogEditable(existing)) {
+      throw new AppError('edit_locked', 'La sesión lleva más de 24 h cerrada y no admite cambios.', 403);
+    }
+
+    const prevSets = existing?.log_obj.sets ?? [];
+    const nextSets = prevSets.filter((s) => s.id !== input.set.id);
+    nextSets.push(input.set);
+    nextSets.sort((a, b) => a.set_idx - b.set_idx);
+
+    await userRepo.upsertLog({
+      ...(existing?.id ? { id: existing.id } : {}),
+      user_id: userId,
+      plan_id: plan.id,
+      session_date: date,
+      week_num: week,
+      day_key: input.day_key,
+      status: existing?.status ?? null,
+      log_obj: {
+        sets: nextSets,
+        checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
+        ...(existing?.log_obj.body_kg !== undefined ? { body_kg: existing.log_obj.body_kg } : {}),
+        swaps: existing?.log_obj.swaps ?? {},
+      },
+      closed_at: existing?.closed_at ?? null,
+    });
+
+    return { ok: true };
+  },
+
+  async saveCheckIn(
+    userId: string,
+    input: { date?: string; day_key: string; checkin: CheckIn; body_kg?: number },
+  ): Promise<{ ok: true; status: Readiness }> {
+    const date = input.date ?? todayBogota();
+    const { user, plan, week } = await loadActiveContext(userId, date, input.day_key);
+
+    const logs = await userRepo.getLogs(userId, { from: date, limit: 12 });
+    const existing = logs.find((l) => l.session_date === date && l.day_key === input.day_key);
+    if (!isLogEditable(existing)) {
+      throw new AppError('edit_locked', 'La sesión lleva más de 24 h cerrada y no admite cambios.', 403);
+    }
+
+    const readiness = new ReadinessEngine();
+    const { status } = readiness.compute({ checkin: input.checkin, perf: [] });
+    readiness.dispose();
+
+    await userRepo.upsertLog({
+      ...(existing?.id ? { id: existing.id } : {}),
+      user_id: userId,
+      plan_id: plan.id,
+      session_date: date,
+      week_num: week,
+      day_key: input.day_key,
+      status,
+      log_obj: {
+        sets: existing?.log_obj.sets ?? [],
+        checkin: input.checkin,
+        ...(input.body_kg !== undefined
+          ? { body_kg: input.body_kg }
+          : existing?.log_obj.body_kg !== undefined
+            ? { body_kg: existing.log_obj.body_kg }
+            : {}),
+        swaps: existing?.log_obj.swaps ?? {},
+      },
+      closed_at: existing?.closed_at ?? null,
+    });
+
+    if (input.body_kg !== undefined) {
+      await userRepo.saveState(userId, {
+        ...user.state_obj,
+        body_weights: upsertBodyWeight(user.state_obj.body_weights, date, input.body_kg),
+      });
+    }
+
+    return { ok: true, status };
+  },
+
+  async logWeight(
+    userId: string,
+    bodyKg: number,
+    date = todayBogota(),
+  ): Promise<{ ok: true }> {
+    const user = await userRepo.getPublic(userId);
+    if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
+    await userRepo.saveState(userId, {
+      ...user.state_obj,
+      body_weights: upsertBodyWeight(user.state_obj.body_weights, date, bodyKg),
+    });
+    return { ok: true };
+  },
+
+  async close(
+    userId: string,
+    input: { date?: string; day_key: string },
+  ): Promise<{ status: Readiness; next: { deload_triggered: boolean; message: string } }> {
+    const date = input.date ?? todayBogota();
+    const { user, plan, week } = await loadActiveContext(userId, date, input.day_key);
+
+    const logs = await userRepo.getLogs(userId, { limit: 30 });
+    const existing = logs.find((l) => l.session_date === date && l.day_key === input.day_key);
+    if (!existing) {
+      throw new AppError('no_sets', 'Registra al menos una serie antes de terminar la sesión.', 400);
+    }
+    if (!isLogEditable(existing)) {
+      throw new AppError('edit_locked', 'Esta sesión ya superó las 24 h de edición.', 403);
+    }
+
+    const byEx = new Map<string, SetLog[]>();
+    for (const s of existing.log_obj.sets) {
+      byEx.set(s.ex_id, [...(byEx.get(s.ex_id) ?? []), s]);
+    }
+
+    const adaptive = new AdaptiveEngine({ today: date });
+    const readiness = new ReadinessEngine();
+
+    try {
+      const nextMap: Record<string, ExerciseMemory> = { ...user.state_obj.e1rm_map };
+      const perfSamples: ReadinessPerfSample[] = [];
+      let weekDrops = 0;
+
+      for (const [exId, sets] of byEx.entries()) {
+        const rawPrev = nextMap[exId];
+        // Idempotencia ante re-cierre el mismo día: evita duplicar muestra en EWMA
+        const prev = rawPrev
+          ? { ...rawPrev, samples: rawPrev.samples.filter((s) => s.date !== date) }
+          : undefined;
+
+        const sessionMax = Math.max(...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.rir)), 0);
+        if (rawPrev && sessionMax > 0) {
+          perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
+          if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) weekDrops += 1;
+        }
+
+        const updated = adaptive.updateMemory(prev, sets, date);
+        if (updated) nextMap[exId] = updated;
+      }
+
+      // Contabiliza caídas de otras sesiones cerradas esta misma semana
+      for (const other of logs) {
+        if (other.id === existing.id || other.week_num !== week || other.plan_id !== plan.id) continue;
+        const otherByEx = new Map<string, SetLog[]>();
+        for (const s of other.log_obj.sets) {
+          otherByEx.set(s.ex_id, [...(otherByEx.get(s.ex_id) ?? []), s]);
+        }
+        for (const [exId, sets] of otherByEx.entries()) {
+          const mem = nextMap[exId];
+          const top = Math.max(...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.rir)), 0);
+          if (mem && top > 0 && top < mem.ewma * DROP_TOLERANCE) weekDrops += 1;
+        }
+      }
+
+      const { status } = readiness.compute({
+        checkin: existing.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
+        perf: perfSamples,
+      });
+
+      const triggerDeload =
+        !plan.plan_obj.deload_weeks.includes(week) &&
+        adaptive.needsDeload(Object.values(nextMap), weekDrops);
+
+      const expiredDeload = Boolean(
+        user.state_obj.deload_until && date > user.state_obj.deload_until,
+      );
+
+      await userRepo.upsertLog({
+        ...existing,
+        status,
+        closed_at: new Date().toISOString(),
+      });
+
+      await userRepo.saveState(userId, {
+        ...user.state_obj,
+        e1rm_map: nextMap,
+        deload_flag: triggerDeload ? true : expiredDeload ? false : user.state_obj.deload_flag,
+        deload_until: triggerDeload
+          ? addDays(date, 7)
+          : expiredDeload
+            ? null
+            : user.state_obj.deload_until,
+      });
+
+      return {
+        status,
+        next: {
+          deload_triggered: triggerDeload,
+          message: triggerDeload
+            ? 'Activamos semana ligera de recuperación por caída acumulada de rendimiento.'
+            : 'Datos guardados. Tu próximo entrenamiento ya quedó ajustado.',
+        },
+      };
+    } finally {
+      adaptive.dispose();
+      readiness.dispose();
+    }
+  },
+};

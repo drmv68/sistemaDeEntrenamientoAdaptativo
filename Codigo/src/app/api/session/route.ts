@@ -1,0 +1,67 @@
+import { z } from 'zod';
+import { AppError, ok, requireUserId, withErrors } from '@/lib/http';
+import { sessionService } from '@/services/sessionService';
+
+export const runtime = 'nodejs';
+
+const SetSchema = z.object({
+  id: z.string().min(1),
+  ex_id: z.string().min(1),
+  set_idx: z.number().int().min(1).max(20),
+  kg: z.number().min(0).max(1000),
+  reps: z.number().int().min(0).max(100),
+  rir: z.number().int().min(0).max(10),
+  pain: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+  tech: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  done_at: z.string().min(1),
+});
+
+const CheckInSchema = z.object({
+  sleep_h: z.number().min(0).max(24),
+  energy: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  pain: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+});
+
+const PatchSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('set'),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    day_key: z.string().min(1),
+    set: SetSchema,
+  }),
+  z.object({
+    action: z.literal('checkin'),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    day_key: z.string().min(1),
+    checkin: CheckInSchema,
+    body_kg: z.number().min(20).max(300).optional(),
+  }),
+  z.object({
+    action: z.literal('close'),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    day_key: z.string().min(1),
+  }),
+]);
+
+export const GET = withErrors(async (req: Request) => {
+  const userId = await requireUserId(req);
+  const url = new URL(req.url);
+  const day = url.searchParams.get('day') ?? undefined;
+  const date = url.searchParams.get('date') ?? undefined;
+  const session = await sessionService.getToday(userId, { date, dayKey: day });
+  return ok(session);
+});
+
+export const PATCH = withErrors(async (req: Request) => {
+  const userId = await requireUserId(req);
+  const body = await req.json().catch(() => null);
+  const parsed = PatchSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new AppError('bad_request', parsed.error.issues[0]?.message ?? 'Datos de sesión inválidos.', 400);
+  }
+
+  const d = parsed.data;
+  if (d.action === 'set') return ok(await sessionService.saveSet(userId, d));
+  if (d.action === 'checkin') return ok(await sessionService.saveCheckIn(userId, d));
+  return ok(await sessionService.close(userId, d));
+});

@@ -1,0 +1,52 @@
+import type { ApiResult } from '@/types/contracts';
+
+const REQUEST_TIMEOUT_MS = 8000;
+
+export async function api<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  const extSignal = init?.signal;
+  const onExtAbort = () => controller.abort();
+  if (extSignal) {
+    if (extSignal.aborted) controller.abort();
+    else extSignal.addEventListener('abort', onExtAbort, { once: true });
+  }
+
+  try {
+    const headers = new Headers(init?.headers);
+    if (typeof init?.body === 'string' && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    const res = await fetch(path, {
+      ...init,
+      headers,
+      signal: controller.signal,
+      credentials: 'same-origin',
+    });
+
+    const json = (await res.json().catch(() => null)) as ApiResult<T> | null;
+    if (json && typeof json.ok === 'boolean') return json;
+
+    return {
+      ok: false,
+      error: {
+        code: res.ok ? 'invalid_response' : `http_${res.status}`,
+        message: res.ok ? 'Respuesta inesperada del servidor.' : 'No se pudo completar la operación.',
+      },
+    };
+  } catch (err) {
+    const aborted = err instanceof DOMException && err.name === 'AbortError';
+    return {
+      ok: false,
+      error: {
+        code: aborted ? (extSignal?.aborted ? 'aborted' : 'timeout') : 'network',
+        message: aborted ? 'La conexión tardó demasiado.' : 'Sin conexión. Se guardará para sincronizar luego.',
+      },
+    };
+  } finally {
+    clearTimeout(timer);
+    extSignal?.removeEventListener('abort', onExtAbort);
+  }
+}
