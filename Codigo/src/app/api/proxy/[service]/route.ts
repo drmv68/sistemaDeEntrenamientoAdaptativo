@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CACHE_TTL_S } from '@/config/constants';
 import { AppError, ok, withErrors } from '@/lib/http';
-import { externalService } from '@/services/externalService';
+import { externalService,wgerGuide } from '@/services/externalService';
 
 export const runtime = 'nodejs';
 
@@ -45,6 +45,10 @@ export const GET = withErrors(async (req: Request, ctx: { params: Promise<{ serv
     });
   }
 
+  if(service==='wger'){
+    const {q}=MediaQuery.parse(sp);
+    return ok(await wgerGuide(q));
+  }
   if (service === 'media') {
     const parsed = MediaQuery.safeParse(sp);
     if (!parsed.success) throw new AppError('bad_query', 'Falta parámetro de búsqueda q.', 400);

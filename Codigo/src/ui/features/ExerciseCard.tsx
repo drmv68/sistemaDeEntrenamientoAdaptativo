@@ -17,15 +17,20 @@ import { SwapSheet } from './SwapSheet';
 function MediaHint({ query }: { query?: string }) {
   const path = query ? `/api/proxy/media?q=${encodeURIComponent(query)}` : null;
   const { data } = useApi<{ name: string; gifUrl: string }>(path, { revalidateOnFocus: false });
-  if (!data?.gifUrl) return null;
+  const {data:guide}=useApi<{name:string;url:string}|null>(query ? '/api/proxy/wger?q='+encodeURIComponent(query) : null,{revalidateOnFocus:false});
+  if(!data?.gifUrl && !guide) return null;
   return (
+    <>
+    {guide && <a className="block py-2 text-emerald-300" href={guide.url} target="_blank" rel="noreferrer">wger · {guide.name} ↗</a>}
+    {data?.gifUrl && (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={data.gifUrl}
       alt={data.name}
       loading="lazy"
       className="mt-2 h-36 w-full rounded-xl border border-white/10 bg-black/40 object-contain"
-    />
+    />)}
+    </>
   );
 }
 

@@ -1,5 +1,6 @@
 'use client';
 import {useState} from 'react';
+import {calendarLink,loadCalendar,syncWeek} from '@/lib/googleCalendar';
 import {api} from '@/lib/apiClient';
 import {pendingCount} from '@/lib/offlineQueue';
 import {useApi} from '@/ui/hooks/useApi';
@@ -8,6 +9,8 @@ export type Turn = {key:string;label:string;exercises:string[]};
 type Day = {date:string;turns:Turn[];free:boolean;movable:boolean};
 export function Week(){
   const {data,refetch,error}=useApi<Day[]>('/api/plans?agenda');
+  const [ready,setReady]=useState(false);
+  const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   async function move(from:string,to:string){
     if (!to || pendingCount() || !confirm('¿Mover todos los turnos del '+from+' al '+to+'?')) return;
@@ -29,9 +32,18 @@ export function Week(){
       </div>
       {d.turns.map(turn=><details key={turn.key} className="py-1">
         <summary>{turn.label} · {turn.exercises.length} ejercicios</summary>
+        <a className="block py-3 text-xs text-emerald-300" target="_blank" rel="noreferrer" href={calendarLink(d.date,turn)}>Añadir a Google Calendar ↗</a>
         {turn.exercises.map((n,i)=><p className="pl-4 text-xs leading-6 text-zinc-300" key={i}>{n}</p>)}
       </details>)}
     </section>)}
+    {process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && <button disabled={busy} className="rounded-lg bg-white/5 p-3" onClick={async()=>{
+      setBusy(true);
+      try{
+        if(!ready){await loadCalendar();setReady(true);setMessage('Se enviarán los turnos de esta semana y sus ejercicios a tu calendario principal. Horario sugerido de 7 a 8 y de 17 a 18, Bogotá. Al repetir se actualizan estos eventos.');}
+        else {await syncWeek(data);setMessage('Turnos enviados a Google Calendar.');}
+      } catch {setMessage('No se completó la sincronización. Puedes reintentar sin duplicar turnos.');}
+      finally{setBusy(false);}
+    }}>{ready?'Confirmar y sincronizar esta semana':'Conectar Google Calendar'}</button>}
     <p role="status">{message}</p>
   </Card>;
 }

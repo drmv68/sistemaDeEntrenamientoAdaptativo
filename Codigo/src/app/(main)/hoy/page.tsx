@@ -14,6 +14,7 @@ import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { SessionSummary } from '@/ui/features/SessionSummary';
+import { Share,WorkoutTools } from '@/ui/features/WorkoutTools';
 import { Plates } from '@/ui/features/Plates';
 
 
@@ -204,7 +205,7 @@ export default function HoyPage() {
         </p>
       )}
 
-      {closedInfo && <SessionSummary session={session}/>}
+      {closedInfo ? <SessionSummary session={session} actions={<Share session={session}/>}/> : <WorkoutTools/>}
       {!closedInfo && <p className="text-xs text-zinc-400">≈ {Math.ceil(session.items.reduce((t,it)=>t+Math.max(0,it.prediction.sets-it.done.length)*(45+it.plan.rest_s),0)/60)} min restantes · {queued?'Sincronización pendiente':'Sin pendientes'}</p>}
       {session.editable && <DailyCheckIn key={session.date + session.day_key} initial={session.checkin} onSave={handleCheckIn} />}
 
