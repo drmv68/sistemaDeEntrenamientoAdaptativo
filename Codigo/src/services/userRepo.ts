@@ -77,14 +77,15 @@ export const userRepo = {
 
   async getLogs(
     userId: string,
-    opts?: { from?: string; date?:string; limit?: number },
+    opts?: { offset?:number; from?: string; date?:string; limit?: number },
   ): Promise<SessionLog[]> {
     const db = getSupabase();
     let q = db
       .from('logs')
       .select('id,user_id,plan_id,session_date,week_num,day_key,status,log_obj,closed_at')
       .eq('user_id', userId)
-      .order('session_date', { ascending: false });
+      .order('session_date', { ascending: false }).order('id');
+    if(opts?.offset!==undefined) q=q.range(opts.offset,opts.offset+249);
     if (opts?.date) q=q.eq('session_date',opts.date);
     if (opts?.from) q = q.gte('session_date', opts.from);
     if (opts?.limit) q = q.limit(opts.limit);

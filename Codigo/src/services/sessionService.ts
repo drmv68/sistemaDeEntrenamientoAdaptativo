@@ -14,6 +14,7 @@ import {
   addDays,
   epley,
 } from '@/engines';
+import { weeklySummary } from '@/engines/summary';
 import { isStrength } from '@/engines/units';
 import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { dayKeysFor, dayLabelFor, todayBogota, weekOf } from '@/lib/calendar';
@@ -230,6 +231,10 @@ export const sessionService = {
     ]);
 
     const log = logs.find((l) => belongs(l,user.state_obj) && l.session_date === date && l.day_key === dayKey);
+    const summary = log?.closed_at && !log.log_obj.pending_close ? {
+      ...weeklySummary(log,await userRepo.getLogs(userId,{date:addDays(date,-7)})),
+      records:log.log_obj.records,
+    } : undefined;
     const autoDeload = Boolean(deload_flag && (!deload_until || date <= deload_until));
     const isDeload = plan.plan_obj.deload_weeks.includes(week) || autoDeload;
 
@@ -245,7 +250,7 @@ export const sessionService = {
       is_deload: isDeload,
       status: log?.status ?? null,
       editable: !log?.closed_at,
-      closed: Boolean(log?.closed_at),
+      closed: Boolean(summary), summary,
       checkin: log?.log_obj.reported ? log.log_obj.checkin : undefined,
       run_id: user.state_obj.run_id ?? plan.id,
       items,
@@ -425,6 +430,7 @@ export const sessionService = {
       const nextMap: Record<string, ExerciseMemory> = { ...user.state_obj.e1rm_map };
       const perfSamples: ReadinessPerfSample[] = [];
       let weekDrops = 0;
+      const records:string[]=[];
 
       for (const [exId, sets] of byEx.entries()) {
         if (!isStrength(exId)) continue;
@@ -436,6 +442,9 @@ export const sessionService = {
 
         const sessionMax = Math.max(...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.rir)), 0);
         if (rawPrev && sessionMax > 0) {
+          if(rawPrev.samples.length && sessionMax>Math.max(...rawPrev.samples.map(s=>s.e1rm))+0.01) {
+            records.push(targets.find(it=>it.ex_id===exId)?.name??exId);
+          }
           perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
           if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) weekDrops += 1;
         }
@@ -475,7 +484,7 @@ export const sessionService = {
       // El cierre se puede reanudar tras una interrupción entre tabla de sesiones y perfil.
       const sealed = existing.closed_at ? existing : await userRepo.upsertLog({
         ...existing, status, closed_at: new Date().toISOString(),
-        log_obj: { ...existing.log_obj, pending_close: true },
+        log_obj: { ...existing.log_obj, records, pending_close: true },
       });
       const receipts = user.state_obj.receipts ?? [];
       if (!receipts.includes(sealed.id)) {

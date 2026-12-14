@@ -13,7 +13,8 @@ import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 import { Skeleton } from '@/ui/primitives/Skeleton';
-import { StatusPill } from '@/ui/primitives/StatusPill';
+import { SessionSummary } from '@/ui/features/SessionSummary';
+import { Plates } from '@/ui/features/Plates';
 
 
 
@@ -156,7 +157,10 @@ export default function HoyPage() {
     setActionError(null);
     const result = await sendOrQueue('close', '/api/session','PATCH',
       {action:'close',date:session.date,day_key:session.day_key});
-    if (result && !result.remaining) await refetch();
+    if (result && !result.remaining) {
+      await refetch();
+      window.scrollTo({top:0,behavior:'smooth'});
+    }
     setClosing(false);
   };
 
@@ -200,6 +204,8 @@ export default function HoyPage() {
         </p>
       )}
 
+      {closedInfo && <SessionSummary session={session}/>}
+      {!closedInfo && <p className="text-xs text-zinc-400">≈ {Math.ceil(session.items.reduce((t,it)=>t+Math.max(0,it.prediction.sets-it.done.length)*(45+it.plan.rest_s),0)/60)} min restantes · {queued?'Sincronización pendiente':'Sin pendientes'}</p>}
       {session.editable && <DailyCheckIn key={session.date + session.day_key} initial={session.checkin} onSave={handleCheckIn} />}
 
       <section className="space-y-3" aria-label="Ejercicios de hoy">
@@ -222,15 +228,8 @@ export default function HoyPage() {
         ))}
       </section>
 
-      {closedInfo ? (
-        <Card state={closedInfo.status} className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold">Sesión guardada</p>
-            <p className="text-xs text-[#A1A1AA]">{closedInfo.message}</p>
-          </div>
-          <StatusPill status={closedInfo.status} />
-        </Card>
-      ) : (
+      <Plates/>
+      {!closedInfo && (
         <Button
           full
           size="lg"

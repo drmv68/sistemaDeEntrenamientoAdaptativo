@@ -127,6 +127,7 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  records?: string[];
   revision?: string;
   run_id?: string;
   reported?: boolean;
@@ -178,6 +179,7 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  summary?: ReturnType<typeof import('@/engines/summary').weeklySummary> & { records?:string[] };
   run_id?: string;
   closed?: boolean;
   checkin?: CheckIn;

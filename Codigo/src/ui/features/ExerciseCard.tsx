@@ -153,6 +153,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap, onStep, on
 
         <p className="text-xs text-[#A1A1AA]">{item.prediction.reason_simple}</p>
 
+        {item.layer2.e1rm!==null && unit==='reps' && <p className="text-xs text-zinc-400">Última fuerza estimada · {item.layer2.e1rm} kg</p>}
         {item.done.length>0 && <div className="flex flex-wrap gap-2">
           {item.done.map(s=><button key={s.id} disabled={disabled} className="min-h-10 rounded-xl bg-white/5 px-3 text-xs aria-pressed:bg-emerald-800" aria-pressed={editing?.id===s.id}
             onClick={()=>{setEditing(s); setKg(s.kg); setReps(s.reps); setEffort(s.effort_reported ? s.rir : null); setPain(s.pain); setTech(s.tech);}}>

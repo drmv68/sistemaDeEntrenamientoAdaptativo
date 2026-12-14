@@ -139,6 +139,7 @@ export default function ProgresoPage() {
         </Card>
       )}
 
+      <a href="/api/progress?export=1" download className="block py-3 text-center text-sm text-emerald-300">Descargar historial CSV</a>
       <NutritionCard nutrition={progress.nutrition} onLogWeight={(kg) => void handleLogWeight(kg)} />
     </main>
   );
