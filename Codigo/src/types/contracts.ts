@@ -1,0 +1,243 @@
+// CONTRATO ÚNICO del proyecto. Todos los módulos importan tipos desde aquí.
+import type { MuscleId } from '@/config/muscles';
+export type { MuscleId } from '@/config/muscles';
+
+export type Sex = 'M' | 'F';
+export type Level = 'novato' | 'intermedio' | 'avanzado';
+export type Readiness = 'fire' | 'solid' | 'tired';
+export type Technique =
+  | 'normal' | 'myo_reps' | 'rest_pause' | 'cluster' | 'drop_set' | 'stretched_partials';
+export type Priority = 1 | 2 | 3;
+export type Pain = 0 | 1 | 2 | 3;
+export type Tech = 1 | 2 | 3 | 4 | 5;
+export type Energy = 1 | 2 | 3 | 4 | 5;
+
+// ---------- Usuario ----------
+export interface ExerciseMemory {
+  e1rm: number;
+  ewma: number;
+  slope: number; // kg de e1RM por semana
+  sd: number;
+  last_kg: number;
+  last_reps: number[];
+  last_rir: number;
+  last_pain: number;
+  last_tech: number;
+  drops_in_row: number;
+  samples: { date: string; e1rm: number }[]; // máx 12, FIFO
+  updated: string;
+}
+
+export interface UserState {
+  active_plan_id: string | null;
+  plan_start_date: string | null;
+  e1rm_map: Record<string, ExerciseMemory>;
+  custom_swaps: Record<string, string>; // ex_id original -> sustituto
+  step_overrides: Record<string, number>;
+  day_moves: Record<string, string>; // fecha original -> fecha nueva
+  deload_flag: boolean;
+  deload_until: string | null;
+  plan_history: { plan_id: string; start: string; end: string | null }[];
+  body_weights: { date: string; kg: number }[]; // máx 90
+}
+
+export interface UserPublic {
+  id: string;
+  name: string;
+  sex: Sex;
+  weight_kg: number;
+  height_cm: number | null;
+  level: Level;
+  state_obj: UserState;
+}
+
+/** SOLO servidor. Nunca enviar al cliente. */
+export type UserRow = UserPublic & { pass_hash: string };
+
+// ---------- Ejercicios ----------
+export interface ExerciseMeta {
+  muscles: Partial<Record<MuscleId, 1 | 0.5>>;
+  substitutes: string[];
+  simple_tip: string;
+  tech_science: string;
+  media_query?: string;
+}
+
+export interface Exercise {
+  id: string;
+  name: string;
+  step_kg: number;
+  is_compound: boolean;
+  base_ratio: number;
+  meta_obj: ExerciseMeta;
+}
+
+// ---------- Planes ----------
+export interface PlanItem {
+  order: number;
+  ex_id: string;
+  sets: number;
+  rep_min: number;
+  rep_max: number;
+  rir: number;
+  rest_s: number;
+  tempo: string | null;
+  technique: Technique;
+}
+
+export interface PlanObj {
+  description: string;
+  deload_weeks: number[];
+  priority: Partial<Record<MuscleId, Priority>>;
+  schedule: Record<string, string[]>; // '1'..'7' -> day_keys
+  weeks: Record<string, Record<string, PlanItem[]>>;
+}
+
+export interface Plan {
+  id: string;
+  title: string;
+  weeks_total: number;
+  plan_obj: PlanObj;
+}
+
+// ---------- Registros ----------
+export interface SetLog {
+  id: string; // uuid generado en cliente (idempotencia)
+  ex_id: string;
+  set_idx: number;
+  kg: number;
+  reps: number;
+  rir: number;
+  pain: Pain;
+  tech: Tech;
+  done_at: string;
+}
+
+export interface CheckIn {
+  sleep_h: number;
+  energy: Energy;
+  pain: Pain;
+}
+
+export interface LogObj {
+  sets: SetLog[];
+  checkin: CheckIn;
+  body_kg?: number;
+  swaps: Record<string, string>;
+}
+
+export interface SessionLog {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  session_date: string;
+  week_num: number;
+  day_key: string;
+  status: Readiness | null;
+  log_obj: LogObj;
+  closed_at: string | null;
+}
+
+// ---------- Motores / DTOs ----------
+export type PredictionAction =
+  | 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
+
+export interface Prediction {
+  kg: number;
+  reps: number;
+  sets: number;
+  rir: number;
+  action: PredictionAction;
+  reason_simple: string;
+  swap_to?: string;
+}
+
+export interface SessionItemDTO {
+  ex_id: string;
+  original_ex_id: string;
+  name: string;
+  chip: MuscleId;
+  plan: PlanItem;
+  prediction: Prediction;
+  step_kg: number;
+  layer1: { tip: string; media_query?: string };
+  layer2: { tech: string; science: string; e1rm: number | null };
+  substitutes: { id: string; name: string }[];
+  done: SetLog[];
+}
+
+export interface SessionDTO {
+  date: string;
+  week: number;
+  weeks_total: number;
+  day_key: string;
+  day_label: string;
+  sibling_days: string[];
+  is_deload: boolean;
+  status: Readiness | null;
+  editable: boolean;
+  items: SessionItemDTO[];
+  extras: { holiday?: string; hot?: boolean };
+  plan_finished: boolean;
+}
+
+export interface MuscleVolume {
+  muscle: MuscleId;
+  direct: number;
+  indirect: number;
+  fractional: number;
+  target_min: number;
+  target_max: number;
+  heat: number; // 0..1
+  alert: 'low' | 'ok' | 'high';
+}
+
+export interface StrengthSeries {
+  ex_id: string;
+  name: string;
+  points: { date: string; e1rm: number }[];
+  projection: { date: string; e1rm: number }[];
+  slope_week: number;
+}
+
+export interface NutritionInsight {
+  weekly_avg: { week: number; kg: number }[];
+  rate_kg_week: number | null;
+  kcal_adjust: number;
+  message: string;
+}
+
+export interface ProgressDTO {
+  week: number;
+  volume: MuscleVolume[];
+  streak: { date: string; status: Readiness | 'rest' }[];
+  strength: StrengthSeries[];
+  nutrition: NutritionInsight;
+  summary: { done_sessions: number; total_sessions: number; fire_days: number; tired_days: number };
+}
+
+export interface PlanCardDTO {
+  id: string;
+  title: string;
+  description: string;
+  weeks_total: number;
+  active: boolean;
+  current_week: number | null;
+}
+
+export type ApiResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: { code: string; message: string } };
+
+export const emptyUserState = (): UserState => ({
+  active_plan_id: null,
+  plan_start_date: null,
+  e1rm_map: {},
+  custom_swaps: {},
+  step_overrides: {},
+  day_moves: {},
+  deload_flag: false,
+  deload_until: null,
+  plan_history: [],
+  body_weights: [],
+});
