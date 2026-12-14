@@ -2,7 +2,7 @@
 
 ## Fases
 - [x] F0 Setup, configs, contracts.ts, constants, schema.sql
-- [ ] F1 Motores (engines) + tests
+- [x] F1 Motores (engines) + tests
 - [ ] F2 UI base + /preview (mocks)
 - [ ] F3 Visuales + features + /hoy y /progreso (mocks)
 - [ ] F4 Supabase + auth + middleware + /login
@@ -12,6 +12,7 @@
 
 ## Decisiones tomadas (agregar aquí)
 - F0: Next.js 16.5 + React 19 + TS 6 strict + Tailwind v4 + Vitest 5 instalados en Codigo/. `typecheck` y `lint` en verde.
+- F1: 7 módulos POO en `src/engines/` + `math.ts` + 6 suites de pruebas Vitest en verde.
 
 ## Pendientes / bugs conocidos
 - `supabase/seed.sql` se llenará al cerrar F5 junto con los planes iniciales.
