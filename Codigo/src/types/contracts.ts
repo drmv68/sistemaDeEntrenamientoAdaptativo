@@ -5,8 +5,7 @@ export type { MuscleId } from '@/config/muscles';
 export type Sex = 'M' | 'F';
 export type Level = 'novato' | 'intermedio' | 'avanzado';
 export type Readiness = 'fire' | 'solid' | 'tired';
-export type Technique =
-  | 'normal' | 'myo_reps' | 'rest_pause' | 'cluster' | 'drop_set' | 'stretched_partials';
+export type Technique = 'normal' | 'myo_reps' | 'rest_pause' | 'cluster' | 'drop_set' | 'stretched_partials';
 export type Priority = 1 | 2 | 3;
 export type Pain = 0 | 1 | 2 | 3;
 export type Tech = 1 | 2 | 3 | 4 | 5;
@@ -19,6 +18,8 @@ export interface ExerciseMemory {
   slope: number; // kg de e1RM por semana
   sd: number;
   last_kg: number;
+  last_complete?: boolean;
+  effort_reported?: boolean;
   last_reps: number[];
   last_rir: number;
   last_pain: number;
@@ -29,9 +30,13 @@ export interface ExerciseMemory {
 }
 
 export interface UserState {
+  revision?: string;
+  run_id?: string;
+  receipts?: string[];
   active_plan_id: string | null;
   plan_start_date: string | null;
   e1rm_map: Record<string, ExerciseMemory>;
+  temporary?: { date: string; swaps: Record<string, string> };
   custom_swaps: Record<string, string>; // ex_id original -> sustituto
   step_overrides: Record<string, number>;
   day_moves: Record<string, string>; // fecha original -> fecha nueva
@@ -86,6 +91,7 @@ export interface PlanItem {
 }
 
 export interface PlanObj {
+  exercises?: Exercise[];
   description: string;
   deload_weeks: number[];
   priority: Partial<Record<MuscleId, Priority>>;
@@ -108,6 +114,7 @@ export interface SetLog {
   kg: number;
   reps: number;
   rir: number;
+  effort_reported?: boolean;
   pain: Pain;
   tech: Tech;
   done_at: string;
@@ -120,6 +127,13 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  records?: string[];
+  revision?: string;
+  run_id?: string;
+  reported?: boolean;
+  pending_close?: boolean;
+  receipt?: string;
+  prior?: { memory: Record<string, ExerciseMemory>; flag: boolean; until: string | null };
   sets: SetLog[];
   checkin: CheckIn;
   body_kg?: number;
@@ -139,8 +153,7 @@ export interface SessionLog {
 }
 
 // ---------- Motores / DTOs ----------
-export type PredictionAction =
-  | 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
+export type PredictionAction = 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
 
 export interface Prediction {
   kg: number;
@@ -167,6 +180,11 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  summary?: ReturnType<typeof import('@/engines/summary').weeklySummary> & { records?: string[] };
+  run_id?: string;
+  closed?: boolean;
+  correctable?: boolean;
+  checkin?: CheckIn;
   date: string;
   week: number;
   weeks_total: number;
@@ -193,6 +211,7 @@ export interface MuscleVolume {
 }
 
 export interface StrengthSeries {
+  analysis?: ReturnType<typeof import('@/engines/insights').diagnose>;
   ex_id: string;
   name: string;
   points: { date: string; e1rm: number }[];
@@ -208,6 +227,7 @@ export interface NutritionInsight {
 }
 
 export interface ProgressDTO {
+  insights?: ReturnType<typeof import('@/engines/insights').trainingInsights>;
   week: number;
   volume: MuscleVolume[];
   streak: { date: string; status: Readiness | 'rest' }[];
@@ -222,12 +242,11 @@ export interface PlanCardDTO {
   description: string;
   weeks_total: number;
   active: boolean;
+  finished?: boolean;
   current_week: number | null;
 }
 
-export type ApiResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: { code: string; message: string } };
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
 export const emptyUserState = (): UserState => ({
   active_plan_id: null,

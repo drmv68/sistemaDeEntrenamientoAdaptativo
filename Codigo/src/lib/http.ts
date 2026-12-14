@@ -18,20 +18,18 @@ export function ok<T>(data: T, status = 200, headers?: HeadersInit): NextRespons
   return NextResponse.json({ ok: true, data }, { status, headers });
 }
 
-export function fail(
-  code: string,
-  message: string,
-  status = 400,
-): NextResponse<ApiResult<never>> {
+export function fail(code: string, message: string, status = 400): NextResponse<ApiResult<never>> {
   return NextResponse.json({ ok: false, error: { code, message } }, { status });
 }
 
 export async function requireUserId(req: Request): Promise<string> {
-  const fromHeader = req.headers.get('x-user-id');
-  if (fromHeader) return fromHeader;
   const session = await readSession();
   if (!session?.sub) {
     throw new AppError('unauthorized', 'Inicia sesión para continuar.', 401);
+  }
+  const scope = req.headers.get('x-gym-account');
+  if (scope && scope !== encodeURIComponent(session.sub)) {
+    throw new AppError('account_changed', 'La cuenta cambió. Vuelve a abrir la aplicación.', 409);
   }
   return session.sub;
 }

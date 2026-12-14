@@ -5,22 +5,21 @@ GUÍA RÁPIDA DE DESPLIEGUE (Supabase + Vercel + Celular)
    - Crea un proyecto en Supabase.
    - Abre SQL Editor y ejecuta completo: Codigo/supabase/schema.sql
    - Luego ejecuta completo: Codigo/supabase/seed.sql (carga los 29 ejercicios).
-   - Inserta tu usuario inicial en SQL Editor:
-     insert into public.users (id, name, sex, pass_hash, weight_kg, height_cm, level)
-     values ('1001', 'Daniel', 'M', 'plain:TuClaveInicial', 78, 180, 'intermedio');
-     (En el primer login la app reemplaza "plain:..." por hash bcrypt automáticamente.)
+   - Crea cuentas manualmente en public.users con pass_hash bcrypt. Ver docs/ACCESO.md.
 
 2. VARIABLES DE ENTORNO
    Copia Codigo/.env.example en Codigo/.env.local (local) y en Vercel > Settings > Environment Variables:
    - NEXT_PUBLIC_SUPABASE_URL
    - SUPABASE_SERVICE_ROLE_KEY  (solo servidor; nunca con prefijo NEXT_PUBLIC_)
+   - GYM_ADMIN_IDS (ID del administrador del banco de planes)
+   - NEXT_PUBLIC_GOOGLE_CLIENT_ID (opcional para sincronizar la semana)
    - JWT_SECRET                 (cadena aleatoria >= 32 caracteres)
 
 3. DEPLOY EN VERCEL
    - Conecta el repositorio de GitHub a Vercel.
    - Configura Root Directory = Codigo
    - Framework Preset = Next.js (Build: npm run build)
-   - Al desplegar, abre /login, inicia sesión, entra a /planes (siembra automática de vacacional_8s.xlsx y alta_densidad_16s.xlsx) y elige tu plan.
+   - Al desplegar, abre /login, inicia sesión, entra a /planes (siembra automática de los Excel de data/plans) y elige tu plan.
 
 4. PROBAR EN LOCAL Y CELULAR
    - En PC: `cd Codigo && npm run dev -- -H 0.0.0.0`

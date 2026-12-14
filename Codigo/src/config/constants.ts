@@ -41,7 +41,7 @@ export const SD_FLOOR_RATIO = 0.01;
 export const SEX_FACTOR = { M: 1, F: 0.65 } as const;
 export const LEVEL_FACTOR = { novato: 0.75, intermedio: 1, avanzado: 1.2 } as const;
 
-export const STEP_OPTIONS = [1.25, 2.5, 5] as const;
+export const STEP_OPTIONS = [0.5, 1, 1.25, 2, 2.5, 5, 10] as const;
 export const REST_DEFAULT = { isolation: 75, compound: 150 } as const;
 export const REST_MIN = 60;
 

@@ -4,8 +4,15 @@ import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
 import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
-import { enqueue, initOfflineSync, pendingCount } from '@/lib/offlineQueue';
-import type { CheckIn, Readiness, SessionDTO, SetLog } from '@/types/contracts';
+import {
+  archiveConflict,
+  downloadPending,
+  enqueue,
+  flush,
+  initOfflineSync,
+  pendingCount,
+} from '@/lib/offlineQueue';
+import type { CheckIn, SessionDTO, SetLog } from '@/types/contracts';
 import { DailyCheckIn } from '@/ui/features/DailyCheckIn';
 import { ExerciseCard } from '@/ui/features/ExerciseCard';
 import { SessionHeader } from '@/ui/features/SessionHeader';
@@ -13,16 +20,39 @@ import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 import { Skeleton } from '@/ui/primitives/Skeleton';
-import { StatusPill } from '@/ui/primitives/StatusPill';
-
-const RETRY_CODES = new Set(['network', 'timeout', 'http_500', 'http_502', 'http_503', 'http_504']);
+import { SessionSummary } from '@/ui/features/SessionSummary';
+import { Share, WorkoutTools } from '@/ui/features/WorkoutTools';
+import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
+import { Plates } from '@/ui/features/Plates';
 
 export default function HoyPage() {
+  const timer = useRestTimer();
   const [dayParam, setDayParam] = useState<string | null>(null);
   const path = dayParam ? `/api/session?day=${encodeURIComponent(dayParam)}` : '/api/session';
   const { data: session, loading, error, mutate, refetch } = useApi<SessionDTO>(path);
 
-  const [closedInfo, setClosedInfo] = useState<{ status: Readiness; message: string } | null>(null);
+  const [extras, setExtras] = useState<{ date: string; hot?: boolean; holiday?: string }>();
+  const date = session?.date;
+  useEffect(() => {
+    if (!date || !navigator.onLine) return;
+    const controller = new AbortController();
+    const opts = { signal: controller.signal, priority: 'low' as const };
+    const timer = setTimeout(() => {
+      void api<{ hot: boolean } | null>('/api/proxy/weather', opts).then((res) => {
+        if (!controller.signal.aborted && res.ok && res.data?.hot)
+          setExtras((prev) => ({ ...prev, date, hot: true }));
+      });
+      void api<string | null>('/api/proxy/holidays?date=' + date, opts).then((res) => {
+        if (!controller.signal.aborted && res.ok && res.data)
+          setExtras((prev) => ({ ...prev, date, holiday: res.data ?? undefined }));
+      });
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [date]);
+
   const [closing, setClosing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [queued, setQueued] = useState(0);
@@ -31,7 +61,8 @@ export default function HoyPage() {
     const t = window.setTimeout(() => setQueued(pendingCount()), 0);
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
-      void refetch();
+      setActionError(res.error ?? null);
+      if (!res.remaining) void refetch();
     });
     return () => {
       window.clearTimeout(t);
@@ -39,23 +70,20 @@ export default function HoyPage() {
     };
   }, [refetch]);
 
-  const sendOrQueue = async (
-    mutationId: string,
-    url: string,
-    method: 'PATCH' | 'POST',
-    body: unknown,
-  ) => {
-    const res = await api<unknown>(url, { method, body: JSON.stringify(body) });
-    if (!res.ok) {
-      if (RETRY_CODES.has(res.error.code)) {
-        setQueued(enqueue({ id: mutationId, url, method, body }));
-      } else {
-        setActionError(res.error.message);
-      }
-    } else {
-      setActionError(null);
+  const sendOrQueue = async (mutationId: string, url: string, method: 'PATCH' | 'POST', body: unknown) => {
+    try {
+      setQueued(
+        enqueue({ id: mutationId, url, method, body: { ...(body as object), run_id: session?.run_id } }),
+      );
+    } catch {
+      setActionError('No se guardó el registro. Revisa el almacenamiento y vuelve a intentar.');
+      await refetch();
+      return;
     }
-    return res;
+    const result = await flush();
+    setQueued(result.remaining);
+    setActionError(result.error ?? null);
+    return result;
   };
 
   if (loading && !session) {
@@ -80,6 +108,9 @@ export default function HoyPage() {
     );
   }
 
+  const closedInfo = session.closed
+    ? { status: session.status ?? 'solid', message: 'Sesión sincronizada.' }
+    : null;
   const totalSets = session.items.reduce((acc, it) => acc + it.prediction.sets, 0);
   const doneSets = session.items.reduce((acc, it) => acc + it.done.length, 0);
 
@@ -89,7 +120,14 @@ export default function HoyPage() {
         ? {
             ...prev,
             items: prev.items.map((it) =>
-              it.ex_id === exId ? { ...it, done: [...it.done, set] } : it,
+              it.ex_id === exId
+                ? {
+                    ...it,
+                    done: [...it.done.filter((s) => s.id !== set.id), set].sort(
+                      (a, b) => a.set_idx - b.set_idx,
+                    ),
+                  }
+                : it,
             ),
           }
         : prev,
@@ -99,17 +137,19 @@ export default function HoyPage() {
       date: session.date,
       day_key: session.day_key,
       set,
+    }).then((result) => {
+      if (session.closed && result && !result.remaining) void refetch();
     });
   };
 
-  const handleSwap = async (fromId: string, toId: string) => {
+  const handleSwap = async (fromId: string, toId: string, permanent: boolean) => {
     const target = session.items.find((it) => it.ex_id === fromId);
     const origId = target?.original_ex_id ?? fromId;
     const res = await api<{ ok: boolean }>('/api/plans', {
       method: 'PATCH',
       body: JSON.stringify({
         action: 'edit',
-        edit: { type: 'swap', ex_id: origId, to: toId },
+        edit: { type: 'swap', ex_id: origId, to: toId, permanent },
       }),
     });
     if (res.ok) {
@@ -133,40 +173,76 @@ export default function HoyPage() {
   };
 
   const handleClose = async () => {
+    timer.skip();
     setClosing(true);
     setActionError(null);
-    const res = await api<{ status: Readiness; next: { deload_triggered: boolean; message: string } }>(
-      '/api/session',
-      {
-        method: 'PATCH',
-        body: JSON.stringify({ action: 'close', date: session.date, day_key: session.day_key }),
-      },
-    );
-    setClosing(false);
-    if (res.ok) {
-      setClosedInfo({ status: res.data.status, message: res.data.next.message });
-      mutate((prev) => (prev ? { ...prev, status: res.data.status } : prev));
-    } else if (RETRY_CODES.has(res.error.code)) {
-      setQueued(
-        enqueue({
-          id: `close-${session.date}-${session.day_key}`,
-          url: '/api/session',
-          method: 'PATCH',
-          body: { action: 'close', date: session.date, day_key: session.day_key },
-        }),
-      );
-      setClosedInfo({
-        status: session.status ?? 'solid',
-        message: 'Guardado sin conexión. Se sincronizará al volver la red.',
-      });
-    } else {
-      setActionError(res.error.message);
+    const result = await sendOrQueue('close', '/api/session', 'PATCH', {
+      action: 'close',
+      date: session.date,
+      day_key: session.day_key,
+    });
+    if (result && !result.remaining) {
+      await refetch();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+    setClosing(false);
   };
 
+  const pendingNotice = (
+    <>
+      {queued > 0 && (
+        <p className="rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#FCD34D]">
+          {queued} {queued === 1 ? 'registro guardado' : 'registros guardados'} en este dispositivo.{' '}
+          <button
+            className="underline"
+            onClick={async () => {
+              const res = await flush();
+              setQueued(res.remaining);
+              setActionError(res.error ?? null);
+              if (!res.remaining) await refetch();
+            }}
+          >
+            Sincronizar
+          </button>
+          {actionError && (
+            <>
+              <button className="ml-3 underline" onClick={downloadPending}>
+                Exportar pendientes
+              </button>
+              <button
+                className="ml-3 underline"
+                onClick={async () => {
+                  if (
+                    confirm(
+                      '¿Apartar el primer pendiente? Se conservará como copia local, sin enviarse. Exporta primero para poder revisarlo.',
+                    ) &&
+                    archiveConflict()
+                  ) {
+                    const result = await flush();
+                    setQueued(result.remaining);
+                    setActionError(result.error ?? null);
+                    if (!result.remaining) await refetch();
+                  }
+                }}
+              >
+                Apartar primero
+              </button>
+            </>
+          )}
+        </p>
+      )}
+
+      {actionError && (
+        <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          {actionError}
+        </p>
+      )}
+    </>
+  );
   if (session.plan_finished || session.items.length === 0) {
     return (
       <main className="space-y-4">
+        {pendingNotice}
         <Card className="space-y-3 text-center py-8">
           <h1 className="text-lg font-semibold">
             {session.plan_finished ? COPY.session.noPlan : COPY.session.restDay}
@@ -183,47 +259,81 @@ export default function HoyPage() {
   return (
     <main className="space-y-4">
       <SessionHeader
-        session={session}
+        session={extras?.date === session.date ? { ...session, extras } : session}
         doneSets={doneSets}
         totalSets={totalSets}
-        onSelectDay={(dk) => setDayParam(dk)}
+        onSelectDay={(dk) => {
+          timer.skip();
+          setDayParam(dk === session.sibling_days[0] ? null : dk);
+        }}
       />
 
-      {queued > 0 && (
-        <p className="rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#FCD34D]">
-          {queued} {queued === 1 ? 'registro guardado' : 'registros guardados'} localmente sin conexión. Se enviarán solos al reconectar.
+      {pendingNotice}
+      {closedInfo ? (
+        <SessionSummary session={session} actions={<Share session={session} />} />
+      ) : (
+        <WorkoutTools />
+      )}
+      {!closedInfo && (
+        <p className="text-xs text-zinc-400">
+          ≈{' '}
+          {Math.ceil(
+            session.items.reduce(
+              (t, it) => t + Math.max(0, it.prediction.sets - it.done.length) * (45 + it.plan.rest_s),
+              0,
+            ) / 60,
+          )}{' '}
+          min restantes · {queued ? 'Sincronización pendiente' : 'Sin pendientes'}
         </p>
       )}
-
-      {actionError && (
-        <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-          {actionError}
+      {session.correctable && (
+        <p className="text-xs text-zinc-400">
+          Abre un ejercicio y toca una serie para corregirla. Disponible en tu último cierre durante 24 h.
         </p>
       )}
-
-      <DailyCheckIn onSave={handleCheckIn} />
+      {session.editable && (
+        <DailyCheckIn key={session.date + session.day_key} initial={session.checkin} onSave={handleCheckIn} />
+      )}
 
       <section className="space-y-3" aria-label="Ejercicios de hoy">
         {session.items.map((item) => (
           <ExerciseCard
-            key={item.ex_id}
+            key={[session.run_id, session.date, session.day_key, item.ex_id].join(':')}
             item={item}
-            disabled={!session.editable || Boolean(closedInfo)}
+            correctable={session.correctable}
+            disabled={!session.editable || Boolean(closedInfo) || closing}
             onSet={(s) => handleSet(item.ex_id, s)}
+            onStep={async (step) => {
+              const res = await api('/api/plans', {
+                method: 'PATCH',
+                body: JSON.stringify({ action: 'edit', edit: { type: 'step', ex_id: item.ex_id, step } }),
+              });
+              if (res.ok) await refetch();
+              else setActionError(res.error.message);
+            }}
+            onUndo={(s) => {
+              mutate((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      items: prev.items.map((it) => ({ ...it, done: it.done.filter((x) => x.id !== s.id) })),
+                    }
+                  : prev,
+              );
+              void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
+                action: 'undo',
+                day_key: session.day_key,
+                date: session.date,
+                id: s.id,
+              });
+            }}
             onSwap={handleSwap}
           />
         ))}
       </section>
 
-      {closedInfo ? (
-        <Card state={closedInfo.status} className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold">Sesión guardada</p>
-            <p className="text-xs text-[#A1A1AA]">{closedInfo.message}</p>
-          </div>
-          <StatusPill status={closedInfo.status} />
-        </Card>
-      ) : (
+      <Plates />
+      {!closedInfo && (
         <Button
           full
           size="lg"

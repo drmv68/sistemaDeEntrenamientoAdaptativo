@@ -1,4 +1,9 @@
 import 'server-only';
+import { storageKey } from '@/lib/cycle';
+import { AppError } from '@/lib/http';
+function conflict(): never {
+  throw new AppError('conflict', 'Otro cambio se guardó primero. Vuelve a sincronizar.', 409);
+}
 import { EXERCISE_CATALOG } from '@/config/exerciseCatalog';
 import { getSupabase } from '@/lib/supabase';
 import {
@@ -26,9 +31,9 @@ function normName(s: string): string {
     .toLowerCase();
 }
 
-function toUserRow(row: Record<string, unknown>): UserRow {
+function toUserRow(row: Record<string, unknown>): UserPublic {
   return {
-    ...(row as unknown as UserRow),
+    ...(row as unknown as UserPublic),
     weight_kg: Number(row.weight_kg),
     height_cm: row.height_cm !== null ? Number(row.height_cm) : null,
     state_obj: mergeState(row.state_obj as Partial<UserState>),
@@ -36,81 +41,103 @@ function toUserRow(row: Record<string, unknown>): UserRow {
 }
 
 export const userRepo = {
-  async getUser(id: string): Promise<UserRow | null> {
+  async findLogin(input: string): Promise<Pick<UserRow, 'id' | 'name' | 'sex' | 'pass_hash'> | null> {
     const db = getSupabase();
-    const { data, error } = await db
+    const columns = 'id,name,sex,pass_hash';
+    const direct = await db.from('users').select(columns).eq('id', input).maybeSingle();
+    if (direct.error) throw direct.error;
+    if (direct.data) return direct.data;
+    // Compatibilidad con nombres únicos. Nunca leer el estado deportivo al iniciar sesión.
+    if (/[%_*\\]/.test(input)) return null;
+    const matches = await db
       .from('users')
-      .select('id,name,sex,pass_hash,weight_kg,height_cm,level,state_obj')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) throw error;
-    if (!data) return null;
-    return toUserRow(data as Record<string, unknown>);
-  },
-
-  async findUsersByName(inputName: string): Promise<UserRow[]> {
-    const target = normName(inputName);
-    if (!target) return [];
-    const db = getSupabase();
-    const { data, error } = await db
-      .from('users')
-      .select('id,name,sex,pass_hash,weight_kg,height_cm,level,state_obj');
-    if (error) throw error;
-    const all = ((data ?? []) as Record<string, unknown>[]).map(toUserRow);
-
-    const exact = all.filter((u) => normName(u.name) === target);
-    if (exact.length > 0) return exact;
-
-    // Permite entrar con solo el primer nombre (ej. "daniel" para "Daniel Mosquera")
-    return all.filter((u) => normName(u.name).split(' ')[0] === target);
+      .select(columns)
+      .ilike('name', input + '%')
+      .limit(20);
+    if (matches.error) throw matches.error;
+    const target = normName(input);
+    const rows = matches.data ?? [];
+    const exact = rows.filter((row) => normName(row.name) === target);
+    const candidates = exact.length
+      ? exact
+      : rows.filter((row) => normName(row.name).split(' ')[0] === target);
+    return candidates.length === 1 && rows.length < 20 ? candidates[0]! : null;
   },
 
   async getPublic(id: string): Promise<UserPublic | null> {
-    const row = await this.getUser(id);
-    if (!row) return null;
-    const { pass_hash: _, ...pub } = row;
-    void _;
-    return pub;
+    const { data, error } = await getSupabase()
+      .from('users')
+      .select('id,name,sex,weight_kg,height_cm,level,state_obj')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? toUserRow(data) : null;
   },
 
   async saveState(id: string, state: UserState): Promise<void> {
     const db = getSupabase();
-    const { error } = await db.from('users').update({ state_obj: state }).eq('id', id);
+    const query = db
+      .from('users')
+      .update({ state_obj: { ...state, revision: crypto.randomUUID() } })
+      .eq('id', id);
+    const { data, error } = await (
+      state.revision
+        ? query.eq('state_obj->>revision', state.revision)
+        : query.is('state_obj->>revision', null)
+    )
+      .select('id')
+      .maybeSingle();
     if (error) throw error;
-  },
-
-  async upgradeHash(id: string, passHash: string): Promise<void> {
-    const db = getSupabase();
-    const { error } = await db.from('users').update({ pass_hash: passHash }).eq('id', id);
-    if (error) throw error;
+    if (!data) conflict();
   },
 
   async getLogs(
     userId: string,
-    opts?: { from?: string; limit?: number },
+    opts?: { offset?: number; from?: string; date?: string; limit?: number },
   ): Promise<SessionLog[]> {
     const db = getSupabase();
     let q = db
       .from('logs')
       .select('id,user_id,plan_id,session_date,week_num,day_key,status,log_obj,closed_at')
       .eq('user_id', userId)
-      .order('session_date', { ascending: false });
+      .order('session_date', { ascending: false })
+      .order('id');
+    if (opts?.offset !== undefined) q = q.range(opts.offset, opts.offset + 249);
+    if (opts?.date) q = q.eq('session_date', opts.date);
     if (opts?.from) q = q.gte('session_date', opts.from);
     if (opts?.limit) q = q.limit(opts.limit);
     const { data, error } = await q;
     if (error) throw error;
-    return (data ?? []) as SessionLog[];
+    return ((data ?? []) as SessionLog[]).map((log) => ({
+      ...log,
+      day_key: log.log_obj.run_id ? log.day_key.split('@')[0]! : log.day_key,
+    }));
   },
 
   async upsertLog(log: Omit<SessionLog, 'id'> & { id?: string }): Promise<SessionLog> {
     const db = getSupabase();
-    const { data, error } = await db
+    // Escritura condicional atómica. Las filas anteriores a la actualización no tienen revisión.
+    const previous = log.log_obj.revision;
+    const payload = {
+      ...log,
+      day_key: storageKey(log.day_key, log.log_obj.run_id),
+      log_obj: { ...log.log_obj, revision: crypto.randomUUID() },
+    };
+    const update = db
       .from('logs')
-      .upsert(log, { onConflict: 'user_id,session_date,day_key' })
-      .select('id,user_id,plan_id,session_date,week_num,day_key,status,log_obj,closed_at')
-      .single();
+      .update(payload)
+      .eq('user_id', log.user_id)
+      .eq('id', log.id ?? '');
+    const query = log.id
+      ? previous
+        ? update.eq('log_obj->>revision', previous)
+        : update.is('log_obj->>revision', null)
+      : db.from('logs').insert(payload);
+    const { data, error } = await query.select().maybeSingle();
+    if (error?.code === '23505') conflict();
     if (error) throw error;
-    return data as SessionLog;
+    if (!data) conflict();
+    return { ...data, day_key: log.day_key } as SessionLog;
   },
 
   async getExercises(ids?: readonly string[]): Promise<Map<string, Exercise>> {

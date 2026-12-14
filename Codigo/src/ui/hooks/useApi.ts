@@ -1,7 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { todayBogota } from '@/lib/calendar';
+import { pendingCount } from '@/lib/offlineQueue';
 import { CACHE_PREFIX } from '@/config/constants';
-import { api } from '@/lib/apiClient';
+import { api, account } from '@/lib/apiClient';
 
 const memCache = new Map<string, unknown>();
 
@@ -29,6 +31,18 @@ function writeCached<T>(key: string, value: T): void {
   }
 }
 
+export function clearAccountCache() {
+  const prefix = account + ':';
+  for (const key of memCache.keys()) if (key.startsWith(prefix)) memCache.delete(key);
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith(CACHE_PREFIX + prefix)) window.localStorage.removeItem(key);
+    }
+  } catch {
+    /* Caché no disponible */
+  }
+}
+
 export interface UseApiOptions {
   revalidateOnFocus?: boolean;
 }
@@ -46,19 +60,31 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
     const ac = new AbortController();
     abortRef.current = ac;
 
-    const cached = readCached<T>(path);
+    const key = account + ':' + path;
+    const value = account ? readCached<T>(key) : null;
+    const cached =
+      path.startsWith('/api/session') && (value as { date?: string } | null)?.date !== todayBogota()
+        ? null
+        : value;
     if (cached !== null) {
       setData(cached);
       setLoading(false);
     } else {
+      setData(null);
       setLoading(true);
     }
 
+    if (cached && pendingCount() && path.startsWith('/api/session')) return;
     const res = await api<T>(path, { signal: ac.signal });
     if (ac.signal.aborted) return;
+    if (res.ok && cached && pendingCount() && path.startsWith('/api/session')) return;
 
+    if (!res.ok && res.error.code === 'unauthorized') {
+      location.replace('/login');
+      return;
+    }
     if (res.ok) {
-      writeCached(path, res.data);
+      if (account) writeCached(key, res.data);
       setData(res.data);
       setError(null);
     } else if (res.error.code !== 'aborted') {
@@ -91,7 +117,7 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
     (updater: T | ((prev: T | null) => T | null)) => {
       setData((prev) => {
         const next = typeof updater === 'function' ? (updater as (p: T | null) => T | null)(prev) : updater;
-        if (path && next !== null) writeCached(path, next);
+        if (account && path && next !== null) writeCached(account + ':' + path, next);
         return next;
       });
     },

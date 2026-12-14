@@ -1,3 +1,4 @@
+import { canPublish } from '@/lib/access';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { templateSpec, templateWorkbook } from '@/lib/excelPlanParser';
@@ -11,7 +12,12 @@ const PatchPlanSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('edit'),
     edit: z.discriminatedUnion('type', [
-      z.object({ type: z.literal('swap'), ex_id: z.string().min(1), to: z.string().min(1) }),
+      z.object({
+        type: z.literal('swap'),
+        permanent: z.boolean().optional(),
+        ex_id: z.string().min(1),
+        to: z.string().min(1),
+      }),
       z.object({ type: z.literal('step'), ex_id: z.string().min(1), step: z.number() }),
       z.object({ type: z.literal('move_day'), from: z.string().min(8), to: z.string().min(8) }),
     ]),
@@ -44,15 +50,21 @@ export const GET = withErrors(async (req: Request) => {
   }
 
   const userId = await requireUserId(req);
+  if (url.searchParams.has('agenda')) return ok(await planService.agenda(userId));
+  if (url.searchParams.has('exercises')) return ok(await planService.exercises(userId));
   const plans = await planService.list(userId);
   return ok(plans);
 });
 
 export const POST = withErrors(async (req: Request) => {
-  await requireUserId(req);
+  const id = await requireUserId(req);
+  if (!canPublish(id)) return fail('forbidden', 'Solo el administrador puede publicar planes.', 403);
   const form = await req.formData();
   const file = form.get('file');
-  const replace = form.get('replace') === 'true';
+  if (form.get('sync') === 'true') {
+    await planService.seedDefaults();
+    return ok({ plan_id: 'Banco de GitHub', warnings: [] });
+  }
 
   if (!(file instanceof File)) {
     return fail('missing_file', 'Adjunta un archivo .xlsx.', 400);
@@ -62,7 +74,7 @@ export const POST = withErrors(async (req: Request) => {
   }
 
   const buf = Buffer.from(await file.arrayBuffer());
-  const result = await planService.importExcel(buf, replace);
+  const result = await planService.importExcel(buf);
   return ok(result, 201);
 });
 

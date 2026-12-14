@@ -4,14 +4,7 @@ import { z } from 'zod';
 import { REST_MIN } from '@/config/constants';
 import { MUSCLE_IDS, MUSCLE_LABEL, isMuscleId } from '@/config/muscles';
 import { VolumeMatrixEngine } from '@/engines';
-import type {
-  Exercise,
-  MuscleId,
-  Plan,
-  PlanItem,
-  Priority,
-  Technique,
-} from '@/types/contracts';
+import type { Exercise, MuscleId, Plan, PlanItem, Priority, Technique } from '@/types/contracts';
 
 export interface ExcelError {
   sheet: string;
@@ -29,7 +22,12 @@ export interface ExcelParseResult {
 }
 
 const TECHNIQUES = new Set<Technique>([
-  'normal', 'myo_reps', 'rest_pause', 'cluster', 'drop_set', 'stretched_partials',
+  'normal',
+  'myo_reps',
+  'rest_pause',
+  'cluster',
+  'drop_set',
+  'stretched_partials',
 ]);
 
 const MetaRowSchema = z.object({
@@ -43,7 +41,11 @@ function str(v: unknown): string {
 
 function num(v: unknown): number {
   if (typeof v === 'number') return v;
-  const parsed = Number(String(v ?? '').replace(',', '.').trim());
+  const parsed = Number(
+    String(v ?? '')
+      .replace(',', '.')
+      .trim(),
+  );
   return Number.isFinite(parsed) ? parsed : NaN;
 }
 
@@ -101,15 +103,26 @@ export function parseAndValidateExcel(
   const weeksTotal = Number(metaMap.get('semanas_totales') ?? '');
 
   if (!/^[a-z0-9_-]{3,40}$/i.test(planId)) {
-    errors.push({ sheet: 'META', row: 2, col: 'plan_id', msg: 'plan_id debe tener 3-40 letras/números sin espacios.' });
+    errors.push({
+      sheet: 'META',
+      row: 2,
+      col: 'plan_id',
+      msg: 'plan_id debe tener 3-40 letras/números sin espacios.',
+    });
   }
   if (!title) {
     errors.push({ sheet: 'META', row: 3, col: 'titulo', msg: 'Falta titulo en META.' });
   }
   if (!Number.isInteger(weeksTotal) || weeksTotal < 1 || weeksTotal > 52) {
-    errors.push({ sheet: 'META', row: 5, col: 'semanas_totales', msg: 'semanas_totales debe ser entero entre 1 y 52.' });
+    errors.push({
+      sheet: 'META',
+      row: 5,
+      col: 'semanas_totales',
+      msg: 'semanas_totales debe ser entero entre 1 y 52.',
+    });
   }
 
+  if (errors.length) return { ok: false, plan: null, exercises: [], errors, warnings };
   const deloadWeeks = (metaMap.get('semanas_descarga') ?? '')
     .split(',')
     .map((s) => Number(s.trim()))
@@ -132,7 +145,7 @@ export function parseAndValidateExcel(
   for (const part of (metaMap.get('horario') ?? '').split('|')) {
     const [wd, dk] = part.split(':').map((s) => s.trim());
     if (!wd || !dk) continue;
-    if (!/^[1-7]$/.test(wd)) {
+    if (!/^[1-7]$/.test(wd) || !/^[a-z0-9_-]+$/i.test(dk) || dk in Object.prototype) {
       errors.push({ sheet: 'META', row: 8, col: 'horario', msg: `Día inválido "${wd}" (usa 1..7).` });
       continue;
     }
@@ -140,7 +153,12 @@ export function parseAndValidateExcel(
     validDayKeys.add(dk);
   }
   if (validDayKeys.size === 0) {
-    errors.push({ sheet: 'META', row: 8, col: 'horario', msg: 'Define al menos un día en horario (ej. 1:lun|3:mie).' });
+    errors.push({
+      sheet: 'META',
+      row: 8,
+      col: 'horario',
+      msg: 'Define al menos un día en horario (ej. 1:lun|3:mie).',
+    });
   }
 
   // 2) EJERCICIOS
@@ -155,19 +173,43 @@ export function parseAndValidateExcel(
     if (!id && !name) return;
 
     const primary = str(raw.musculo_primario);
-    if (!id || !name) {
-      errors.push({ sheet: 'EJERCICIOS', row: rowNum, col: 'ex_id', msg: 'ex_id y nombre son obligatorios.' });
+    if (
+      !id ||
+      !name ||
+      !/^[a-z0-9_-]+$/i.test(id) ||
+      id in Object.prototype ||
+      exercises.some((e) => e.id === id)
+    ) {
+      errors.push({
+        sheet: 'EJERCICIOS',
+        row: rowNum,
+        col: 'ex_id',
+        msg: 'ex_id y nombre son obligatorios.',
+      });
       return;
     }
     if (!isMuscleId(primary)) {
-      errors.push({ sheet: 'EJERCICIOS', row: rowNum, col: 'musculo_primario', msg: `Músculo "${primary}" no válido.` });
+      errors.push({
+        sheet: 'EJERCICIOS',
+        row: rowNum,
+        col: 'musculo_primario',
+        msg: `Músculo "${primary}" no válido.`,
+      });
       return;
     }
 
     const muscles: Partial<Record<MuscleId, 1 | 0.5>> = { [primary]: 1 };
-    for (const sec of str(raw.musculos_secundarios).split(',').map((s) => s.trim()).filter(Boolean)) {
+    for (const sec of str(raw.musculos_secundarios)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)) {
       if (!isMuscleId(sec)) {
-        errors.push({ sheet: 'EJERCICIOS', row: rowNum, col: 'musculos_secundarios', msg: `Músculo secundario "${sec}" no válido.` });
+        errors.push({
+          sheet: 'EJERCICIOS',
+          row: rowNum,
+          col: 'musculos_secundarios',
+          msg: `Músculo secundario "${sec}" no válido.`,
+        });
       } else if (sec !== primary) {
         muscles[sec] = 0.5;
       }
@@ -178,7 +220,10 @@ export function parseAndValidateExcel(
     const ratioRaw = num(raw.ratio_base);
     const base_ratio = Number.isFinite(ratioRaw) && ratioRaw > 0 ? ratioRaw : 0.35;
     const is_compound = str(raw.compuesto).toUpperCase() === 'SI';
-    const substitutes = str(raw.sustitutos).split(',').map((s) => s.trim()).filter(Boolean);
+    const substitutes = str(raw.sustitutos)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     const ex: Exercise = {
       id,
@@ -215,11 +260,21 @@ export function parseAndValidateExcel(
       return;
     }
     if (!validDayKeys.has(dayKey)) {
-      errors.push({ sheet: 'RUTINA', row: rowNum, col: 'dia_turno', msg: `"${dayKey}" no existe en META.horario.` });
+      errors.push({
+        sheet: 'RUTINA',
+        row: rowNum,
+        col: 'dia_turno',
+        msg: `"${dayKey}" no existe en META.horario.`,
+      });
       return;
     }
     if (!localExMap.has(exId)) {
-      errors.push({ sheet: 'RUTINA', row: rowNum, col: 'ex_id', msg: `Ejercicio "${exId}" no encontrado en EJERCICIOS ni en catálogo.` });
+      errors.push({
+        sheet: 'RUTINA',
+        row: rowNum,
+        col: 'ex_id',
+        msg: `Ejercicio "${exId}" no encontrado en EJERCICIOS ni en catálogo.`,
+      });
       return;
     }
 
@@ -234,14 +289,25 @@ export function parseAndValidateExcel(
     if (!Number.isInteger(sets) || sets < 1 || sets > 8) {
       errors.push({ sheet: 'RUTINA', row: rowNum, col: 'series', msg: 'series debe ser entre 1 y 8.' });
     }
-    if (!Number.isInteger(repMin) || !Number.isInteger(repMax) || repMin < 1 || repMin > repMax) {
+    if (
+      !Number.isInteger(repMin) ||
+      !Number.isInteger(repMax) ||
+      repMin < 1 ||
+      repMin > repMax ||
+      repMax > 100
+    ) {
       errors.push({ sheet: 'RUTINA', row: rowNum, col: 'reps_min', msg: 'reps_min debe ser <= reps_max.' });
     }
-    if (!Number.isFinite(rir) || rir < 0 || rir > 5) {
+    if (!Number.isInteger(rir) || rir < 0 || rir > 5) {
       errors.push({ sheet: 'RUTINA', row: rowNum, col: 'rir', msg: 'rir debe estar entre 0 y 5.' });
     }
     if (!Number.isFinite(restS) || restS < 45) {
-      errors.push({ sheet: 'RUTINA', row: rowNum, col: 'descanso_seg', msg: 'descanso_seg debe ser >= 45 s.' });
+      errors.push({
+        sheet: 'RUTINA',
+        row: rowNum,
+        col: 'descanso_seg',
+        msg: 'descanso_seg debe ser >= 45 s.',
+      });
     } else if (restS < REST_MIN) {
       warnings.push(`RUTINA fila ${rowNum}: descanso < ${REST_MIN} s puede reducir hipertrofia.`);
     }
@@ -272,7 +338,12 @@ export function parseAndValidateExcel(
     for (let w = 1; w <= weeksTotal; w++) {
       const wk = weeks[String(w)];
       if (!wk || Object.keys(wk).length === 0) {
-        errors.push({ sheet: 'RUTINA', row: 2, col: 'semana', msg: `La semana ${w} no tiene ejercicios asignados.` });
+        errors.push({
+          sheet: 'RUTINA',
+          row: 2,
+          col: 'semana',
+          msg: `La semana ${w} no tiene ejercicios asignados.`,
+        });
       } else {
         for (const dk of Object.keys(wk)) {
           wk[dk]!.sort((a, b) => a.order - b.order);
@@ -307,7 +378,9 @@ export function parseAndValidateExcel(
     const vols = volEng.planWeekVolume(plan, w);
     for (const v of vols) {
       if (v.alert === 'high') {
-        warnings.push(`Semana ${w}: ${MUSCLE_LABEL[v.muscle]} llega a ${v.fractional} series fraccionales (alto).`);
+        warnings.push(
+          `Semana ${w}: ${MUSCLE_LABEL[v.muscle]} llega a ${v.fractional} series fraccionales (alto).`,
+        );
       }
     }
   }
@@ -335,16 +408,33 @@ export function templateSpec() {
       {
         name: 'EJERCICIOS',
         columns: [
-          'ex_id', 'nombre', 'compuesto', 'salto_kg', 'ratio_base',
-          'musculo_primario', 'musculos_secundarios', 'sustitutos',
-          'guia_simple', 'ciencia_tecnica', 'media_busqueda',
+          'ex_id',
+          'nombre',
+          'compuesto',
+          'salto_kg',
+          'ratio_base',
+          'musculo_primario',
+          'musculos_secundarios',
+          'sustitutos',
+          'guia_simple',
+          'ciencia_tecnica',
+          'media_busqueda',
         ],
       },
       {
         name: 'RUTINA',
         columns: [
-          'semana', 'dia_turno', 'orden', 'ex_id', 'series',
-          'reps_min', 'reps_max', 'rir', 'descanso_seg', 'tempo', 'tecnica',
+          'semana',
+          'dia_turno',
+          'orden',
+          'ex_id',
+          'series',
+          'reps_min',
+          'reps_max',
+          'rir',
+          'descanso_seg',
+          'tempo',
+          'tecnica',
         ],
       },
     ],
@@ -367,25 +457,59 @@ export function templateWorkbook(): Buffer {
   ]);
   const ejercicios = XLSX.utils.aoa_to_sheet([
     [
-      'ex_id', 'nombre', 'compuesto', 'salto_kg', 'ratio_base',
-      'musculo_primario', 'musculos_secundarios', 'sustitutos',
-      'guia_simple', 'ciencia_tecnica', 'media_busqueda',
+      'ex_id',
+      'nombre',
+      'compuesto',
+      'salto_kg',
+      'ratio_base',
+      'musculo_primario',
+      'musculos_secundarios',
+      'sustitutos',
+      'guia_simple',
+      'ciencia_tecnica',
+      'media_busqueda',
     ],
     [
-      'press_inclinado_30', 'Press inclinado 30° mancuernas', 'SI', 2.5, 0.22,
-      'pecho_sup', 'delt_ant,triceps', 'press_pecho_maquina',
+      'press_inclinado_30',
+      'Press inclinado 30° mancuernas',
+      'SI',
+      2.5,
+      0.22,
+      'pecho_sup',
+      'delt_ant,triceps',
+      'press_pecho_maquina',
       'Banco a 30°, baja controlado hasta sentir el pecho estirado.',
-      'Inclinación 30° enfatiza fibras claviculares.', 'incline dumbbell press',
+      'Inclinación 30° enfatiza fibras claviculares.',
+      'incline dumbbell press',
     ],
     [
-      'ext_triceps_overhead', 'Extensión de tríceps sobre la cabeza', 'NO', 2.5, 0.2,
-      'triceps', '', 'pushdown_unilateral',
+      'ext_triceps_overhead',
+      'Extensión de tríceps sobre la cabeza',
+      'NO',
+      2.5,
+      0.2,
+      'triceps',
+      '',
+      'pushdown_unilateral',
       'Codos apuntando arriba, baja profundo tras la nuca.',
-      'Cabeza larga en estiramiento: +40% hipertrofia (Maeo 2023).', 'overhead cable triceps extension',
+      'Cabeza larga en estiramiento: +40% hipertrofia (Maeo 2023).',
+      'overhead cable triceps extension',
     ],
   ]);
   const rutina = XLSX.utils.aoa_to_sheet([
-    ['semana', 'dia_turno', 'orden', 'ex_id', 'series', 'reps_min', 'reps_max', 'rir', 'descanso_seg', 'tempo', 'tecnica'],
+    [
+      'semana',
+      'dia_turno',
+      'orden',
+      'ex_id',
+      'series',
+      'reps_min',
+      'reps_max',
+      'rir',
+      'descanso_seg',
+      'tempo',
+      'tecnica',
+    ],
     ['1-3', 'lun', 1, 'press_inclinado_30', 3, 8, 12, 2, 120, '3-1-1-0', 'normal'],
     ['1-3', 'lun', 2, 'ext_triceps_overhead', 3, 10, 15, 2, 75, '3-1-1-0', 'normal'],
     ['4', 'lun', 1, 'press_inclinado_30', 2, 8, 12, 4, 120, '3-1-1-0', 'normal'],

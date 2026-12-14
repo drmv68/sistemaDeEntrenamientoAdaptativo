@@ -92,7 +92,3 @@ alter table public.logs enable row level security;
 revoke all on table public.users, public.exercises, public.plans, public.logs from anon, authenticated;
 grant usage on schema public to service_role;
 grant all on table public.users, public.exercises, public.plans, public.logs to service_role;
-
--- Ejemplo para crear usuario manualmente (la app convierte 'plain:xxxx' a bcrypt en el primer login):
--- insert into public.users (id, name, sex, pass_hash, weight_kg, height_cm, level)
--- values ('1075000000', 'Nombre Apellido', 'M', 'plain:1234', 78, 180, 'intermedio');

@@ -14,13 +14,8 @@ import {
   WEEK_DROPS_FOR_DELOAD,
 } from '@/config/constants';
 import { COPY } from '@/config/copy';
-import type {
-  ExerciseMemory,
-  PlanItem,
-  Prediction,
-  PredictionAction,
-  SetLog,
-} from '@/types/contracts';
+import type { ExerciseMemory, PlanItem, Prediction, PredictionAction, SetLog } from '@/types/contracts';
+import { isStrength } from './units';
 import { BaseEngine } from './BaseEngine';
 import { addDays, epley, linearSlope, roundTo, sd, weeksBetween } from './math';
 
@@ -50,19 +45,17 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     prev: ExerciseMemory | undefined,
     sets: readonly SetLog[],
     date = this.cfg.today,
+    expectedSets?: number,
   ): ExerciseMemory | undefined {
-    const valid = sets.filter((s) => s.reps > 0 && s.kg >= 0);
+    const valid = sets.filter((s) => isStrength(s.ex_id) && s.reps > 0 && s.kg > 0);
     if (valid.length === 0) return prev;
 
     const sessionE1rm = Math.max(...valid.map((s) => epley(s.kg, s.reps, s.rir)));
-    const ewma = prev
-      ? EWMA_ALPHA * sessionE1rm + (1 - EWMA_ALPHA) * prev.ewma
-      : sessionE1rm;
+    const ewma = prev ? EWMA_ALPHA * sessionE1rm + (1 - EWMA_ALPHA) * prev.ewma : sessionE1rm;
 
-    const samples = [
-      ...(prev?.samples ?? []),
-      { date, e1rm: roundTo(sessionE1rm, 0.01) },
-    ].slice(-SAMPLES_MAX);
+    const samples = [...(prev?.samples ?? []), { date, e1rm: roundTo(sessionE1rm, 0.01) }].slice(
+      -SAMPLES_MAX,
+    );
 
     const win = samples.slice(-SLOPE_WINDOW);
     const slope =
@@ -82,11 +75,13 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       ewma: roundTo(ewma, 0.01),
       slope: roundTo(slope, 0.01),
       sd: roundTo(sdVal, 0.01),
+      effort_reported: last.effort_reported,
       last_kg: last.kg,
+      last_complete: valid.length >= (expectedSets ?? 1) && valid.every((s) => s.kg === last.kg),
       last_reps: valid.map((s) => s.reps),
       last_rir: last.rir,
       last_pain: maxPain,
-      last_tech: last.tech,
+      last_tech: Math.min(...valid.map((s) => s.tech)),
       drops_in_row: dropsInRow,
       samples,
       updated: date,
@@ -97,7 +92,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     item: PlanItem,
     mem: ExerciseMemory | undefined,
     baselineKg: number,
-    ctx: { is_deload: boolean; step_kg: number; substitutes: string[] },
+    ctx: { scheduled?: boolean; is_deload: boolean; step_kg: number; substitutes: string[] },
   ): Prediction {
     const { is_deload, step_kg, substitutes } = ctx;
     const make = (
@@ -117,6 +112,19 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       ...(swap_to ? { swap_to } : {}),
     });
 
+    if (!isStrength(item.ex_id))
+      return {
+        ...make('hold', 0, item.rep_min),
+        rir: 0,
+        reason_simple: 'Registra la distancia o el tiempo real.',
+      };
+    // El Excel ya prescribe el volumen y esfuerzo de la semana ligera.
+    if (ctx.scheduled && (!mem || mem.last_pain < PAIN_STOP))
+      return make(
+        'deload',
+        mem?.last_kg && mem.last_reps.length ? Math.min(mem.last_kg, baselineKg) : baselineKg,
+        item.rep_min,
+      );
     // 1. Sin historial previo -> estimación inicial
     if (!mem || mem.last_reps.length === 0) {
       return make('new', baselineKg, item.rep_min);
@@ -137,9 +145,13 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     // Técnicas de densidad: progresar solo con la serie de activación (S1)
     const evalReps = item.technique === 'normal' ? mem.last_reps : mem.last_reps.slice(0, 1);
 
+    if (!(mem.last_complete ?? mem.last_reps.length >= item.sets)) {
+      return make('hold', mem.last_kg, item.rep_min);
+    }
     // 4. Todas las series en el tope con RIR y técnica limpia -> subir peso
     if (
       evalReps.every((r) => r >= item.rep_max) &&
+      mem.effort_reported !== false &&
       mem.last_rir >= item.rir &&
       mem.last_tech >= TECH_MIN_PROGRESS
     ) {
@@ -149,7 +161,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     // 5. No llegó al mínimo, se pasó de esfuerzo o técnica sucia -> consolidar
     if (
       Math.min(...evalReps) < item.rep_min ||
-      mem.last_rir < item.rir - 1 ||
+      (mem.effort_reported !== false && mem.last_rir < item.rir - 1) ||
       mem.last_tech <= TECH_CONSOLIDATE
     ) {
       return make('consolidate', mem.last_kg, item.rep_min);
@@ -161,13 +173,13 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
   }
 
   project(mem: ExerciseMemory, weeksAhead = PROJECTION_WEEKS): { date: string; e1rm: number }[] {
-    const slope = Math.max(0, mem.slope);
+    const slope = mem.slope;
     const out: { date: string; e1rm: number }[] = [];
     const anchor = mem.updated || this.cfg.today;
     for (let w = 1; w <= weeksAhead; w++) {
       out.push({
         date: addDays(anchor, w * 7),
-        e1rm: roundTo(mem.ewma + slope * w, 0.1),
+        e1rm: roundTo(Math.max(0, mem.ewma + slope * w), 0.1),
       });
     }
     return out;

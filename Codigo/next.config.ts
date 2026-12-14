@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: { '/api/plans': ['./data/plans/*.xlsx'] },
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ['xlsx', 'bcryptjs'],

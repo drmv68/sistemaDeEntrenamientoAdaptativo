@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { SET_DEFAULTS } from '@/config/constants';
+import { unitFor } from '@/engines/units';
+import { SET_DEFAULTS, STEP_OPTIONS } from '@/config/constants';
 import { COPY } from '@/config/copy';
 import { MUSCLE_LABEL } from '@/config/muscles';
 import type { Pain, SessionItemDTO, SetLog, Tech } from '@/types/contracts';
@@ -16,28 +17,55 @@ import { SwapSheet } from './SwapSheet';
 function MediaHint({ query }: { query?: string }) {
   const path = query ? `/api/proxy/media?q=${encodeURIComponent(query)}` : null;
   const { data } = useApi<{ name: string; gifUrl: string }>(path, { revalidateOnFocus: false });
-  if (!data?.gifUrl) return null;
+  const { data: guide } = useApi<{ name: string; url: string } | null>(
+    query ? '/api/proxy/wger?q=' + encodeURIComponent(query) : null,
+    { revalidateOnFocus: false },
+  );
+  if (!data?.gifUrl && !guide) return null;
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={data.gifUrl}
-      alt={data.name}
-      loading="lazy"
-      className="mt-2 h-36 w-full rounded-xl border border-white/10 bg-black/40 object-contain"
-    />
+    <>
+      {guide && (
+        <a className="block py-2 text-emerald-300" href={guide.url} target="_blank" rel="noreferrer">
+          wger · {guide.name} ↗
+        </a>
+      )}
+      {data?.gifUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={data.gifUrl}
+          alt={data.name}
+          loading="lazy"
+          className="mt-2 h-36 w-full rounded-xl border border-white/10 bg-black/40 object-contain"
+        />
+      )}
+    </>
   );
 }
 
 export interface ExerciseCardProps {
   item: SessionItemDTO;
   disabled?: boolean;
+  correctable?: boolean;
   onSet: (set: SetLog) => void;
-  onSwap: (fromExId: string, toExId: string) => void;
+  onUndo?: (s: SetLog) => void;
+  onStep?: (step: number) => void;
+  onSwap: (fromExId: string, toExId: string, permanent: boolean) => void;
 }
 
-export function ExerciseCard({ item, disabled = false, onSet, onSwap }: ExerciseCardProps) {
+export function ExerciseCard({
+  item,
+  correctable,
+  disabled = false,
+  onSet,
+  onSwap,
+  onStep,
+  onUndo,
+}: ExerciseCardProps) {
   const { vibrate } = useHaptics();
   const timer = useRestTimer();
+  const unit = unitFor(item.ex_id);
+  const [editing, setEditing] = useState<SetLog | null>(null);
+  const [effort, setEffort] = useState<number | null>(null);
   const [kg, setKg] = useState(item.prediction.kg);
   const [reps, setReps] = useState(item.prediction.reps);
   const [issueOpen, setIssueOpen] = useState(false);
@@ -51,25 +79,38 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
   const completed = doneCount >= targetSets;
 
   const logCurrentSet = () => {
-    if (disabled) return;
+    if ((disabled && !(correctable && editing)) || (completed && !editing)) return;
+    if (
+      unit === 'reps' &&
+      item.prediction.kg > 0 &&
+      kg > 1.5 * item.prediction.kg &&
+      !confirm('La carga supera en más de 50 % la sugerida. ¿Registrar ' + kg + ' kg?')
+    )
+      return;
     vibrate('done');
     const setLog: SetLog = {
-      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
-        ? crypto.randomUUID()
-        : `${item.ex_id}-${Date.now()}`,
+      id:
+        editing?.id ??
+        (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `${item.ex_id}-${Date.now()}`),
       ex_id: item.ex_id,
-      set_idx: doneCount + 1,
+      set_idx: editing?.set_idx ?? doneCount + 1,
       kg,
       reps,
-      rir: item.prediction.rir,
+      rir: effort ?? 0,
+      effort_reported: effort !== null,
       pain,
       tech,
-      done_at: new Date().toISOString(),
+      done_at: editing?.done_at ?? new Date().toISOString(),
     };
     onSet(setLog);
-    if (doneCount + 1 < targetSets) {
-      timer.start(item.plan.rest_s);
+    setEditing(null);
+    if (!editing) {
+      if (doneCount + 1 < targetSets) timer.start(item.plan.rest_s);
+      else timer.skip();
     }
+    setEffort(null);
     setPain(0);
     setTech(4);
     setIssueOpen(false);
@@ -86,7 +127,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-[#F4F4F5]">{item.name}</p>
           <p className="text-xs tabular-nums text-[#A1A1AA]">
-            {doneCount}×{last?.reps ?? reps} · {last?.kg ?? kg} kg ✓
+            {doneCount} × {last?.reps ?? reps} {unit} {unit !== 'min' && '· ' + (last?.kg ?? kg) + ' kg'} ✓
           </p>
         </div>
         <span className="text-xs font-medium text-[#10B981]">{COPY.session.done}</span>
@@ -117,7 +158,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
               <div className="space-y-1.5">
                 <p>{item.layer1.tip}</p>
                 <p className="text-xs text-[#A1A1AA]">
-                  Objetivo: {targetSets} series de {item.plan.rep_min}–{item.plan.rep_max} reps.
+                  Objetivo: {targetSets} series de {item.plan.rep_min}–{item.plan.rep_max} {unit}.
                 </p>
                 <MediaHint query={item.layer1.media_query} />
               </div>
@@ -144,16 +185,131 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
 
         <p className="text-xs text-[#A1A1AA]">{item.prediction.reason_simple}</p>
 
+        {item.layer2.e1rm !== null && unit === 'reps' && (
+          <p className="text-xs text-zinc-400">Última fuerza estimada · {item.layer2.e1rm} kg</p>
+        )}
+        {item.done.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {item.done.map((s) => (
+              <button
+                key={s.id}
+                disabled={disabled && !correctable}
+                className="min-h-10 rounded-xl bg-white/5 px-3 text-xs aria-pressed:bg-emerald-800"
+                aria-pressed={editing?.id === s.id}
+                onClick={() => {
+                  setEditing(s);
+                  setKg(s.kg);
+                  setReps(s.reps);
+                  setEffort(s.effort_reported !== false ? s.rir : null);
+                  setPain(s.pain);
+                  setTech(s.tech);
+                }}
+              >
+                {s.set_idx} · {unit !== 'min' && s.kg + ' kg × '}
+                {s.reps} {unit}
+              </button>
+            ))}
+            {!disabled && onUndo && (
+              <button
+                className="text-xs text-amber-300"
+                onClick={() => {
+                  setEditing(null);
+                  onUndo(item.done.at(-1)!);
+                }}
+              >
+                Deshacer última
+              </button>
+            )}
+          </div>
+        )}
+        {onStep && !disabled && unit !== 'min' && (
+          <label className="text-xs text-zinc-400">
+            Incremento
+            <select
+              className="ml-2 bg-zinc-900 p-2"
+              value={item.step_kg}
+              onChange={(e) => onStep(Number(e.target.value))}
+            >
+              {[...new Set([item.step_kg, ...STEP_OPTIONS])].map((n) => (
+                <option key={n} value={n}>
+                  {n} kg
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="flex items-center justify-between gap-2">
-          <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />
-          <NumberStepper label="Reps" value={reps} step={1} min={1} max={40} onChange={setReps} />
+          {unit !== 'min' && (
+            <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />
+          )}
+          <NumberStepper
+            label={unit === 'reps' ? 'Reps' : unit === 'min' ? 'Minutos' : 'Metros'}
+            value={reps}
+            step={1}
+            min={1}
+            max={100}
+            onChange={setReps}
+          />
         </div>
 
+        {unit === 'reps' && doneCount + 1 === targetSets && !editing && (
+          <fieldset className="space-y-2">
+            <legend className="text-xs text-zinc-400">Última serie · ¿Cuántas más podrías hacer?</legend>
+            <div className="grid grid-cols-4 gap-1">
+              {['Muy fácil', 'Bien', 'Difícil', 'Al límite'].map((label, i) => {
+                const n = 3 - i;
+                return (
+                  <button
+                    className="rounded-xl bg-white/5 py-2 text-xs aria-pressed:bg-emerald-800"
+                    aria-pressed={effort === n}
+                    key={n}
+                    onClick={() => setEffort(effort === n ? null : n)}
+                  >
+                    {label}
+                    <br />
+                    {n === 3 ? '3+' : n}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+        {unit === 'reps' && (
+          <details className="text-xs text-zinc-400">
+            <summary>
+              ¿Cuántas más podías hacer? {effort ?? '· opcional'} · Objetivo {item.prediction.rir}
+            </summary>
+            <div className="flex gap-2 pt-2">
+              {[0, 1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  aria-pressed={effort === n}
+                  className="min-h-10 grow rounded-lg bg-white/5 aria-pressed:bg-emerald-800"
+                  onClick={() => setEffort(n === effort ? null : n)}
+                >
+                  {n === 5 ? '5+' : n}
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
         <div className="flex items-center gap-2">
-          <Button full size="lg" disabled={disabled} onClick={logCurrentSet}>
-            ✓ Serie {Math.min(doneCount + 1, targetSets)} de {targetSets}
+          <Button
+            full
+            size="lg"
+            disabled={disabled ? !(correctable && editing) : completed && !editing}
+            onClick={logCurrentSet}
+          >
+            {editing
+              ? 'Corregir serie ' + editing.set_idx
+              : '✓ Serie ' + Math.min(doneCount + 1, targetSets) + ' de ' + targetSets}
           </Button>
-          {completed && (
+          {editing && (
+            <Button variant="ghost" onClick={() => setEditing(null)}>
+              Cancelar
+            </Button>
+          )}
+          {completed && !editing && (
             <Button variant="ghost" onClick={() => setExpandedDone(false)}>
               Ocultar
             </Button>
@@ -168,7 +324,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
           >
             {COPY.session.somethingWrong}
           </button>
-          {item.substitutes.length > 0 && (
+          {!disabled && !doneCount && item.substitutes.length > 0 && (
             <button
               type="button"
               onClick={() => setSwapOpen(true)}
@@ -224,7 +380,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
         onClose={() => setSwapOpen(false)}
         exerciseName={item.name}
         substitutes={item.substitutes}
-        onSwap={(toId) => onSwap(item.ex_id, toId)}
+        onSwap={(toId, permanent) => onSwap(item.ex_id, toId, permanent)}
       />
     </>
   );

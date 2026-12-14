@@ -1,0 +1,44 @@
+import type { SessionLog, SetLog } from '@/types/contracts';
+import { addDays, epley, mean, roundTo } from './math';
+import { isStrength } from './units';
+
+function best(sets: SetLog[]) {
+  const values = new Map<string, number>();
+  for (const s of sets) {
+    if (!isStrength(s.ex_id) || s.kg <= 0 || s.reps <= 0 || s.reps > 12) continue;
+    // Comparación homogénea, incluso si el usuario decidió omitir su esfuerzo.
+    values.set(s.ex_id, Math.max(values.get(s.ex_id) ?? 0, epley(s.kg, s.reps)));
+  }
+  return values;
+}
+
+export function weeklySummary(log: SessionLog, history: SessionLog[]) {
+  const sets = log.log_obj.sets;
+  const stamps = sets.map((s) => Date.parse(s.done_at)).filter(Number.isFinite);
+  const span = (Math.max(...stamps) - Math.min(...stamps)) / 60000;
+  const reference = addDays(log.session_date, -7);
+  const previous = history.find(
+    (l) =>
+      l.closed_at &&
+      !l.log_obj.pending_close &&
+      l.session_date === reference &&
+      l.day_key === log.day_key &&
+      l.plan_id === log.plan_id &&
+      l.log_obj.run_id === log.log_obj.run_id,
+  );
+  const then = best(previous?.log_obj.sets ?? []);
+  const now = best(sets);
+  const changes = Array.from(now).flatMap(([id, value]) => {
+    const old = then.get(id);
+    return old ? [(value / old - 1) * 100] : [];
+  });
+  return {
+    minutes: span >= 1 && span < 1440 ? Math.round(span) : null,
+    sets: sets.length,
+    exercises: new Set(sets.map((s) => s.ex_id)).size,
+    reference,
+    matched: changes.length,
+    percent: changes.length ? roundTo(mean(changes), 0.1) : null,
+    baseline: !previous,
+  };
+}

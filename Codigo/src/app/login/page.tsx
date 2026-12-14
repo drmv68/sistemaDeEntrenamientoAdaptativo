@@ -1,12 +1,10 @@
 'use client';
-import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { COPY } from '@/config/copy';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 
 export default function LoginPage() {
-  const router = useRouter();
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -27,8 +25,7 @@ export default function LoginPage() {
         setError(json.error?.message ?? COPY.login.error);
         return;
       }
-      router.replace('/hoy');
-      router.refresh();
+      window.location.replace('/hoy');
     } catch {
       setError(COPY.errors.generic);
     } finally {
@@ -40,7 +37,15 @@ export default function LoginPage() {
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-5 py-10">
       <div className="mb-8 text-center space-y-2">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#121216]">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" strokeWidth="2" strokeLinecap="round">
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="#F59E0B"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
             <path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12" />
           </svg>
         </div>

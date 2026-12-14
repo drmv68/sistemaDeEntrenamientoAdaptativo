@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, afterEach, beforeEach } from 'vitest';
 vi.mock('server-only', () => ({}));
 
 import { readFileSync } from 'node:fs';
@@ -48,7 +48,10 @@ vi.mock('@/services/userRepo', () => ({
     getLogs: vi.fn(async () => storedLogs),
     upsertLog: vi.fn(async (log: Omit<SessionLog, 'id'> & { id?: string }) => {
       const full: SessionLog = { ...log, id: log.id ?? 'log-1' };
-      storedLogs = [full, ...storedLogs.filter((l) => !(l.session_date === full.session_date && l.day_key === full.day_key))];
+      storedLogs = [
+        full,
+        ...storedLogs.filter((l) => !(l.session_date === full.session_date && l.day_key === full.day_key)),
+      ];
       return full;
     }),
     getExercises: vi.fn(async () => new Map(mergedExercises)),
@@ -73,17 +76,22 @@ import { sessionService } from '@/services/sessionService';
 import { progressService } from '@/services/progressService';
 
 describe('F6 — sessionService, progressService & apiClient', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T15:00Z'));
     storedLogs = [];
     savedState = { ...mockUser.state_obj, e1rm_map: {}, deload_flag: false, deload_until: null };
   });
 
-  it('arma sesión doble del lunes con clima y cierre idempotente actualizando e1RM', async () => {
+  it('arma sesión doble del lunes sin esperar al clima y cierre idempotente actualizando e1RM', async () => {
     // 2026-12-14 es lunes: debe traer lun_am y lun_pm
     const session = await sessionService.getToday('dani', { date: '2026-12-14', dayKey: 'lun_am' });
     expect(session.week).toBe(1);
     expect(session.sibling_days).toEqual(['lun_am', 'lun_pm']);
-    expect(session.extras.hot).toBe(true);
+    expect(session.extras).toEqual({});
     expect(session.items.length).toBeGreaterThan(0);
 
     const firstEx = session.items[0]!;
@@ -107,9 +115,39 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(['fire', 'solid', 'tired']).toContain(closed1.status);
     expect(savedState.e1rm_map[firstEx.ex_id]?.samples).toHaveLength(1);
 
+    const pm = await sessionService.getToday('dani', { date: '2026-12-14', dayKey: 'lun_pm' });
+    expect(pm.editable).toBe(true);
+    expect(pm.closed).toBe(false);
+    const previous = structuredClone(savedState);
     // Re-cerrar el mismo día (edición dentro de 24h) no debe duplicar muestras EWMA
     await sessionService.close('dani', { date: '2026-12-14', day_key: 'lun_am' });
     expect(savedState.e1rm_map[firstEx.ex_id]?.samples).toHaveLength(1);
+    expect(savedState).toEqual(previous);
+    const set = storedLogs[0]!.log_obj.sets[0]!;
+    await sessionService.saveSet('dani', { date: '2026-12-14', day_key: 'lun_am', set: { ...set, kg: 30 } });
+    expect(savedState.e1rm_map[firstEx.ex_id]?.samples).toHaveLength(1);
+    expect(savedState.e1rm_map[firstEx.ex_id]?.ewma).toBe(42);
+  });
+
+  it('permite corregir y deshacer sin sumar series', async () => {
+    const shift = { date: '2026-12-14', day_key: 'lun_am', run_id: vacPlan.id };
+    const set = {
+      id: 'a',
+      ex_id: 'ext_triceps_overhead',
+      set_idx: 1,
+      kg: 25,
+      reps: 9,
+      rir: 1,
+      pain: 0 as const,
+      tech: 4 as const,
+      done_at: '2026-12-14T12:00:00Z',
+    };
+    await sessionService.saveSet('dani', { ...shift, set });
+    await sessionService.saveSet('dani', { ...shift, set: { ...set, kg: 20 } });
+    expect(storedLogs[0]?.log_obj.sets.map((s) => s.kg)).toEqual([20]);
+    await sessionService.undo('dani', { ...shift, id: 'a' });
+    expect(storedLogs[0]?.log_obj.sets).toEqual([]);
+    await expect(sessionService.close('dani', shift)).rejects.toMatchObject({ code: 'no_sets' });
   });
 
   it('calcula progreso semanal, racha de 84 días y nutrición', async () => {

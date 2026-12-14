@@ -1,103 +1,100 @@
 'use client';
 import { QUEUE_KEY } from '@/config/constants';
-import { api } from '@/lib/apiClient';
+import { api, account } from '@/lib/apiClient';
 
-export interface QueuedMutation {
+interface Mutation {
   id: string;
   url: string;
   method: 'PATCH' | 'POST';
   body: unknown;
-  created_at: string;
 }
-
-const TRANSIENT_CODES = new Set(['network', 'timeout', 'http_500', 'http_502', 'http_503', 'http_504']);
-
-function readQueue(): QueuedMutation[] {
-  if (typeof window === 'undefined') return [];
+interface SyncResult {
+  sent: number;
+  remaining: number;
+  error?: string;
+}
+const prefix = () => QUEUE_KEY + ':' + account + ':';
+function keys() {
   try {
-    const raw = window.localStorage.getItem(QUEUE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as QueuedMutation[]) : [];
+    return Object.keys(window.localStorage)
+      .filter((k) => k.startsWith(prefix()))
+      .sort();
   } catch {
     return [];
   }
 }
-
-function writeQueue(items: QueuedMutation[]): void {
-  if (typeof window === 'undefined') return;
+export function pendingCount() {
+  return keys().length;
+}
+// Aislar conflictos sin borrar la copia. Una operación inválida no debe bloquear toda la cuenta.
+export function archiveConflict() {
+  if (flushing) return false;
+  const key = keys()[0];
+  if (!key) return false;
+  const value = window.localStorage.getItem(key);
+  if (!value) return false;
+  window.localStorage.setItem('gym.review:' + key, value);
+  window.localStorage.removeItem(key);
+  return true;
+}
+export function downloadPending() {
+  const copies = Object.keys(window.localStorage).filter(
+    (k) => k.startsWith(prefix()) || k.startsWith('gym.review:' + prefix()),
+  );
+  const body = copies.map((k) => JSON.parse(window.localStorage.getItem(k)!));
+  const url = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pendientes.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+let sequence = 0;
+export function enqueue(item: Mutation) {
+  if (!account) throw Error('Inicia sesión antes de guardar.');
+  const key = prefix() + Date.now() + '-' + String(sequence++).padStart(8, '0') + '-' + item.id;
+  window.localStorage.setItem(key, JSON.stringify(item));
+  return pendingCount();
+}
+let flushing: Promise<SyncResult> | null = null;
+async function drain(): Promise<SyncResult> {
+  let sent = 0;
   try {
-    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
+    for (let key = keys()[0]; key; key = keys()[0]) {
+      const item = JSON.parse(window.localStorage.getItem(key)!) as Mutation;
+      if (!['/api/session', '/api/progress'].includes(item.url) || item.method !== 'PATCH') {
+        throw Error();
+      }
+      const res = await api(item.url, { method: item.method, body: JSON.stringify(item.body) });
+      if (!res.ok) return { sent, remaining: pendingCount(), error: res.error.message };
+      // Cada operación tiene su propia clave. No borrar las añadidas durante el envío.
+      window.localStorage.removeItem(key);
+      sent++;
+    }
+    return { sent, remaining: 0 };
   } catch {
-    // Silencioso si localStorage está lleno o bloqueado
+    return { sent, remaining: pendingCount(), error: 'Revisa el almacenamiento del dispositivo.' };
   }
 }
-
-export function pendingCount(): number {
-  return readQueue().length;
-}
-
-export function enqueue(item: Omit<QueuedMutation, 'created_at'>): number {
-  const current = readQueue();
-  if (current.some((q) => q.id === item.id)) return current.length;
-  const next: QueuedMutation[] = [...current, { ...item, created_at: new Date().toISOString() }];
-  writeQueue(next);
-  return next.length;
-}
-
-let flushing: Promise<{ sent: number; remaining: number }> | null = null;
-
-export async function flush(): Promise<{ sent: number; remaining: number }> {
-  if (flushing) return flushing;
-
-  flushing = (async () => {
-    let queue = readQueue();
-    let sent = 0;
-
-    while (queue.length > 0) {
-      const head = queue[0]!;
-      const res = await api<unknown>(head.url, {
-        method: head.method,
-        body: JSON.stringify(head.body),
-      });
-
-      if (!res.ok && TRANSIENT_CODES.has(res.error.code)) {
-        break;
-      }
-
-      // Éxito o error permanente (ej. edit_locked): sacamos de la cola para no atascar
-      queue = queue.slice(1);
-      writeQueue(queue);
-      if (res.ok) sent += 1;
-    }
-
-    return { sent, remaining: queue.length };
-  })().finally(() => {
-    flushing = null;
-  });
-
+export function flush() {
+  if (!flushing) {
+    const locks = typeof navigator !== 'undefined' && navigator.locks;
+    flushing = (locks ? locks.request(prefix(), drain) : drain()).finally(() => {
+      flushing = null;
+    });
+  }
   return flushing;
 }
-
-export function initOfflineSync(onFlushed?: (res: { sent: number; remaining: number }) => void): () => void {
-  if (typeof window === 'undefined') return () => {};
-
+export function initOfflineSync(onFlushed: (res: SyncResult) => void) {
   const tryFlush = () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    if (readQueue().length === 0) return;
-    void flush().then((res) => {
-      if (res.sent > 0) onFlushed?.(res);
-    });
+    if (navigator.onLine && pendingCount()) void flush().then(onFlushed);
   };
-
   const onVisible = () => {
     if (document.visibilityState === 'visible') tryFlush();
   };
-
   window.addEventListener('online', tryFlush);
   document.addEventListener('visibilitychange', onVisible);
   tryFlush();
-
   return () => {
     window.removeEventListener('online', tryFlush);
     document.removeEventListener('visibilitychange', onVisible);

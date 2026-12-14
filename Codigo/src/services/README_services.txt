@@ -17,7 +17,7 @@ sessionService.ts (F6):
     semana = calendar.weekOf; si semana > weeks_total → plan_finished true. day_keys de hoy (si no hay:
     dia de descanso, items []). Aplica custom_swaps. is_deload = week ∈ deload_weeks || deload_flag.
     Por item: Baseline + Adaptive.predict + PlainLanguageAdapter. Une sets ya hechos del log de hoy.
-    editable = log no cerrado o cerrado hace < EDIT_WINDOW_H.
+    Editable si abierto. Último cierre corregible hasta 24 h con memoria anterior disponible.
   saveSet(userId, {date, day_key, set:SetLog}) → upsert por set.id dentro de log_obj.sets (crea log si no hay,
     checkin por defecto). Si log sellado → 409 'session_locked'.
   saveCheckIn(userId, {date, day_key, checkin, body_kg?}) → guarda; body_kg tambien en state.body_weights.
