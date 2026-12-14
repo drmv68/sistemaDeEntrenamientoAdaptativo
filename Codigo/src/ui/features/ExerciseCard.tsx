@@ -51,7 +51,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
   const completed = doneCount >= targetSets;
 
   const logCurrentSet = () => {
-    if (disabled) return;
+    if (disabled || completed) return;
     vibrate('done');
     const setLog: SetLog = {
       id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -150,7 +150,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
         </div>
 
         <div className="flex items-center gap-2">
-          <Button full size="lg" disabled={disabled} onClick={logCurrentSet}>
+          <Button full size="lg" disabled={disabled || completed} onClick={logCurrentSet}>
             ✓ Serie {Math.min(doneCount + 1, targetSets)} de {targetSets}
           </Button>
           {completed && (
@@ -168,7 +168,7 @@ export function ExerciseCard({ item, disabled = false, onSet, onSwap }: Exercise
           >
             {COPY.session.somethingWrong}
           </button>
-          {item.substitutes.length > 0 && (
+          {!disabled && !doneCount && item.substitutes.length > 0 && (
             <button
               type="button"
               onClick={() => setSwapOpen(true)}

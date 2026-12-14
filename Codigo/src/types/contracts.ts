@@ -29,6 +29,9 @@ export interface ExerciseMemory {
 }
 
 export interface UserState {
+  revision?: string;
+  run_id?: string;
+  receipts?: string[];
   active_plan_id: string | null;
   plan_start_date: string | null;
   e1rm_map: Record<string, ExerciseMemory>;
@@ -120,6 +123,10 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  revision?: string;
+  run_id?: string;
+  reported?: boolean;
+  pending_close?: boolean;
   sets: SetLog[];
   checkin: CheckIn;
   body_kg?: number;
@@ -167,6 +174,9 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  run_id?: string;
+  closed?: boolean;
+  checkin?: CheckIn;
   date: string;
   week: number;
   weeks_total: number;

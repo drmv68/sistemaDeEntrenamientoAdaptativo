@@ -107,9 +107,14 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(['fire', 'solid', 'tired']).toContain(closed1.status);
     expect(savedState.e1rm_map[firstEx.ex_id]?.samples).toHaveLength(1);
 
+    const pm = await sessionService.getToday('dani',{date:'2026-12-14',dayKey:'lun_pm'});
+    expect(pm.editable).toBe(true);
+    expect(pm.closed).toBe(false);
+    const previous = structuredClone(savedState);
     // Re-cerrar el mismo día (edición dentro de 24h) no debe duplicar muestras EWMA
     await sessionService.close('dani', { date: '2026-12-14', day_key: 'lun_am' });
     expect(savedState.e1rm_map[firstEx.ex_id]?.samples).toHaveLength(1);
+    expect(savedState).toEqual(previous);
   });
 
   it('calcula progreso semanal, racha de 84 días y nutrición', async () => {

@@ -26,12 +26,14 @@ const PatchSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('set'),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    run_id: z.string().optional(),
     day_key: z.string().min(1),
     set: SetSchema,
   }),
   z.object({
     action: z.literal('checkin'),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    run_id: z.string().optional(),
     day_key: z.string().min(1),
     checkin: CheckInSchema,
     body_kg: z.number().min(20).max(300).optional(),
@@ -39,6 +41,7 @@ const PatchSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('close'),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    run_id: z.string().optional(),
     day_key: z.string().min(1),
   }),
 ]);

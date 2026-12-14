@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
 import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
-import { enqueue, initOfflineSync, pendingCount } from '@/lib/offlineQueue';
-import type { CheckIn, Readiness, SessionDTO, SetLog } from '@/types/contracts';
+import { enqueue, flush, initOfflineSync, pendingCount } from '@/lib/offlineQueue';
+import type { CheckIn, SessionDTO, SetLog } from '@/types/contracts';
 import { DailyCheckIn } from '@/ui/features/DailyCheckIn';
 import { ExerciseCard } from '@/ui/features/ExerciseCard';
 import { SessionHeader } from '@/ui/features/SessionHeader';
@@ -15,14 +15,14 @@ import { Card } from '@/ui/primitives/Card';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 import { StatusPill } from '@/ui/primitives/StatusPill';
 
-const RETRY_CODES = new Set(['network', 'timeout', 'http_500', 'http_502', 'http_503', 'http_504']);
+
 
 export default function HoyPage() {
   const [dayParam, setDayParam] = useState<string | null>(null);
   const path = dayParam ? `/api/session?day=${encodeURIComponent(dayParam)}` : '/api/session';
   const { data: session, loading, error, mutate, refetch } = useApi<SessionDTO>(path);
 
-  const [closedInfo, setClosedInfo] = useState<{ status: Readiness; message: string } | null>(null);
+
   const [closing, setClosing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [queued, setQueued] = useState(0);
@@ -31,7 +31,8 @@ export default function HoyPage() {
     const t = window.setTimeout(() => setQueued(pendingCount()), 0);
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
-      void refetch();
+      setActionError(res.error ?? null);
+      if (!res.remaining) void refetch();
     });
     return () => {
       window.clearTimeout(t);
@@ -45,17 +46,17 @@ export default function HoyPage() {
     method: 'PATCH' | 'POST',
     body: unknown,
   ) => {
-    const res = await api<unknown>(url, { method, body: JSON.stringify(body) });
-    if (!res.ok) {
-      if (RETRY_CODES.has(res.error.code)) {
-        setQueued(enqueue({ id: mutationId, url, method, body }));
-      } else {
-        setActionError(res.error.message);
-      }
-    } else {
-      setActionError(null);
+    try {
+      setQueued(enqueue({ id:mutationId, url, method, body:{ ...body as object, run_id:session?.run_id } }));
+    } catch {
+      setActionError('No se guardó el registro. Revisa el almacenamiento y vuelve a intentar.');
+      await refetch();
+      return;
     }
-    return res;
+    const result = await flush();
+    setQueued(result.remaining);
+    setActionError(result.error ?? null);
+    return result;
   };
 
   if (loading && !session) {
@@ -80,6 +81,7 @@ export default function HoyPage() {
     );
   }
 
+  const closedInfo = session.closed ? {status:session.status ?? 'solid', message:'Sesión sincronizada.'} : null;
   const totalSets = session.items.reduce((acc, it) => acc + it.prediction.sets, 0);
   const doneSets = session.items.reduce((acc, it) => acc + it.done.length, 0);
 
@@ -135,33 +137,10 @@ export default function HoyPage() {
   const handleClose = async () => {
     setClosing(true);
     setActionError(null);
-    const res = await api<{ status: Readiness; next: { deload_triggered: boolean; message: string } }>(
-      '/api/session',
-      {
-        method: 'PATCH',
-        body: JSON.stringify({ action: 'close', date: session.date, day_key: session.day_key }),
-      },
-    );
+    const result = await sendOrQueue('close', '/api/session','PATCH',
+      {action:'close',date:session.date,day_key:session.day_key});
+    if (result && !result.remaining) await refetch();
     setClosing(false);
-    if (res.ok) {
-      setClosedInfo({ status: res.data.status, message: res.data.next.message });
-      mutate((prev) => (prev ? { ...prev, status: res.data.status } : prev));
-    } else if (RETRY_CODES.has(res.error.code)) {
-      setQueued(
-        enqueue({
-          id: `close-${session.date}-${session.day_key}`,
-          url: '/api/session',
-          method: 'PATCH',
-          body: { action: 'close', date: session.date, day_key: session.day_key },
-        }),
-      );
-      setClosedInfo({
-        status: session.status ?? 'solid',
-        message: 'Guardado sin conexión. Se sincronizará al volver la red.',
-      });
-    } else {
-      setActionError(res.error.message);
-    }
   };
 
   if (session.plan_finished || session.items.length === 0) {
@@ -191,7 +170,10 @@ export default function HoyPage() {
 
       {queued > 0 && (
         <p className="rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#FCD34D]">
-          {queued} {queued === 1 ? 'registro guardado' : 'registros guardados'} localmente sin conexión. Se enviarán solos al reconectar.
+          {queued} {queued === 1 ? 'registro guardado' : 'registros guardados'} en este dispositivo. <button className="underline" onClick={async () => {
+            const res = await flush(); setQueued(res.remaining); setActionError(res.error ?? null);
+            if (!res.remaining) await refetch();
+          }}>Sincronizar</button>
         </p>
       )}
 
@@ -201,12 +183,12 @@ export default function HoyPage() {
         </p>
       )}
 
-      <DailyCheckIn onSave={handleCheckIn} />
+      {session.editable && <DailyCheckIn key={session.date + session.day_key} initial={session.checkin} onSave={handleCheckIn} />}
 
       <section className="space-y-3" aria-label="Ejercicios de hoy">
         {session.items.map((item) => (
           <ExerciseCard
-            key={item.ex_id}
+            key={[session.run_id,session.date,session.day_key,item.ex_id].join(':')}
             item={item}
             disabled={!session.editable || Boolean(closedInfo)}
             onSet={(s) => handleSet(item.ex_id, s)}

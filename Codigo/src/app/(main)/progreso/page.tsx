@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { COPY } from '@/config/copy';
 import { api } from '@/lib/apiClient';
+import { todayBogota } from '@/lib/calendar';
 import { enqueue } from '@/lib/offlineQueue';
 import type { ProgressDTO } from '@/types/contracts';
 import { NutritionCard } from '@/ui/features/NutritionCard';
@@ -64,7 +65,7 @@ export default function ProgresoPage() {
         : prev,
     );
 
-    const payload = { body_kg: kg };
+    const payload = { body_kg: kg, date:todayBogota() };
     const res = await api<ProgressDTO>('/api/progress', {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -73,7 +74,7 @@ export default function ProgresoPage() {
       mutate(res.data);
     } else if (res.error.code === 'network' || res.error.code === 'timeout') {
       enqueue({
-        id: `weight-${new Date().toISOString().slice(0, 10)}`,
+        id: `weight-${payload.date}`,
         url: '/api/progress',
         method: 'PATCH',
         body: payload,

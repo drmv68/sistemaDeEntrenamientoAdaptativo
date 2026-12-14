@@ -100,6 +100,10 @@ async function loadActiveContext(userId: string, date: string, preferredDayKey?:
     throw new AppError('rest_day', 'Hoy toca descanso según tu calendario.', 400);
   }
 
+  if (preferredDayKey && !siblingDays.includes(preferredDayKey)) {
+    throw new AppError('invalid_day','El turno no corresponde a esta fecha.');
+  }
+  if (date < plan_start_date || date > todayBogota()) throw new AppError('invalid_date','Fecha fuera del plan.');
   const dayKey =
     preferredDayKey && siblingDays.includes(preferredDayKey) ? preferredDayKey : siblingDays[0]!;
 
@@ -237,7 +241,10 @@ export const sessionService = {
       sibling_days: siblingDays,
       is_deload: isDeload,
       status: log?.status ?? null,
-      editable: isLogEditable(log),
+      editable: !log?.closed_at,
+      closed: Boolean(log?.closed_at),
+      checkin: log?.log_obj.reported ? log.log_obj.checkin : undefined,
+      run_id: user.state_obj.run_id ?? plan.id,
       items,
       extras: {
         ...(holidayRes ? { holiday: holidayRes } : {}),
@@ -249,18 +256,29 @@ export const sessionService = {
 
   async saveSet(
     userId: string,
-    input: { date?: string; day_key: string; set: SetLog },
+    input: { date?: string; run_id?: string; day_key: string; set: SetLog },
   ): Promise<{ ok: true }> {
     const date = input.date ?? todayBogota();
-    const { plan, week } = await loadActiveContext(userId, date, input.day_key);
+    const { user, plan, week } = await loadActiveContext(userId, date, input.day_key);
+    if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
+      throw new AppError('changed_plan','El registro pertenece a otro ciclo.',409);
+    }
 
     const logs = await userRepo.getLogs(userId, { from: date, limit: 12 });
     const existing = logs.find((l) => l.session_date === date && l.day_key === input.day_key);
-    if (!isLogEditable(existing)) {
+    if (existing?.closed_at) {
       throw new AppError('edit_locked', 'La sesión lleva más de 24 h cerrada y no admite cambios.', 403);
     }
 
     const prevSets = existing?.log_obj.sets ?? [];
+    const allowed = buildSessionItems(user,plan,week,input.day_key,date,
+      plan.plan_obj.deload_weeks.includes(week) || Boolean(user.state_obj.deload_flag &&
+      (!user.state_obj.deload_until || date <= user.state_obj.deload_until)), existing,await userRepo.getExercises());
+    const item = allowed.find(it => it.ex_id === input.set.ex_id);
+    if (!item || input.set.set_idx > item.prediction.sets ||
+        prevSets.some(s => s.id !== input.set.id && s.ex_id === input.set.ex_id && s.set_idx === input.set.set_idx)) {
+      throw new AppError('bad_slot','Revisa la serie. El ejercicio o la posición ya cambiaron.',409);
+    }
     const nextSets = prevSets.filter((s) => s.id !== input.set.id);
     nextSets.push(input.set);
     nextSets.sort((a, b) => a.set_idx - b.set_idx);
@@ -274,6 +292,7 @@ export const sessionService = {
       day_key: input.day_key,
       status: existing?.status ?? null,
       log_obj: {
+        ...existing?.log_obj,
         sets: nextSets,
         checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
         ...(existing?.log_obj.body_kg !== undefined ? { body_kg: existing.log_obj.body_kg } : {}),
@@ -287,14 +306,17 @@ export const sessionService = {
 
   async saveCheckIn(
     userId: string,
-    input: { date?: string; day_key: string; checkin: CheckIn; body_kg?: number },
+    input: { date?: string; run_id?: string; day_key: string; checkin: CheckIn; body_kg?: number },
   ): Promise<{ ok: true; status: Readiness }> {
     const date = input.date ?? todayBogota();
     const { user, plan, week } = await loadActiveContext(userId, date, input.day_key);
+    if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
+      throw new AppError('changed_plan','El registro pertenece a otro ciclo.',409);
+    }
 
     const logs = await userRepo.getLogs(userId, { from: date, limit: 12 });
     const existing = logs.find((l) => l.session_date === date && l.day_key === input.day_key);
-    if (!isLogEditable(existing)) {
+    if (existing?.closed_at) {
       throw new AppError('edit_locked', 'La sesión lleva más de 24 h cerrada y no admite cambios.', 403);
     }
 
@@ -311,6 +333,8 @@ export const sessionService = {
       day_key: input.day_key,
       status,
       log_obj: {
+        ...existing?.log_obj,
+        reported: true,
         sets: existing?.log_obj.sets ?? [],
         checkin: input.checkin,
         ...(input.body_kg !== undefined
@@ -349,16 +373,21 @@ export const sessionService = {
 
   async close(
     userId: string,
-    input: { date?: string; day_key: string },
+    input: { date?: string; run_id?: string; day_key: string },
   ): Promise<{ status: Readiness; next: { deload_triggered: boolean; message: string } }> {
     const date = input.date ?? todayBogota();
     const { user, plan, week } = await loadActiveContext(userId, date, input.day_key);
+    if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
+      throw new AppError('changed_plan','El registro pertenece a otro ciclo.',409);
+    }
 
     const logs = await userRepo.getLogs(userId, { limit: 30 });
     const existing = logs.find((l) => l.session_date === date && l.day_key === input.day_key);
-    if (!existing) {
+    if (!existing?.log_obj.sets.length) {
       throw new AppError('no_sets', 'Registra al menos una serie antes de terminar la sesión.', 400);
     }
+    if (existing.closed_at && !existing.log_obj.pending_close) return { status: existing.status ?? 'solid', next: {
+      deload_triggered: false, message: 'Sesión guardada.' } };
     if (!isLogEditable(existing)) {
       throw new AppError('edit_locked', 'Esta sesión ya superó las 24 h de edición.', 403);
     }
@@ -420,14 +449,17 @@ export const sessionService = {
         user.state_obj.deload_until && date > user.state_obj.deload_until,
       );
 
-      await userRepo.upsertLog({
-        ...existing,
-        status,
-        closed_at: new Date().toISOString(),
+      // El cierre se puede reanudar tras una interrupción entre tabla de sesiones y perfil.
+      const sealed = existing.closed_at ? existing : await userRepo.upsertLog({
+        ...existing, status, closed_at: new Date().toISOString(),
+        log_obj: { ...existing.log_obj, pending_close: true },
       });
+      const receipts = user.state_obj.receipts ?? [];
+      if (!receipts.includes(sealed.id)) {
 
       await userRepo.saveState(userId, {
         ...user.state_obj,
+        receipts: [...receipts.slice(-63), sealed.id],
         e1rm_map: nextMap,
         deload_flag: triggerDeload ? true : expiredDeload ? false : user.state_obj.deload_flag,
         deload_until: triggerDeload
@@ -437,6 +469,8 @@ export const sessionService = {
             : user.state_obj.deload_until,
       });
 
+      }
+      await userRepo.upsertLog({ ...sealed, log_obj: { ...sealed.log_obj, pending_close:false } });
       return {
         status,
         next: {

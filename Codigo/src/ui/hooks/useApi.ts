@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { pendingCount } from '@/lib/offlineQueue';
 import { CACHE_PREFIX } from '@/config/constants';
 import { api, account } from '@/lib/apiClient';
 
@@ -55,8 +56,10 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
       setLoading(true);
     }
 
+    if (cached && pendingCount() && path.startsWith('/api/session')) return;
     const res = await api<T>(path, { signal: ac.signal });
     if (ac.signal.aborted) return;
+    if (res.ok && cached && pendingCount() && path.startsWith('/api/session')) return;
 
     if (res.ok) {
       if (account) writeCached(key, res.data);

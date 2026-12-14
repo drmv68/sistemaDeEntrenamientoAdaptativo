@@ -1,4 +1,8 @@
 import 'server-only';
+import { AppError } from '@/lib/http';
+function conflict(): never {
+  throw new AppError('conflict','Otro cambio se guardó primero. Vuelve a sincronizar.',409);
+}
 import { EXERCISE_CATALOG } from '@/config/exerciseCatalog';
 import { getSupabase } from '@/lib/supabase';
 import {
@@ -62,8 +66,12 @@ export const userRepo = {
 
   async saveState(id: string, state: UserState): Promise<void> {
     const db = getSupabase();
-    const { error } = await db.from('users').update({ state_obj: state }).eq('id', id);
+    const query = db.from('users').update({ state_obj: { ...state, revision: crypto.randomUUID() } }).eq('id',id);
+    const {data,error} = await (state.revision
+      ? query.eq('state_obj->>revision',state.revision)
+      : query.is('state_obj->>revision',null)).select('id').maybeSingle();
     if (error) throw error;
+    if (!data) conflict();
   },
 
   async getLogs(
@@ -85,12 +93,17 @@ export const userRepo = {
 
   async upsertLog(log: Omit<SessionLog, 'id'> & { id?: string }): Promise<SessionLog> {
     const db = getSupabase();
-    const { data, error } = await db
-      .from('logs')
-      .upsert(log, { onConflict: 'user_id,session_date,day_key' })
-      .select('id,user_id,plan_id,session_date,week_num,day_key,status,log_obj,closed_at')
-      .single();
+    // Escritura condicional atómica. Las filas anteriores a la actualización no tienen revisión.
+    const previous = log.log_obj.revision;
+    const payload = { ...log, log_obj: { ...log.log_obj, revision: crypto.randomUUID() } };
+    const update = db.from('logs').update(payload).eq('user_id',log.user_id).eq('id',log.id ?? '');
+    const query = log.id
+      ? (previous ? update.eq('log_obj->>revision',previous) : update.is('log_obj->>revision',null))
+      : db.from('logs').insert(payload);
+    const { data,error } = await query.select().maybeSingle();
+    if (error?.code === '23505') conflict();
     if (error) throw error;
+    if (!data) conflict();
     return data as SessionLog;
   },
 
