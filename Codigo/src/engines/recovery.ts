@@ -1,0 +1,57 @@
+import type { CheckIn, Plan, SessionLog } from '@/types/contracts';
+import { roundTo } from './math';
+
+export function warmup(kg: number, step: number) {
+  if (!Number.isFinite(kg) || !Number.isFinite(step) || kg <= 0 || step <= 0) return [];
+  const used = new Set<number>();
+  return [40, 60, 80].flatMap((percent) => {
+    const load = roundTo((kg * percent) / 100, step);
+    if (load <= 0 || load >= kg || used.has(load)) return [];
+    used.add(load);
+    return [{ percent, load }];
+  });
+}
+
+export function recoveryLight(check?: CheckIn) {
+  if (!check) return null;
+  const reasons = [];
+  if (check.sleep_h < 7) reasons.push('sueño inferior a 7 h');
+  if (check.energy < 4) reasons.push('energía inferior a 4');
+  if (check.pain > 1) reasons.push('dolor superior a 1');
+  return { color: check.pain > 1 ? 'red' : reasons.length ? 'amber' : 'green', reasons };
+}
+
+// El horario de un día doble no convierte automáticamente el turno PM en opcional.
+export function optionalAfternoon(plan: Plan, keys: string[]) {
+  if (keys.length < 2) return undefined;
+  const days: Record<string, string> = {
+    lun: 'lunes',
+    mar: 'martes',
+    mie: 'miércoles',
+    jue: 'jueves',
+    vie: 'viernes',
+    sab: 'sábado',
+    dom: 'domingo',
+  };
+  const text = (plan.plan_obj.description ?? '').toLowerCase();
+  return keys.find((key) => {
+    if (!key.endsWith('_pm')) return false;
+    const day = days[key.split('_')[0]!];
+    if (!day) return false;
+    const at = text.lastIndexOf(day);
+    if (at < 0) return false;
+    const clause = text
+      .slice(at + day.length)
+      .split(/lunes|martes|miércoles|jueves|viernes|sábado|domingo|[.;·]/)[0]!;
+    return /\b(pm|tarde)\s+opcional\b/.test(clause);
+  });
+}
+
+export function wasDeload(log: SessionLog, weeks: number[]) {
+  const prior = log.log_obj.prior;
+  return (
+    weeks.includes(log.week_num) ||
+    log.log_obj.deload === true ||
+    Boolean(prior?.flag && (!prior.until || log.session_date <= prior.until))
+  );
+}

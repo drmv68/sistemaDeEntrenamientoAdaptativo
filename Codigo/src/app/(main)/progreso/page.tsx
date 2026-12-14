@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { shortChip } from '@/lib/workoutDisplay';
 import { COPY } from '@/config/copy';
-import { todayBogota } from '@/lib/calendar';
+import { dayLabelFor, todayBogota } from '@/lib/calendar';
 import { enqueue, flush, initOfflineSync } from '@/lib/offlineQueue';
 import type { ProgressDTO } from '@/types/contracts';
 import { NutritionCard } from '@/ui/features/NutritionCard';
@@ -114,6 +114,21 @@ export default function ProgresoPage() {
         <StreakCalendar streak={progress.streak} />
       </Card>
 
+      {progress.fatigue?.map((signal) => (
+        <Card key={signal.date + signal.day} className="space-y-1.5 text-xs leading-5 text-zinc-300">
+          <h2 className="text-sm font-medium text-amber-200">
+            Posible fatiga al final · {dayLabelFor(signal.date, signal.day)}
+          </h2>
+          <p>
+            En las dos últimas comparaciones, la fuerza estimada de los dos ejercicios finales bajó más del 5
+            % ({signal.previous} % y {signal.late} %).
+          </p>
+          <p>
+            Última sesión · {signal.date} · Los dos primeros variaron {signal.early} %. Revisa el descanso y
+            el orden de los ejercicios.
+          </p>
+        </Card>
+      ))}
       {currentSeries && (
         <Card className="space-y-3">
           <div className="flex items-center justify-between gap-2">

@@ -128,6 +128,7 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  deload?: boolean;
   records?: string[];
   revision?: string;
   run_id?: string;
@@ -168,6 +169,7 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  is_compound?: boolean;
   ex_id: string;
   original_ex_id: string;
   name: string;
@@ -182,6 +184,8 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  optional_pm?: string;
+  morning_checkin?: CheckIn;
   summary?: ReturnType<typeof import('@/engines/summary').weeklySummary> & { records?: string[] };
   run_id?: string;
   closed?: boolean;
@@ -229,6 +233,7 @@ export interface NutritionInsight {
 }
 
 export interface ProgressDTO {
+  fatigue?: ReturnType<typeof import('@/engines/fatigue').fatigueSignals>;
   insights?: ReturnType<typeof import('@/engines/insights').trainingInsights>;
   week: number;
   volume: MuscleVolume[];

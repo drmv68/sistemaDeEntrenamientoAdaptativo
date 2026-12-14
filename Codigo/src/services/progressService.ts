@@ -1,6 +1,7 @@
 import 'server-only';
 import { PROJECTION_WEEKS, STREAK_DAYS } from '@/config/constants';
 import { AdaptiveEngine, NutritionEngine, VolumeMatrixEngine, addDays } from '@/engines';
+import { fatigueSignals } from '@/engines/fatigue';
 import { diagnose, trainingInsights } from '@/engines/insights';
 import { dayKeysFor } from '@/lib/calendar';
 import { belongs, catalog } from '@/lib/cycle';
@@ -130,6 +131,7 @@ export const progressService = {
     }
     return {
       insights: trainingInsights(planLogs, scheduled),
+      fatigue: plan ? fatigueSignals(planLogs, plan.plan_obj.deload_weeks) : [],
       week,
       volume,
       streak,

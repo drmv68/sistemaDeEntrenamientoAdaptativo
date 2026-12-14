@@ -13,6 +13,7 @@ import {
   pendingCount,
 } from '@/lib/offlineQueue';
 import type { CheckIn, SessionDTO, SetLog } from '@/types/contracts';
+import { RecoveryLight } from '@/ui/features/RecoveryLight';
 import { DailyCheckIn } from '@/ui/features/DailyCheckIn';
 import { ExerciseCard } from '@/ui/features/ExerciseCard';
 import { SessionHeader } from '@/ui/features/SessionHeader';
@@ -294,6 +295,9 @@ export default function HoyPage() {
         />
       )}
 
+      {(!closedInfo || (session.optional_pm && session.day_key !== session.optional_pm)) && (
+        <RecoveryLight session={session} />
+      )}
       <section className="space-y-3" aria-label="Ejercicios de hoy">
         {session.items.map((item) => (
           <ExerciseCard

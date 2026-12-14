@@ -25,3 +25,8 @@ El RIR omitido usa el objetivo del turno en la memoria. El cero explícito se co
 Se mide la fracción de hasta doce marcas recientes que igualaron o superaron la fuerza requerida para el nuevo peso con repeticiones mínimas y RIR meta. Es frecuencia histórica, no una predicción clínica. Un novato usa un salto. El segundo salto exige tendencia no negativa, última marca suficiente y ninguna caída en curso. Para intermedio exige al menos seis muestras, todas suficientes, y hasta 4 % total. Para avanzado exige al menos cuatro, tres de cada cuatro suficientes y hasta 5 % total. Estos umbrales son criterios iniciales del producto. No se agregan series.
 
 Los rechazos 400, 403, 404 y 409 se exportan desde Hoy. Los fallos transitorios se reintentan con espera creciente de 5 a 60 segundos. Si cambia una fecha que ya se sincronizó en Calendar, el evento anterior no se borra automáticamente. La primera sincronización tras el cambio de identificadores puede duplicar eventos antiguos.
+
+## Calentamiento y recuperación
+El calentamiento es orientativo y no escribe series. Los porcentajes se redondean al incremento disponible y se omiten pesos nulos, repetidos o que ya alcanzan la carga efectiva. El semáforo solo aparece con datos declarados. El plan vacacional identifica el jueves PM opcional en su descripción. Un registro propio del PM tiene prioridad sobre el AM.
+
+La alerta de fatiga compara los dos primeros y los dos últimos ejercicios distintos por hora de registro. Usa la misma estimación de fuerza que el resumen semanal. Exige tres sesiones cerradas del mismo ciclo y turno con los mismos cuatro ejercicios en los extremos, excluye descargas y pide dos descensos medios finales superiores al 5 % y peores que los iniciales. No cambia el plan.
