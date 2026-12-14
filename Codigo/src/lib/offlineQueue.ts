@@ -10,6 +10,9 @@ interface Mutation {
 }
 interface SyncResult {
   sent: number;
+  retry?: boolean;
+  reviewed?: number;
+  login?: boolean;
   remaining: number;
   error?: string;
 }
@@ -26,22 +29,35 @@ function keys() {
 export function pendingCount() {
   return keys().length;
 }
-// Aislar conflictos sin borrar la copia. Una operación inválida no debe bloquear toda la cuenta.
-export function archiveConflict() {
-  if (flushing) return false;
-  const key = keys()[0];
-  if (!key) return false;
-  const value = window.localStorage.getItem(key);
-  if (!value) return false;
-  window.localStorage.setItem('gym.review:' + key, value);
+export function reviewCount() {
+  try {
+    return Object.keys(window.localStorage).filter((k) => k.startsWith('gym.review:' + prefix())).length;
+  } catch {
+    return 0;
+  }
+}
+function review(key: string, raw: string, reason: string) {
+  // Primero guardar el original. Si falta espacio, se conserva la entrada pendiente.
+  window.localStorage.setItem('gym.review:' + key, JSON.stringify({ raw, reason }));
   window.localStorage.removeItem(key);
-  return true;
+}
+export function exportQueue() {
+  return Object.keys(window.localStorage)
+    .filter((k) => k.startsWith(prefix()) || k.startsWith('gym.review:' + prefix()))
+    .sort()
+    .map((k) => {
+      const stored = window.localStorage.getItem(k)!;
+      try {
+        const value = JSON.parse(stored);
+        if (value?.raw) return { item: JSON.parse(value.raw), reason: value.reason };
+        return value;
+      } catch {
+        return { original: stored };
+      }
+    });
 }
 export function downloadPending() {
-  const copies = Object.keys(window.localStorage).filter(
-    (k) => k.startsWith(prefix()) || k.startsWith('gym.review:' + prefix()),
-  );
-  const body = copies.map((k) => JSON.parse(window.localStorage.getItem(k)!));
+  const body = exportQueue();
   const url = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
@@ -57,35 +73,85 @@ export function enqueue(item: Mutation) {
   return pendingCount();
 }
 let flushing: Promise<SyncResult> | null = null;
-async function drain(): Promise<SyncResult> {
-  let sent = 0;
+async function drain(owner: string): Promise<SyncResult> {
+  let sent = 0,
+    reviewed = 0;
+  const result = (extra: Partial<SyncResult> = {}) => ({
+    sent,
+    reviewed,
+    remaining: pendingCount(),
+    ...extra,
+  });
   try {
     for (let key = keys()[0]; key; key = keys()[0]) {
-      const item = JSON.parse(window.localStorage.getItem(key)!) as Mutation;
-      if (!['/api/session', '/api/progress'].includes(item.url) || item.method !== 'PATCH') {
-        throw Error();
+      if (owner !== account) return result({ error: 'Cambió la cuenta.' });
+      const raw = window.localStorage.getItem(key);
+      if (raw === null) continue;
+      let item: Mutation;
+      try {
+        item = JSON.parse(raw);
+        if (!['/api/session', '/api/progress'].includes(item.url) || item.method !== 'PATCH') throw Error();
+      } catch {
+        review(key, raw, 'Formato no válido');
+        reviewed++;
+        continue;
       }
       const res = await api(item.url, { method: item.method, body: JSON.stringify(item.body) });
-      if (!res.ok) return { sent, remaining: pendingCount(), error: res.error.message };
-      // Cada operación tiene su propia clave. No borrar las añadidas durante el envío.
+      if (owner !== account) return result({ error: 'Cambió la cuenta.' });
+      if (!res.ok) {
+        const { status, message, code } = res.error;
+        if (status === 401)
+          return result({ login: true, error: 'Vuelve a iniciar sesión. Tus pendientes se conservan.' });
+        if ([400, 403, 404, 409].includes(status ?? 0)) {
+          review(key, raw, code + ' · ' + message);
+          reviewed++;
+          continue;
+        }
+        return result({ retry: true, error: message });
+      }
       window.localStorage.removeItem(key);
       sent++;
     }
-    return { sent, remaining: 0 };
+    return result(reviewed ? { error: 'Hay registros por revisar en Hoy.' } : {});
   } catch {
-    return { sent, remaining: pendingCount(), error: 'Revisa el almacenamiento del dispositivo.' };
+    return result({ error: 'Revisa el almacenamiento del dispositivo.' });
   }
+}
+let retryDelay = 5000;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+const listeners = new Set<(result: SyncResult) => void>();
+function retryLater() {
+  if (retryTimer || !listeners.size) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined;
+    if (navigator.onLine && pendingCount()) void flush().then((res) => listeners.forEach((fn) => fn(res)));
+  }, retryDelay);
+  retryDelay = Math.min(60000, retryDelay * 2);
 }
 export function flush() {
   if (!flushing) {
+    const owner = account;
+    const run = () => drain(owner);
     const locks = typeof navigator !== 'undefined' && navigator.locks;
-    flushing = (locks ? locks.request(prefix(), drain) : drain()).finally(() => {
-      flushing = null;
-    });
+    flushing = (locks ? locks.request(prefix(), run) : run())
+      .then((res) => {
+        if (res.login && typeof window !== 'undefined') window.location?.replace('/login');
+        if (res.retry) retryLater();
+        else {
+          clearTimeout(retryTimer);
+          retryTimer = undefined;
+          retryDelay = 5000;
+        }
+        return res;
+      })
+      .finally(() => {
+        flushing = null;
+      });
   }
   return flushing;
 }
 export function initOfflineSync(onFlushed: (res: SyncResult) => void) {
+  listeners.add(onFlushed);
   const tryFlush = () => {
     if (navigator.onLine && pendingCount()) void flush().then(onFlushed);
   };
@@ -96,6 +162,12 @@ export function initOfflineSync(onFlushed: (res: SyncResult) => void) {
   document.addEventListener('visibilitychange', onVisible);
   tryFlush();
   return () => {
+    listeners.delete(onFlushed);
+    if (!listeners.size) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      retryDelay = 5000;
+    }
     window.removeEventListener('online', tryFlush);
     document.removeEventListener('visibilitychange', onVisible);
   };

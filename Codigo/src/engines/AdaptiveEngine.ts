@@ -14,12 +14,21 @@ import {
   WEEK_DROPS_FOR_DELOAD,
 } from '@/config/constants';
 import { COPY } from '@/config/copy';
-import type { ExerciseMemory, PlanItem, Prediction, PredictionAction, SetLog } from '@/types/contracts';
+import type {
+  Level,
+  ExerciseMemory,
+  PlanItem,
+  Prediction,
+  PredictionAction,
+  SetLog,
+} from '@/types/contracts';
+import { nextLoad } from './progression';
 import { isStrength } from './units';
 import { BaseEngine } from './BaseEngine';
 import { addDays, epley, linearSlope, roundTo, sd, weeksBetween } from './math';
 
 export interface AdaptiveConfig {
+  level?: Level;
   today: string;
 }
 
@@ -150,12 +159,13 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     }
     // 4. Todas las series en el tope con RIR y técnica limpia -> subir peso
     if (
-      evalReps.every((r) => r >= item.rep_max) &&
-      mem.effort_reported !== false &&
+      mem.last_reps.every((r) => r >= item.rep_max) &&
+      mem.last_pain === 0 &&
       mem.last_rir >= item.rir &&
       mem.last_tech >= TECH_MIN_PROGRESS
     ) {
-      return make('up', roundTo(mem.last_kg + step_kg, step_kg), item.rep_min);
+      const { kg, evidence } = nextLoad(mem, item, step_kg, this.cfg.level ?? 'novato');
+      return { ...make('up', kg, item.rep_min), evidence };
     }
 
     // 5. No llegó al mínimo, se pasó de esfuerzo o técnica sucia -> consolidar

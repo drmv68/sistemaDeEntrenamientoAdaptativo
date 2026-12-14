@@ -1,6 +1,7 @@
+import { matchLogin } from '@/lib/login';
 import { z } from 'zod';
 import { COPY } from '@/config/copy';
-import { clearSessionCookie, setSessionCookie, signSession, verifyPassword } from '@/lib/auth';
+import { clearSessionCookie, setSessionCookie, signSession } from '@/lib/auth';
 import { fail, ok, withErrors } from '@/lib/http';
 import { userRepo } from '@/services/userRepo';
 
@@ -15,8 +16,8 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const POST = withErrors(async (req: Request) => {
   const body = LoginSchema.parse(await req.json());
-  const matchedUser = await userRepo.findLogin(body.name);
-  if (!matchedUser || !(await verifyPassword(body.password, matchedUser.pass_hash))) {
+  const matchedUser = await matchLogin(body.name, body.password, await userRepo.findLogin(body.name));
+  if (!matchedUser) {
     await delay(400);
     return fail('bad_credentials', COPY.login.error, 401);
   }

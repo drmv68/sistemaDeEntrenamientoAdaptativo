@@ -1,6 +1,7 @@
 'use client';
 import { api } from '@/lib/apiClient';
 import { clearAccountCache } from '@/ui/hooks/useApi';
+import { AdminHash } from '@/ui/features/AdminHash';
 import { Week } from '@/ui/features/Week';
 import { pendingCount } from '@/lib/offlineQueue';
 import { useCallback, useEffect, useState } from 'react';
@@ -34,6 +35,25 @@ export default function PlanesPage() {
   useEffect(() => {
     void loadPlans();
   }, [loadPlans]);
+
+  const visible = plans.filter((p) => !p.archived || p.active);
+  const archived = plans.filter((p) => p.archived && !p.active);
+  async function archive(p: PlanCardDTO) {
+    if (!p.archived && !confirm('¿Archivar esta versión? Quienes ya la estén usando podrán terminarla.'))
+      return;
+    const res = await api('/api/plans', {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'archive', plan_id: p.id, archived: !p.archived }),
+    });
+    setMsg(res.ok ? (p.archived ? 'Versión restaurada.' : 'Versión archivada.') : res.error.message);
+    if (res.ok) await loadPlans();
+  }
+  const manage = (p: PlanCardDTO) =>
+    admin && (
+      <button className="min-h-11 px-3 text-xs text-zinc-300" onClick={() => void archive(p)}>
+        {p.archived ? 'Restaurar versión' : 'Archivar versión'}
+      </button>
+    );
 
   const handleActivate = async (planId: string) => {
     if (pendingCount()) {
@@ -100,14 +120,29 @@ export default function PlanesPage() {
         </div>
       ) : (
         <section className="space-y-3">
-          {!plans.length && <p className="text-sm text-zinc-400">Aún no hay planes publicados.</p>}
-          {plans.map((p) => (
-            <PlanCard key={p.id} plan={p} loading={activating === p.id} onActivate={handleActivate} />
+          {!visible.length && <p className="text-sm text-zinc-400">Aún no hay planes publicados.</p>}
+          {visible.map((p) => (
+            <div key={p.id}>
+              <PlanCard plan={p} loading={activating === p.id} onActivate={handleActivate} />
+              {manage(p)}
+            </div>
           ))}
         </section>
       )}
 
       <Week key={plans.find((p) => p.active)?.id} />
+      {admin && archived.length > 0 && (
+        <details className="text-sm">
+          <summary>Versiones archivadas ({archived.length})</summary>
+          {archived.map((p) => (
+            <div className="flex items-center justify-between" key={p.id}>
+              <span>{p.title}</span>
+              {manage(p)}
+            </div>
+          ))}
+        </details>
+      )}
+      {admin && <AdminHash />}
       {admin && <ExcelImporter onImported={loadPlans} />}
 
       <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />

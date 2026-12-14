@@ -5,7 +5,7 @@ import { COPY } from '@/config/copy';
 import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
 import {
-  archiveConflict,
+  reviewCount,
   downloadPending,
   enqueue,
   flush,
@@ -55,13 +55,18 @@ export default function HoyPage() {
 
   const [closing, setClosing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [reviewed, setReviewed] = useState(0);
   const [queued, setQueued] = useState(0);
 
   useEffect(() => {
-    const t = window.setTimeout(() => setQueued(pendingCount()), 0);
+    const t = window.setTimeout(() => {
+      setQueued(pendingCount());
+      setReviewed(reviewCount());
+    }, 0);
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
-      setActionError(res.error ?? null);
+      setReviewed(reviewCount());
+      setActionError(res.reviewed && !res.remaining ? null : (res.error ?? null));
       if (!res.remaining) void refetch();
     });
     return () => {
@@ -82,7 +87,9 @@ export default function HoyPage() {
     }
     const result = await flush();
     setQueued(result.remaining);
-    setActionError(result.error ?? null);
+    setReviewed(reviewCount());
+    if (result.reviewed && !result.remaining) void refetch();
+    setActionError(result.reviewed && !result.remaining ? null : (result.error ?? null));
     return result;
   };
 
@@ -198,37 +205,24 @@ export default function HoyPage() {
             onClick={async () => {
               const res = await flush();
               setQueued(res.remaining);
-              setActionError(res.error ?? null);
+              setReviewed(reviewCount());
+              setActionError(res.reviewed && !res.remaining ? null : (res.error ?? null));
               if (!res.remaining) await refetch();
             }}
           >
             Sincronizar
           </button>
-          {actionError && (
-            <>
-              <button className="ml-3 underline" onClick={downloadPending}>
-                Exportar pendientes
-              </button>
-              <button
-                className="ml-3 underline"
-                onClick={async () => {
-                  if (
-                    confirm(
-                      '¿Apartar el primer pendiente? Se conservará como copia local, sin enviarse. Exporta primero para poder revisarlo.',
-                    ) &&
-                    archiveConflict()
-                  ) {
-                    const result = await flush();
-                    setQueued(result.remaining);
-                    setActionError(result.error ?? null);
-                    if (!result.remaining) await refetch();
-                  }
-                }}
-              >
-                Apartar primero
-              </button>
-            </>
-          )}
+          <button className="ml-3 underline" onClick={downloadPending}>
+            Exportar pendientes
+          </button>
+        </p>
+      )}
+      {reviewed > 0 && (
+        <p role="status" className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-200">
+          {reviewed} {reviewed === 1 ? 'registro por revisar' : 'registros por revisar'} ·{' '}
+          <button className="underline" onClick={downloadPending}>
+            Exportar JSON
+          </button>
         </p>
       )}
 
