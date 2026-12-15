@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import * as XLSX from 'xlsx';
 import { CATALOG_BY_ID } from '@/config/exerciseCatalog';
 import { parseAndValidateExcel, templateWorkbook } from '@/lib/excelPlanParser';
+import { optionalAfternoon } from '@/engines/recovery';
 import { dayKeysFor, dayLabelFor, isoWeekday, mondayOfWeek, weekOf } from '@/lib/calendar';
 
 describe('F5 — excelPlanParser', () => {
@@ -49,6 +50,43 @@ describe('F5 — excelPlanParser', () => {
     expect(res.errors).toEqual([]);
     expect(res.ok).toBe(true);
     expect(res.plan?.id).toBe('ejemplo_4s');
+    expect(res.plan?.plan_obj.optional_turns).toEqual(['jue_pm']);
+    expect(res.plan?.plan_obj.weeks['1']?.jue_pm?.length).toBeGreaterThan(0);
+  });
+
+  function optionalPlan(list?: string, marker = false, description = 'Segundo turno voluntario') {
+    const wb = XLSX.read(readFileSync('data/plans/vacacional_8s.xlsx'), { type: 'buffer' });
+    const meta = wb.Sheets.META!;
+    meta.B4!.v = description;
+    if (marker) meta.B8!.v = String(meta.B8!.v).replace('4:jue_pm', '4:jue_pm?');
+    if (list !== undefined) XLSX.utils.sheet_add_aoa(meta, [['turnos_opcionales', list]], { origin: -1 });
+    return parseAndValidateExcel(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }), CATALOG_BY_ID);
+  }
+  it('acepta clave o signo sin modificar los identificadores de los registros', () => {
+    for (const result of [
+      optionalPlan('jue_pm'),
+      optionalPlan(undefined, true),
+      optionalPlan('jue_pm', true),
+    ]) {
+      expect(result.errors).toEqual([]);
+      const plan = result.plan!;
+      expect(plan.plan_obj.schedule['4']).toEqual(['jue_am', 'jue_pm']);
+      expect(plan.plan_obj.optional_turns).toEqual(['jue_pm']);
+      expect(optionalAfternoon(plan, ['jue_am', 'jue_pm'])).toBe('jue_pm');
+      expect(optionalAfternoon(plan, ['lun_am', 'lun_pm'])).toBeUndefined();
+    }
+  });
+  it('respeta una lista vacía aunque el texto diga lo contrario y mantiene el respaldo anterior', () => {
+    const text = 'Jueves activo (+PM opcional)';
+    expect(optionalAfternoon(optionalPlan('', false, text).plan!, ['jue_am', 'jue_pm'])).toBeUndefined();
+    expect(optionalAfternoon(optionalPlan(undefined, false, text).plan!, ['jue_am', 'jue_pm'])).toBe(
+      'jue_pm',
+    );
+  });
+  it.each(['dom_pm', 'jue_am'])('rechaza el turno opcional inválido %s en META', (key) => {
+    const result = optionalPlan(key);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0]).toMatchObject({ sheet: 'META', col: 'turnos_opcionales' });
   });
 
   it('reporta errores claros con hoja, fila y columna si el Excel es inválido', () => {

@@ -85,6 +85,7 @@ export function parseAndValidateExcel(
   // 1) META
   const metaRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets['META']!, { defval: '' });
   const metaMap = new Map<string, string>();
+  const metaLine = new Map<string, number>();
   metaRows.forEach((raw, idx) => {
     const parsed = MetaRowSchema.safeParse({
       clave: str(raw.clave).toLowerCase(),
@@ -92,6 +93,7 @@ export function parseAndValidateExcel(
     });
     if (parsed.success) {
       metaMap.set(parsed.data.clave, parsed.data.valor);
+      metaLine.set(parsed.data.clave, Number(raw.__rowNum__ ?? idx + 1) + 1);
     } else if (str(raw.clave) || str(raw.valor)) {
       errors.push({ sheet: 'META', row: idx + 2, col: 'clave', msg: 'Fila inválida en META.' });
     }
@@ -142,20 +144,46 @@ export function parseAndValidateExcel(
 
   const schedule: Record<string, string[]> = {};
   const validDayKeys = new Set<string>();
+  const optional = new Set<string>();
+  const scheduleRow = metaLine.get('horario') ?? 8;
   for (const part of (metaMap.get('horario') ?? '').split('|')) {
-    const [wd, dk] = part.split(':').map((s) => s.trim());
-    if (!wd || !dk) continue;
-    if (!/^[1-7]$/.test(wd) || !/^[a-z0-9_-]+$/i.test(dk) || dk in Object.prototype) {
-      errors.push({ sheet: 'META', row: 8, col: 'horario', msg: `Día inválido "${wd}" (usa 1..7).` });
+    if (!part.trim()) continue;
+    const match = /^([1-7])\s*:\s*([a-z0-9_-]+)(\?)?$/i.exec(part.trim());
+    if (!match || match[2]! in Object.prototype) {
+      errors.push({
+        sheet: 'META',
+        row: scheduleRow,
+        col: 'horario',
+        msg: 'Turno inválido "' + part + '". Ejemplo válido: 4:jue_pm?',
+      });
       continue;
     }
+    const wd = match[1]!,
+      dk = match[2]!;
     schedule[wd] = [...(schedule[wd] ?? []), dk];
     validDayKeys.add(dk);
+    if (match[3]) optional.add(dk);
+  }
+  const listed = (metaMap.get('turnos_opcionales') ?? '')
+    .split(/[,|]/)
+    .map((key) => key.trim())
+    .filter(Boolean);
+  for (const key of listed) optional.add(key);
+  for (const key of optional) {
+    const col = listed.includes(key) ? 'turnos_opcionales' : 'horario';
+    if (!validDayKeys.has(key) || !key.endsWith('_pm')) {
+      errors.push({
+        sheet: 'META',
+        row: metaLine.get(col) ?? scheduleRow,
+        col,
+        msg: 'El turno opcional "' + key + '" debe existir en horario y terminar en _pm.',
+      });
+    }
   }
   if (validDayKeys.size === 0) {
     errors.push({
       sheet: 'META',
-      row: 8,
+      row: scheduleRow,
       col: 'horario',
       msg: 'Define al menos un día en horario (ej. 1:lun|3:mie).',
     });
@@ -365,6 +393,7 @@ export function parseAndValidateExcel(
       deload_weeks: deloadWeeks,
       priority,
       schedule,
+      ...(optional.size || metaMap.has('turnos_opcionales') ? { optional_turns: [...optional] } : {}),
       weeks,
     },
   };
@@ -402,7 +431,8 @@ export function templateSpec() {
           ['semanas_totales', '8'],
           ['semanas_descarga', '4,8'],
           ['prioridades', 'triceps:1, delt_lat:1, cuadriceps:3'],
-          ['horario', '1:lun_am|1:lun_pm|2:mar|3:mie|5:vie|6:sab'],
+          ['horario', '1:lun_am|1:lun_pm|2:mar|3:mie|4:jue_am|4:jue_pm|5:vie|6:sab'],
+          ['turnos_opcionales', 'jue_pm'],
         ],
       },
       {
@@ -453,7 +483,8 @@ export function templateWorkbook(): Buffer {
     ['semanas_totales', 4],
     ['semanas_descarga', '4'],
     ['prioridades', 'pecho_sup:1,triceps:1,cuadriceps:3'],
-    ['horario', '1:lun|3:mie|5:vie'],
+    ['horario', '4:jue_am|4:jue_pm'],
+    ['turnos_opcionales', 'jue_pm'],
   ]);
   const ejercicios = XLSX.utils.aoa_to_sheet([
     [
@@ -510,10 +541,10 @@ export function templateWorkbook(): Buffer {
       'tempo',
       'tecnica',
     ],
-    ['1-3', 'lun', 1, 'press_inclinado_30', 3, 8, 12, 2, 120, '3-1-1-0', 'normal'],
-    ['1-3', 'lun', 2, 'ext_triceps_overhead', 3, 10, 15, 2, 75, '3-1-1-0', 'normal'],
-    ['4', 'lun', 1, 'press_inclinado_30', 2, 8, 12, 4, 120, '3-1-1-0', 'normal'],
-    ['4', 'lun', 2, 'ext_triceps_overhead', 2, 10, 15, 4, 75, '3-1-1-0', 'normal'],
+    ['1-3', 'jue_am', 1, 'press_inclinado_30', 3, 8, 12, 2, 120, '3-1-1-0', 'normal'],
+    ['1-3', 'jue_pm', 1, 'ext_triceps_overhead', 3, 10, 15, 2, 75, '3-1-1-0', 'normal'],
+    ['4', 'jue_am', 1, 'press_inclinado_30', 2, 8, 12, 4, 120, '3-1-1-0', 'normal'],
+    ['4', 'jue_pm', 1, 'ext_triceps_overhead', 2, 10, 15, 4, 75, '3-1-1-0', 'normal'],
   ]);
 
   XLSX.utils.book_append_sheet(wb, meta, 'META');

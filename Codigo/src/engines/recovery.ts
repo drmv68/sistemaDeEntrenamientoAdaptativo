@@ -23,6 +23,9 @@ export function recoveryLight(check?: CheckIn) {
 
 // El horario de un día doble no convierte automáticamente el turno PM en opcional.
 export function optionalAfternoon(plan: Plan, keys: string[]) {
+  const explicit = plan.plan_obj.optional_turns;
+  if (explicit) return keys.find((key) => explicit.includes(key));
+  // Respaldo para versiones sin declaración en META.
   if (keys.length < 2) return undefined;
   const days: Record<string, string> = {
     lun: 'lunes',
