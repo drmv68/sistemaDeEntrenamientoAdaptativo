@@ -9,6 +9,7 @@ import {
   addDays,
   epley,
 } from '@/engines';
+import { optionalAfternoon } from '@/engines/recovery';
 import { prescribedEffort } from '@/engines/progression';
 import { weeklySummary } from '@/engines/summary';
 import { isStrength } from '@/engines/units';
@@ -169,6 +170,7 @@ function buildSessionItems(
         ex_id: ex.id,
         original_ex_id: item.ex_id,
         name: ex.name,
+        is_compound: ex.is_compound,
         chip: primaryMuscle(ex),
         plan: item,
         prediction,
@@ -242,6 +244,17 @@ export const sessionService = {
     const isDeload = plan.plan_obj.deload_weeks.includes(week) || autoDeload;
 
     const items = buildSessionItems(user, plan, week, dayKey, date, isDeload, log, exercises);
+    const optional_pm = optionalAfternoon(plan, siblingDays);
+    const morning =
+      optional_pm === dayKey
+        ? logs.find(
+            (l) =>
+              belongs(l, user.state_obj) &&
+              l.session_date === date &&
+              l.day_key === dayKey.replace(/_pm$/, '_am') &&
+              l.log_obj.reported,
+          )
+        : undefined;
 
     return {
       date,
@@ -251,6 +264,8 @@ export const sessionService = {
       day_label: dayLabelFor(date, dayKey),
       sibling_days: siblingDays,
       is_deload: isDeload,
+      optional_pm,
+      morning_checkin: morning?.log_obj.checkin,
       status: log?.status ?? null,
       editable: !log?.closed_at,
       closed: Boolean(summary),
@@ -600,7 +615,16 @@ export const sessionService = {
             ...existing,
             status,
             closed_at: existing.closed_at ?? new Date().toISOString(),
-            log_obj: { ...existing.log_obj, records, prior, receipt, pending_close: true },
+            log_obj: {
+              ...existing.log_obj,
+              deload:
+                plan.plan_obj.deload_weeks.includes(week) ||
+                Boolean(prior.flag && (!prior.until || date <= prior.until)),
+              records,
+              prior,
+              receipt,
+              pending_close: true,
+            },
           });
       const receipts = user.state_obj.receipts ?? [];
       if (!receipts.includes(receipt)) {

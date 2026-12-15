@@ -1,4 +1,5 @@
 'use client';
+import { warmup } from '@/engines/recovery';
 import { showEffort } from '@/lib/workoutDisplay';
 import { useState } from 'react';
 import { unitFor } from '@/engines/units';
@@ -69,6 +70,7 @@ export function ExerciseCard({
   const [effort, setEffort] = useState<number | null>(null);
   const [kg, setKg] = useState(item.prediction.kg);
   const [reps, setReps] = useState(item.prediction.reps);
+  const [skipWarmup, setSkipWarmup] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [pain, setPain] = useState<Pain>(SET_DEFAULTS.pain);
@@ -78,6 +80,10 @@ export function ExerciseCard({
   const targetSets = item.prediction.sets;
   const doneCount = item.done.length;
   const completed = doneCount >= targetSets;
+  const ramp =
+    !skipWarmup && !disabled && !doneCount && unit === 'reps' && item.is_compound
+      ? warmup(kg, item.step_kg)
+      : [];
 
   const logCurrentSet = () => {
     if ((disabled && !(correctable && editing)) || (completed && !editing)) return;
@@ -198,6 +204,27 @@ export function ExerciseCard({
 
         {item.layer2.e1rm !== null && unit === 'reps' && (
           <p className="text-xs text-zinc-400">Última fuerza estimada · {item.layer2.e1rm} kg</p>
+        )}
+        {ramp.length > 0 && (
+          <div className="flex items-start justify-between gap-2 text-xs">
+            <details className="min-w-0 flex-1">
+              <summary className="w-fit cursor-pointer rounded-full bg-emerald-400/10 px-3 py-2.5 text-emerald-300">
+                Calentamiento
+              </summary>
+              <div className="mt-2 flex gap-1.5">
+                {ramp.map((r) => (
+                  <div className="flex-1 rounded-lg bg-white/5 p-2 text-center tabular-nums" key={r.percent}>
+                    <p className="text-zinc-400">{r.percent} %</p>
+                    <p className="mt-1">{r.load} kg</p>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-zinc-400">Opcional · No suma series efectivas.</p>
+            </details>
+            <button type="button" className="min-h-10 px-2 text-zinc-400" onClick={() => setSkipWarmup(true)}>
+              Omitir
+            </button>
+          </div>
         )}
         {item.done.length > 0 && (
           <div className="flex flex-wrap gap-2">
