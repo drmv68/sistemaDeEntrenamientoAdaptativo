@@ -133,6 +133,44 @@ describe('AdaptiveEngine', () => {
     expect(eng.updateMemory(undefined, [makeSet({ ex_id: 'caminata_granjero' })])).toBeUndefined();
   });
 
+  it.each(['myo_reps', 'rest_pause', 'drop_set', 'cluster', 'stretched_partials'] as const)(
+    'evalúa la serie principal de %s sin perder los controles de esfuerzo y seguridad',
+    (technique) => {
+      const ctx = { is_deload: false, step_kg: 2.5, substitutes: [] };
+      const target = makeItem({ technique });
+      const predict = (patch: Partial<ExerciseMemory>) =>
+        eng.predict(target, { ...baseMem, last_reps: [12, 5, 3], ...patch }, 20, ctx).action;
+      expect(predict({})).toBe('up');
+      for (const patch of [
+        { last_reps: [11, 12, 12] },
+        { last_complete: false },
+        { last_pain: 1 },
+        { last_rir: 0 },
+        { last_tech: 3 },
+      ])
+        expect(predict(patch)).not.toBe('up');
+      expect(eng.predict(item, { ...baseMem, last_reps: [12, 5, 3] }, 20, ctx).action).not.toBe('up');
+    },
+  );
+  it('en drop set usa el peso inicial y admite bajadas solo con la secuencia completa', () => {
+    const sets = [makeSet({ set_idx: 2, reps: 6, kg: 15 }), makeSet({ set_idx: 1, reps: 12, kg: 25 })];
+    const memory = eng.updateMemory(undefined, sets, undefined, 2, 'drop_set')!;
+    expect(memory).toMatchObject({ last_kg: 25, last_reps: [12, 6], last_complete: true });
+    expect(
+      eng.predict(makeItem({ technique: 'drop_set', sets: 2 }), memory, 20, {
+        is_deload: false,
+        step_kg: 2.5,
+        substitutes: [],
+      }),
+    ).toMatchObject({ action: 'up', kg: 27.5 });
+    expect(eng.updateMemory(undefined, sets, undefined, 2, 'normal')?.last_complete).toBe(false);
+    expect(eng.updateMemory(undefined, sets, undefined, 3, 'drop_set')?.last_complete).toBe(false);
+    expect(
+      eng.updateMemory(undefined, [...sets, makeSet({ set_idx: 3, kg: 20 })], undefined, 3, 'drop_set')
+        ?.last_complete,
+    ).toBe(false);
+  });
+
   it('updates EWMA, detects consecutive drops and projects forward', () => {
     const mem1 = eng.updateMemory(baseMem, [makeSet({ kg: 20, reps: 8, rir: 1 })], '2026-12-14')!;
     expect(mem1.drops_in_row).toBe(1);

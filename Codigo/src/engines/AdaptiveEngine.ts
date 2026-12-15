@@ -55,8 +55,11 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     sets: readonly SetLog[],
     date = this.cfg.today,
     expectedSets?: number,
+    technique: PlanItem['technique'] = 'normal',
   ): ExerciseMemory | undefined {
-    const valid = sets.filter((s) => isStrength(s.ex_id) && s.reps > 0 && s.kg > 0);
+    const valid = sets
+      .filter((s) => isStrength(s.ex_id) && s.reps > 0 && s.kg > 0)
+      .sort((a, b) => a.set_idx - b.set_idx);
     if (valid.length === 0) return prev;
 
     const sessionE1rm = Math.max(...valid.map((s) => epley(s.kg, s.reps, s.rir)));
@@ -77,6 +80,10 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const dropsInRow = dropped ? (prev?.drops_in_row ?? 0) + 1 : 0;
 
     const last = valid[valid.length - 1]!;
+    const dropSet = technique === 'drop_set';
+    const consistentLoad = valid.every((s, i) =>
+      dropSet ? i === 0 || s.kg <= valid[i - 1]!.kg : s.kg === last.kg,
+    );
     const maxPain = Math.max(...valid.map((s) => s.pain));
 
     return {
@@ -85,8 +92,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       slope: roundTo(slope, 0.01),
       sd: roundTo(sdVal, 0.01),
       effort_reported: last.effort_reported,
-      last_kg: last.kg,
-      last_complete: valid.length >= (expectedSets ?? 1) && valid.every((s) => s.kg === last.kg),
+      last_kg: dropSet ? valid[0]!.kg : last.kg,
+      last_complete: valid.length >= (expectedSets ?? 1) && consistentLoad,
       last_reps: valid.map((s) => s.reps),
       last_rir: last.rir,
       last_pain: maxPain,
@@ -157,9 +164,9 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     if (!(mem.last_complete ?? mem.last_reps.length >= item.sets)) {
       return make('hold', mem.last_kg, item.rep_min);
     }
-    // 4. Todas las series en el tope con RIR y técnica limpia -> subir peso
+    // 4. Todas las series evaluables en el tope con RIR y técnica limpia -> subir peso
     if (
-      mem.last_reps.every((r) => r >= item.rep_max) &&
+      evalReps.every((r) => r >= item.rep_max) &&
       mem.last_pain === 0 &&
       mem.last_rir >= item.rir &&
       mem.last_tech >= TECH_MIN_PROGRESS
