@@ -78,7 +78,10 @@ export interface UserState {
   step_overrides: Record<string, number>;
   day_moves: Record<string, string>; // fecha original -> fecha nueva (retrocompatible)
   turn_moves?: TurnMove[]; // movimientos por turno: mover, intercambiar, doble jornada, unir
-  plan_overrides_fallback?: Record<string, { goal: PlanGoal; overrides_obj: Record<string, PlanOverrideEntry> }>;
+  plan_overrides_fallback?: Record<
+    string,
+    { goal: PlanGoal; overrides_obj: Record<string, PlanOverrideEntry> }
+  >;
   deload_flag: boolean;
   deload_until: string | null;
   plan_history: { plan_id: string; start: string; end: string | null; goal?: PlanGoal }[];
@@ -155,6 +158,7 @@ export interface SetLog {
   kg: number;
   reps: number;
   rir: number;
+  inferred_rir?: number;
   effort_reported?: boolean;
   pain: Pain;
   tech: Tech;
@@ -282,11 +286,14 @@ export interface StrengthSeries {
 export interface NutritionInsight {
   weekly_avg: { week: number; kg: number }[];
   rate_kg_week: number | null;
+  rate_pct_week?: number;
   kcal_adjust: number;
   message: string;
 }
 
+export type Profile = Pick<UserPublic, 'weight_kg' | 'height_cm' | 'level'>;
 export interface ProgressDTO {
+  profile: Profile;
   fatigue?: ReturnType<typeof import('@/engines/fatigue').fatigueSignals>;
   insights?: ReturnType<typeof import('@/engines/insights').trainingInsights>;
   week: number;

@@ -1,8 +1,9 @@
 import 'server-only';
-import { BODY_WEIGHTS_MAX, CHECKIN_DEFAULTS, DROP_TOLERANCE, EDIT_WINDOW_H } from '@/config/constants';
+import { CHECKIN_DEFAULTS, DROP_TOLERANCE, EDIT_WINDOW_H } from '@/config/constants';
 import type { MuscleId } from '@/config/muscles';
 import {
   AdaptiveEngine,
+  seriesEfforts,
   BaselineEngine,
   EffortInferenceEngine,
   PlainLanguageAdapter,
@@ -45,6 +46,14 @@ import type {
   UserPublic,
 } from '@/types/contracts';
 
+function saveInferredEffort(sets: SetLog[], memory: ExerciseMemory) {
+  const valid = sets.filter((s) => s.reps > 0 && s.kg > 0).sort((a, b) => a.set_idx - b.set_idx);
+  const efforts = seriesEfforts(valid, memory.inferred_rir ?? memory.last_rir);
+  valid.forEach((s, i) => {
+    if (s.effort_reported === false) s.inferred_rir = efforts[i];
+  });
+}
+
 function primaryMuscle(ex: Exercise): MuscleId {
   const entries = Object.entries(ex.meta_obj.muscles) as [MuscleId, 1 | 0.5 | undefined][];
   const main = entries.find(([, w]) => w === 1) ?? entries[0];
@@ -54,17 +63,6 @@ function primaryMuscle(ex: Exercise): MuscleId {
 function isLogEditable(log: SessionLog | undefined): boolean {
   if (!log?.closed_at) return true;
   return Date.now() - Date.parse(log.closed_at) < EDIT_WINDOW_H * 3600 * 1000;
-}
-
-function upsertBodyWeight(
-  list: readonly { date: string; kg: number }[],
-  date: string,
-  kg: number,
-): { date: string; kg: number }[] {
-  const next = list.filter((entry) => entry.date !== date);
-  next.push({ date, kg });
-  next.sort((a, b) => a.date.localeCompare(b.date));
-  return next.slice(-BODY_WEIGHTS_MAX);
 }
 
 function emptySession(date: string, finished: boolean): SessionDTO {
@@ -220,6 +218,8 @@ function buildSessionItems(
     sex: user.sex,
     weight_kg: user.weight_kg,
     level: user.level,
+    history: user.state_obj.e1rm_map,
+    catalog: exercises,
   });
   const adaptive = new AdaptiveEngine({ today: date, level: user.level, goal });
 
@@ -250,6 +250,9 @@ function buildSessionItems(
         substitutes: ex.meta_obj.substitutes,
       });
 
+      if (baseRes.source === 'transfer' && prediction.action === 'new')
+        prediction.reason_simple =
+          'Estimación basada en tus ejercicios similares. Ajusta el peso si hace falta.';
       const done = (log?.log_obj.sets ?? [])
         .filter((s) => s.ex_id === ex.id)
         .sort((a, b) => a.set_idx - b.set_idx);
@@ -531,23 +534,10 @@ export const sessionService = {
     });
 
     if (input.body_kg !== undefined) {
-      await userRepo.saveState(userId, {
-        ...user.state_obj,
-        body_weights: upsertBodyWeight(user.state_obj.body_weights, date, input.body_kg),
-      });
+      await userRepo.updateProfile(userId, { weight_kg: input.body_kg, date }, user);
     }
 
     return { ok: true, status };
-  },
-
-  async logWeight(userId: string, bodyKg: number, date = todayBogota()): Promise<{ ok: true }> {
-    const user = await userRepo.getPublic(userId);
-    if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
-    await userRepo.saveState(userId, {
-      ...user.state_obj,
-      body_weights: upsertBodyWeight(user.state_obj.body_weights, date, bodyKg),
-    });
-    return { ok: true };
   },
 
   /**
@@ -648,6 +638,7 @@ export const sessionService = {
             item.plan,
           );
           if (updated) {
+            saveInferredEffort(exSets, updated);
             // Solo declarar récord ★ si el usuario editó explícitamente un peso/reps mayor
             if (
               adj &&
@@ -846,7 +837,10 @@ export const sessionService = {
         );
         const sessionMax =
           updated?.e1rm ??
-          Math.max(...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.rir)), 0);
+          Math.max(
+            ...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.inferred_rir ?? s.rir)),
+            0,
+          );
 
         if (rawPrev && sessionMax > 0) {
           if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {
@@ -857,6 +851,7 @@ export const sessionService = {
         }
 
         if (updated) {
+          saveInferredEffort(sets, updated);
           nextMap[exId] = updated;
           // Auto-adaptar sparse diff en user_plan_overrides (solo fuera de descarga y si existe en el plan)
           if (target && !isDeloadSession && !existing.log_obj.retroactive) {
@@ -874,6 +869,7 @@ export const sessionService = {
               date,
             });
             if (adapted && JSON.stringify(adapted) !== JSON.stringify(nextOverrides[ovKey])) {
+              if ((adapted.sets ?? 0) > target.plan.sets) updated.stagnant_sessions = 0;
               nextOverrides[ovKey] = adapted;
               overridesChanged = true;
             }
@@ -897,7 +893,10 @@ export const sessionService = {
         }
         for (const [exId, sets] of otherByEx.entries()) {
           const mem = nextMap[exId];
-          const top = Math.max(...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.rir)), 0);
+          const top = Math.max(
+            ...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.inferred_rir ?? s.rir)),
+            0,
+          );
           if (mem && top > 0 && top < mem.ewma * DROP_TOLERANCE) weekDrops += 1;
         }
       }

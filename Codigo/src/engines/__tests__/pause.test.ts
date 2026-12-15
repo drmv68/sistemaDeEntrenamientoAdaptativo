@@ -1,0 +1,164 @@
+import { expect, it } from 'vitest';
+import { emptyUserState, type PlanItem, type SetLog, type SessionLog, type Plan } from '@/types/contracts';
+import { CATALOG_BY_ID } from '@/config/exerciseCatalog';
+import { DEFAULT_WARMUP_ITEMS } from '@/config/constants';
+import {
+  AdaptiveEngine,
+  BaselineEngine,
+  EffortInferenceEngine,
+  NutritionEngine,
+  epley,
+  loadFor,
+  repsFor,
+  seriesEfforts,
+} from '@/engines';
+import { attendance } from '../adherence';
+const date = '2026-12-14';
+const item: PlanItem = {
+  order: 1,
+  ex_id: 'press_inclinado_30',
+  sets: 3,
+  rep_min: 10,
+  rep_max: 12,
+  rir: 2,
+  technique: 'normal',
+  tempo: null,
+  rest_s: 90,
+};
+const sets: SetLog[] = [12, 12, 9].map((reps, i) => ({
+  id: String(i),
+  kg: 40,
+  reps,
+  ex_id: item.ex_id,
+  rir: 2,
+  tech: 4,
+  effort_reported: false,
+  pain: 0,
+  set_idx: i + 1,
+  done_at: date,
+}));
+const adaptive = new AdaptiveEngine({ today: date });
+const memory = adaptive.updateMemory(undefined, sets, date, 3)!;
+it('conserva las dos inversas y distingue esfuerzos por encima de 12 hasta 30', () => {
+  for (const reps of [8, 10, 14, 18, 25, 28]) {
+    const max = epley(40, reps, 2);
+    expect(loadFor(max, reps, 2)).toBeCloseTo(40, 8);
+    expect(repsFor(max, 40)).toBeCloseTo(reps + 2, 8);
+  }
+  expect(epley(40, 14, 2)).toBeGreaterThan(epley(40, 10, 2));
+  expect(epley(40, 18)).toBeGreaterThan(epley(40, 14, 2));
+  expect(epley(40, 40)).toBe(epley(40, 30));
+});
+it('distingue el esfuerzo de la primera y la última serie sin cambiar declaraciones', () => {
+  expect(seriesEfforts(sets, 0)).toEqual([1, 0.5, 0]);
+  expect(memory.e1rm).toBeCloseTo(epley(40, 12, 1), 2);
+  expect(seriesEfforts([{ ...sets[0]!, effort_reported: true }, ...sets.slice(1)], 0)).toEqual([2, 0.5, 0]);
+  expect(seriesEfforts([{ ...sets[0]!, kg: 45 }, ...sets.slice(1)], 0)).toEqual([0, 0, 0]);
+});
+it('una carga redondeada nunca aumenta ni se queda igual por dolor 2 si hay un escalón inferior', () => {
+  const predict = (kg: number) =>
+    adaptive.predict(item, { ...memory, last_kg: kg, last_pain: 2, ewma: 80 }, kg, {
+      step_kg: 5,
+      is_deload: false,
+      substitutes: [],
+    });
+  expect(predict(40).kg).toBe(35);
+  expect(predict(5).kg).toBe(5);
+});
+it('espera 14 días desde el último ajuste para aumentar otra vez', () => {
+  const engine = new EffortInferenceEngine();
+  const effectiveItem = { ...item, sets: 4 };
+  const adjust = (when: string) =>
+    engine.adaptOverride({
+      goal: 'muscle',
+      baseItem: item,
+      effectiveItem,
+      memory: { ...memory, stagnant_sessions: 5 },
+      sets: [...sets, sets[2]!],
+      date: when,
+      existing: { sets: 4, updated_at: date },
+    });
+  expect(adjust('2026-12-27')?.sets).toBe(4);
+  expect(adjust('2026-12-28')?.sets).toBe(5);
+});
+it('transfiere fuerza afín con límites y prioriza la calibración propia', () => {
+  const exercise = CATALOG_BY_ID.get(item.ex_id)!;
+  const input = { exercise, target: { reps: 9, rir: 2 }, stepOverride: 0.01 };
+  const cfg = { weight_kg: 80, level: 'intermedio' as const, sex: 'M' as const };
+  const raw = new BaselineEngine(cfg).compute(input).kg;
+  const engine = new BaselineEngine({
+    ...cfg,
+    catalog: CATALOG_BY_ID,
+    history: { [exercise.meta_obj.substitutes[0]!]: { ...memory, ewma: 999 } },
+  });
+  expect(engine.compute(input).kg).toBeCloseTo(raw * 1.55, 1);
+  expect(engine.compute({ ...input, memory }).source).toBe('memory');
+  for (const w of DEFAULT_WARMUP_ITEMS) expect(CATALOG_BY_ID.has(w.ex_id)).toBe(true);
+});
+it.each([
+  ['cut', -0.6],
+  ['muscle', 0.4],
+  ['balance', 0],
+  ['strength', 0.2],
+] as const)('aplica el objetivo %s a pesos diferentes', (goal, rate) => {
+  for (const weight_kg of [50, 90]) {
+    const result = new NutritionEngine().compute({
+      goal,
+      weight_kg,
+      body_weights: [
+        { date, kg: weight_kg * (1 - rate / 100) },
+        { date: '2026-12-21', kg: weight_kg },
+      ],
+    });
+    expect(result.rate_pct_week).toBeCloseTo(rate);
+    expect(result.kcal_adjust).toBe(0);
+  }
+});
+it('cuenta las fuentes del turno unido, excluye pendientes y no penaliza opcionales', () => {
+  const plan: Plan = {
+    id: 'p',
+    title: 'plan',
+    weeks_total: 1,
+    plan_obj: {
+      description: '',
+      priority: {},
+      deload_weeks: [],
+      schedule: { 1: ['lun_am', 'lun_pm'], 2: ['mar'] },
+      optional_turns: ['lun_pm'],
+      weeks: { 1: { lun_am: [item], lun_pm: [item], mar: [item] } },
+    },
+  };
+  const state = emptyUserState();
+  state.plan_start_date = date;
+  state.turn_moves = [
+    {
+      mode: 'merge',
+      week_monday: date,
+      id: 'm',
+      from_date: '2026-12-15',
+      from_key: 'mar',
+      to_date: date,
+      to_key: 'lun_am',
+    },
+  ];
+  const log: SessionLog = {
+    id: '1',
+    plan_id: 'p',
+    user_id: 'a',
+    session_date: date,
+    day_key: 'lun_am',
+    week_num: 1,
+    status: 'solid',
+    closed_at: date,
+    log_obj: {
+      sets,
+      checkin: { sleep_h: 8, pain: 0, energy: 5 },
+      swaps: {},
+      merged: true,
+      source_day_keys: ['lun_am', 'mar'],
+    },
+  };
+  expect(attendance(plan, state, [log], date)).toEqual({ scheduled: 2, covered: 2, completed: 2, total: 3 });
+  log.log_obj.pending_close = true;
+  expect(attendance(plan, state, [log], date).covered).toBe(0);
+});

@@ -27,7 +27,7 @@ import type {
 } from '@/types/contracts';
 import { BaseEngine } from './BaseEngine';
 import { EffortInferenceEngine } from './EffortInferenceEngine';
-import { addDays, epley, linearSlope, loadFor, roundTo, sd, weeksBetween } from './math';
+import { addDays, clamp, epley, linearSlope, loadFor, roundTo, sd, weeksBetween } from './math';
 import { nextLoad } from './progression';
 import { isStrength } from './units';
 
@@ -44,6 +44,21 @@ export interface AdaptiveInput {
   is_deload: boolean;
   step_kg: number;
   substitutes: string[];
+}
+
+// El esfuerzo declarado tiene prioridad. Ajustar solo series comparables, en orden de ejecución.
+export function seriesEfforts(sets: readonly SetLog[], inferredLast: number) {
+  const last = sets.at(-1);
+  if (!last) return [];
+  const constant = sets.every((s) => s.kg === last.kg);
+  const base = last.effort_reported ? last.rir : inferredLast;
+  return sets.map((s, i) =>
+    s.effort_reported
+      ? s.rir
+      : constant && s.reps > last.reps
+        ? clamp(base + 0.5 * (sets.length - 1 - i), 0, 4)
+        : base,
+  );
 }
 
 export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Prediction> {
@@ -86,10 +101,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const inferred = effortEng.compute({ sets: valid, prev, item: syntheticItem });
     effortEng.dispose();
 
-    const effectiveRirFor = (s: SetLog) =>
-      s.effort_reported === true ? s.rir : inferred.inferred_rir;
-
-    const sessionE1rm = Math.max(...valid.map((s) => epley(s.kg, s.reps, effectiveRirFor(s))));
+    const efforts = seriesEfforts(valid, inferred.inferred_rir);
+    const sessionE1rm = Math.max(...valid.map((s, i) => epley(s.kg, s.reps, efforts[i])));
     const ewma = prev ? EWMA_ALPHA * sessionE1rm + (1 - EWMA_ALPHA) * prev.ewma : sessionE1rm;
 
     const samples = [...(prev?.samples ?? []), { date, e1rm: roundTo(sessionE1rm, 0.01) }].slice(
@@ -213,19 +226,22 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
 
     // 3. Dolor nivel 2 -> ajustar a rango más seguro (+2 reps con peso equivalente por Epley)
     if (pain === PAIN_SHIFT_REPS) {
-      const saferReps = Math.min(20, item.rep_min + 2);
-      const eqKg =
-        mem.ewma > 0
-          ? Math.min(mem.last_kg, Math.max(step_kg, roundTo(loadFor(mem.ewma, saferReps, Math.max(targetRir, 2)), step_kg)))
-          : Math.max(step_kg, roundTo(mem.last_kg * 0.92, step_kg));
+      const saferReps = Math.min(30, item.rep_min + 2);
+      // Respetar los saltos disponibles incluso si redondear al más cercano mantendría la carga.
+      const lower = Math.floor((mem.last_kg - 1e-6) / step_kg) * step_kg;
+      const estimate =
+        mem.ewma > 0 ? loadFor(mem.ewma, saferReps, Math.max(targetRir, 2)) : mem.last_kg * 0.92;
+      const eqKg = lower > 0 ? roundTo(Math.max(step_kg, Math.min(lower, estimate)), step_kg) : mem.last_kg;
       return make(
         'consolidate',
         eqKg,
-        saferReps,
+        lower > 0 ? saferReps : item.rep_min,
         item.sets,
         Math.max(targetRir, 2),
         undefined,
-        'Molestia moderada (nivel 2): subimos repeticiones con carga más suave para proteger la articulación.',
+        lower > 0
+          ? 'Molestia moderada. Se ha reducido la carga.'
+          : 'Ya estás en el peso mínimo. Omite el ejercicio si hay molestias.',
       );
     }
 

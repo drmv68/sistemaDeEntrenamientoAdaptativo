@@ -39,9 +39,9 @@ const makeSet = (over: Partial<SetLog> = {}): SetLog => ({
 });
 
 describe('math & BaselineEngine', () => {
-  it('caps epley reps+rir at 12 and rounds cleanly', () => {
+  it('dampens epley reps+rir above 12 and rounds cleanly', () => {
     expect(epley(100, 10, 2)).toBeCloseTo(140, 2);
-    expect(epley(100, 20, 5)).toBeCloseTo(140, 2); // tope 12
+    expect(epley(100, 20, 5)).toBeCloseTo(100 * (1 + (12 + 8 * Math.log(1 + 13 / 8)) / 30), 6);
     expect(roundTo(23.7, 2.5)).toBe(22.5);
     expect(roundTo(23.8, 2.5)).toBe(25);
   });
@@ -233,6 +233,8 @@ describe('VolumeMatrixEngine, ReadinessEngine, NutritionEngine & PlainLanguageAd
 
     const nEng = new NutritionEngine();
     const nOut = nEng.compute({
+      goal: 'muscle',
+      weight_kg: 78,
       start_date: '2026-12-01',
       body_weights: [
         { date: '2026-12-01', kg: 78.0 },

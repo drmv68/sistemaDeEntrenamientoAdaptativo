@@ -71,6 +71,7 @@ export default function ProgresoPage() {
       prev
         ? {
             ...prev,
+            profile: { ...prev.profile, weight_kg: kg },
             nutrition: {
               ...prev.nutrition,
               weekly_avg: [
@@ -164,10 +165,12 @@ export default function ProgresoPage() {
                 Posible fatiga al final · {dayLabelFor(signal.date, signal.day)}
               </h2>
               <p className="text-[var(--text-soft)]">
-                En las dos últimas sesiones comparables, la fuerza estimada de los dos ejercicios finales bajó más del 5 % ({signal.previous} % y {signal.late} %).
+                En las dos últimas sesiones comparables, la fuerza estimada de los dos ejercicios finales bajó
+                más del 5 % ({signal.previous} % y {signal.late} %).
               </p>
               <p className="text-[var(--muted)]">
-                Última sesión · {signal.date} · Los dos primeros variaron {signal.early} %. Revisa el descanso o considera dividir el turno.
+                Última sesión · {signal.date} · Los dos primeros variaron {signal.early} %. Revisa el descanso
+                o considera dividir el turno.
               </p>
             </Card>
           ))}
@@ -207,11 +210,13 @@ export default function ProgresoPage() {
               {analysis && (
                 <div className="space-y-1 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">
                   <p>
-                    <strong className="text-[var(--text)]">Confianza:</strong> {analysis.confidence} ({analysis.count} registros)
+                    <strong className="text-[var(--text)]">Confianza:</strong> {analysis.confidence} (
+                    {analysis.count} registros)
                   </p>
                   {analysis.mae !== null && (
                     <p>
-                      Error medio histórico · {analysis.mae} kg · {analysis.trend ? 'Tendencia activa' : 'Última marca'}
+                      Error medio histórico · {analysis.mae} kg ·{' '}
+                      {analysis.trend ? 'Tendencia activa' : 'Última marca'}
                     </p>
                   )}
                   {analysis.stable && <p>Fuerza estable en las últimas cuatro sesiones (variación ≤ 2 %).</p>}
@@ -238,7 +243,10 @@ export default function ProgresoPage() {
                     .slice()
                     .reverse()
                     .map((p, i) => (
-                      <div key={i} className="flex items-center justify-between py-0.5 text-[var(--text-soft)]">
+                      <div
+                        key={i}
+                        className="flex items-center justify-between py-0.5 text-[var(--text-soft)]"
+                      >
                         <span>{p.date}</span>
                         <span className="font-semibold text-[var(--accent)]">{p.e1rm} kg</span>
                       </div>
@@ -256,7 +264,11 @@ export default function ProgresoPage() {
 
       {tab === 'ritmo' && (
         <div className="space-y-4 animate-fade-up">
-          <NutritionCard nutrition={progress.nutrition} onLogWeight={(kg) => void handleLogWeight(kg)} />
+          <NutritionCard
+            lastKg={progress.profile.weight_kg}
+            nutrition={progress.nutrition}
+            onLogWeight={(kg) => void handleLogWeight(kg)}
+          />
 
           {insight && (
             <Card className="space-y-2.5 text-sm">
@@ -287,7 +299,9 @@ export default function ProgresoPage() {
               )}
               {insight.interval !== null && (
                 <p className="text-xs text-[var(--muted)]">
-                  Tiempo real entre series del mismo peso: mediana de <strong className="text-[var(--text)]">{insight.interval} s</strong> (incluye ejecución y descanso).
+                  Tiempo real entre series del mismo peso: mediana de{' '}
+                  <strong className="text-[var(--text)]">{insight.interval} s</strong> (incluye ejecución y
+                  descanso).
                 </p>
               )}
             </Card>

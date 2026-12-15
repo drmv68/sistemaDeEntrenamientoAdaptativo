@@ -1,4 +1,4 @@
-import { E1RM_REP_CAP, EPLEY_DIVISOR } from '@/config/constants';
+import { E1RM_REP_CAP, EPLEY_DIVISOR, EPLEY_LINEAR, EPLEY_DAMPING } from '@/config/constants';
 
 export function roundTo(x: number, step: number): number {
   if (step <= 0) return x;
@@ -49,14 +49,29 @@ export function linearSlope(points: readonly { x: number; y: number }[]): number
   return den === 0 ? 0 : num / den;
 }
 
-export function epley(kg: number, reps: number, rir = 0): number {
-  const effReps = clamp(reps + rir, 0, E1RM_REP_CAP);
-  return kg * (1 + effReps / EPLEY_DIVISOR);
+function epleyFactor(reps: number, rir: number) {
+  const r = clamp(reps + rir, 0, E1RM_REP_CAP);
+  const adjusted =
+    r <= EPLEY_LINEAR ? r : EPLEY_LINEAR + EPLEY_DAMPING * Math.log1p((r - EPLEY_LINEAR) / EPLEY_DAMPING);
+  return 1 + adjusted / EPLEY_DIVISOR;
 }
 
-export function loadFor(e1rm: number, reps: number, rir = 0): number {
-  const effReps = clamp(reps + rir, 0, E1RM_REP_CAP);
-  return e1rm / (1 + effReps / EPLEY_DIVISOR);
+export function epley(kg: number, reps: number, rir = 0) {
+  return kg * epleyFactor(reps, rir);
+}
+
+export function loadFor(e1rm: number, reps: number, rir = 0) {
+  return e1rm / epleyFactor(reps, rir);
+}
+
+export function repsFor(e1rm: number, kg: number) {
+  if (kg <= 0) return 0;
+  const r = (e1rm / kg - 1) * EPLEY_DIVISOR;
+  return clamp(
+    r <= EPLEY_LINEAR ? r : EPLEY_LINEAR + EPLEY_DAMPING * Math.expm1((r - EPLEY_LINEAR) / EPLEY_DAMPING),
+    0,
+    E1RM_REP_CAP,
+  );
 }
 
 const MS_PER_DAY = 86_400_000;

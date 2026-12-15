@@ -170,6 +170,7 @@ export function getMockProgress(): ProgressDTO {
   }));
 
   const nut = nutrition.compute({
+    goal:'muscle',weight_kg:78.2,
     start_date: '2026-11-23',
     body_weights: [
       { date: '2026-11-23', kg: 77.6 },
@@ -183,6 +184,7 @@ export function getMockProgress(): ProgressDTO {
   nutrition.dispose();
 
   return {
+    profile:{weight_kg:78.2,height_cm:180,level:'intermedio'},
     week: 2,
     volume,
     streak,

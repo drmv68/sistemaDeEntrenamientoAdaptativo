@@ -1,12 +1,15 @@
-import { LEVEL_FACTOR, SEX_FACTOR } from '@/config/constants';
+import { TRANSFER, LEVEL_FACTOR, SEX_FACTOR } from '@/config/constants';
 import type { Exercise, ExerciseMemory, Level, Sex } from '@/types/contracts';
 import { BaseEngine } from './BaseEngine';
-import { epley, loadFor, roundTo } from './math';
+import { isStrength } from './units';
+import { mean, clamp, epley, loadFor, roundTo } from './math';
 
 export interface BaselineConfig {
   sex: Sex;
   weight_kg: number;
   level: Level;
+  history?: Record<string, ExerciseMemory>;
+  catalog?: ReadonlyMap<string, Exercise>;
 }
 
 export interface BaselineInput {
@@ -18,22 +21,48 @@ export interface BaselineInput {
 
 export interface BaselineOutput {
   kg: number;
-  source: 'memory' | 'estimate';
+  source: 'memory' | 'estimate' | 'transfer';
 }
 
 export class BaselineEngine extends BaseEngine<BaselineConfig, BaselineInput, BaselineOutput> {
+  private estimate(ex: Exercise) {
+    return this.cfg.weight_kg * ex.base_ratio * SEX_FACTOR[this.cfg.sex] * LEVEL_FACTOR[this.cfg.level];
+  }
+
+  private transfer(ex: Exercise) {
+    const { history, catalog } = this.cfg;
+    if (!history || !catalog || !isStrength(ex.id)) return 1;
+    const primary = Object.entries(ex.meta_obj.muscles).find(([, w]) => w === 1)?.[0];
+    const ratios: number[] = [];
+    for (const [id, memory] of Object.entries(history)) {
+      const other = catalog.get(id);
+      if (!other || id === ex.id || !isStrength(id) || !(other.base_ratio > 0) || !(memory.ewma > 0))
+        continue;
+      const group = Object.entries(other.meta_obj.muscles).find(([, w]) => w === 1)?.[0];
+      if (
+        !(primary && primary === group) &&
+        !ex.meta_obj.substitutes.includes(id) &&
+        !other.meta_obj.substitutes.includes(ex.id)
+      )
+        continue;
+      // Los ratios del catálogo describen una carga de trabajo de 8–10 reps. Comparar en la misma escala.
+      const reference = epley(this.estimate(other), TRANSFER.referenceReps, TRANSFER.referenceRir);
+      if (reference > 0) ratios.push(memory.ewma / reference);
+    }
+    return ratios.length ? clamp(mean(ratios), TRANSFER.min, TRANSFER.max) : 1;
+  }
+
   compute({ exercise, memory, target, stepOverride }: BaselineInput): BaselineOutput {
     const step = stepOverride ?? exercise.step_kg;
     if (memory && memory.ewma > 0) {
       const raw = loadFor(memory.ewma, target.reps, target.rir);
       return { kg: Math.max(step, roundTo(raw, step)), source: 'memory' };
     }
-    const est =
-      this.cfg.weight_kg *
-      exercise.base_ratio *
-      SEX_FACTOR[this.cfg.sex] *
-      LEVEL_FACTOR[this.cfg.level];
-    return { kg: Math.max(step, roundTo(est, step)), source: 'estimate' };
+    const k = this.transfer(exercise);
+    return {
+      kg: Math.max(step, roundTo(this.estimate(exercise) * k, step)),
+      source: k === 1 ? 'estimate' : 'transfer',
+    };
   }
 
   fromTest(kg: number, reps: number, rir = 1, date = '1970-01-01'): ExerciseMemory {
