@@ -24,6 +24,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { GOAL_PROFILES, YUYU_ACCOUNT_ID } from '@/config/constants';
 import { COPY } from '@/config/copy';
+import { pendingCount } from '@/lib/offlineQueue';
 import { api } from '@/lib/apiClient';
 import { downloadWeekIcs, loadCalendar, syncWeek } from '@/lib/googleCalendar';
 import { clearGeoPref, readGeoPref, requestLocationGreeting, type GeoPref } from '@/lib/greeting';
@@ -142,6 +143,10 @@ function OpenDrawer() {
 
   async function handleGoalChange(nextGoal: PlanGoal) {
     if (savingGoal || nextGoal === activeGoal) return;
+    if (pendingCount()) {
+      setMsg('Sincroniza los registros pendientes en Hoy antes de cambiar el objetivo.');
+      return;
+    }
     setSavingGoal(true);
     setMsg('');
     try {

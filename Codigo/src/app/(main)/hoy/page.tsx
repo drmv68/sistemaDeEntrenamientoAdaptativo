@@ -73,14 +73,10 @@ export default function HoyPage() {
   const [closing, setClosing] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [reviewed, setReviewed] = useState(0);
-  const [queued, setQueued] = useState(0);
+  const [reviewed, setReviewed] = useState(reviewCount);
+  const [queued, setQueued] = useState(pendingCount);
 
   useEffect(() => {
-    const t = window.setTimeout(() => {
-      setQueued(pendingCount());
-      setReviewed(reviewCount());
-    }, 0);
     const refreshReview = (event: StorageEvent) => {
       if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(reviewCount());
     };
@@ -98,7 +94,6 @@ export default function HoyPage() {
       window.removeEventListener('storage', refreshReview);
       window.removeEventListener(UI_EVENTS.goalUpdated, onGoalUpdated);
       window.removeEventListener(UI_EVENTS.profileUpdated, onGoalUpdated);
-      window.clearTimeout(t);
       stop();
     };
   }, [refetch]);
@@ -381,6 +376,7 @@ export default function HoyPage() {
 
       {/* Tarjetero estilo notificaciones de Apple iPhone */}
       <ExerciseDeck
+        key={[session.date, session.run_id, session.day_key].join(':')}
         items={session.items}
         renderCard={(item) => (
           <ExerciseCard

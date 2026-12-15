@@ -162,3 +162,15 @@ it('cuenta las fuentes del turno unido, excluye pendientes y no penaliza opciona
   log.log_obj.pending_close = true;
   expect(attendance(plan, state, [log], date).covered).toBe(0);
 });
+
+it('usa la reserva calculada hasta 25 repeticiones y después prioriza el historial de esfuerzo', () => {
+  const engine = new EffortInferenceEngine();
+  const estimate = (reps: number) =>
+    engine.compute({
+      item,
+      prev: { ...memory, ewma: epley(40, 29), learned_rir: 0 },
+      sets: [{ ...sets[0]!, reps }],
+    }).inferred_rir;
+  expect(estimate(25)).toBeGreaterThan(0);
+  expect(estimate(26)).toBe(0);
+});

@@ -71,7 +71,7 @@ export function RampGuide() {
       </div>
 
       <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-        Son 3 mini-series rápidas antes de tu peso fuerte en ejercicios pesados. No cuentan como series
+        Son hasta 3 mini-series rápidas antes de tu peso fuerte en ejercicios pesados. No cuentan como series
         efectivas ni deben cansarte.
       </p>
 
@@ -81,7 +81,7 @@ export function RampGuide() {
             <button
               key={it.id}
               type="button"
-              className="shrink-0 rounded-xl bg-[var(--card)] px-3 py-2 text-left text-xs text-[var(--accent)]"
+              className="max-w-full shrink-0 rounded-xl bg-[var(--card)] px-3 py-2 text-left text-xs text-[var(--accent)]"
               onClick={() => {
                 setTargetKg(it.kg);
                 setStep(it.step);
@@ -128,7 +128,12 @@ export function RampGuide() {
       </div>
 
       {steps.length > 0 ? (
-        <div className="grid grid-cols-3 gap-2">
+        <div
+          className={
+            'grid gap-2 ' +
+            (steps.length === 3 ? 'grid-cols-3' : steps.length === 2 ? 'grid-cols-2' : 'grid-cols-1')
+          }
+        >
           {steps.map((r) => {
             const info = RAMP_EXPLAIN[r.percent];
             return (

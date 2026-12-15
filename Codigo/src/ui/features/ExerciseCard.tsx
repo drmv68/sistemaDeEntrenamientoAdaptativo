@@ -81,8 +81,11 @@ export function ExerciseCard({
   const timer = useRestTimer();
   const unit = unitFor(item.ex_id);
   const [editing, setEditing] = useState<SetLog | null>(null);
-  const [kg, setKg] = useState(item.prediction.kg);
-  const [reps, setReps] = useState(item.prediction.reps);
+  const [manualKg, setKg] = useState<number | null>(null);
+  const [manualReps, setReps] = useState<number | null>(null);
+  // Al cambiar objetivo o medidas se actualiza la propuesta y se conserva cualquier ajuste manual.
+  const kg = manualKg ?? item.done.at(-1)?.kg ?? item.prediction.kg;
+  const reps = manualReps ?? item.prediction.reps;
   const [issueOpen, setIssueOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [pain, setPain] = useState<Pain>(SET_DEFAULTS.pain);
