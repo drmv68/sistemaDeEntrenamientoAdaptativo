@@ -2,20 +2,21 @@
 import { useEffect, useState } from 'react';
 import type { SessionDTO } from '@/types/contracts';
 import { resultText } from './SessionSummary';
-import { account } from '@/lib/apiClient';
+import { restAlertsEnabled, setRestAlerts } from '@/lib/restAlerts';
 
 export function WorkoutTools() {
-  const [alerts, setAlerts] = useState(() => {
-    try {
-      return (
-        'Notification' in window &&
-        Notification.permission === 'granted' &&
-        Boolean(localStorage.getItem('gym.alerts:' + account))
-      );
-    } catch {
-      return false;
-    }
-  });
+  const [alerts, setAlerts] = useState(restAlertsEnabled);
+  useEffect(() => {
+    const refresh = () => setAlerts(restAlertsEnabled());
+    window.addEventListener('focus', refresh);
+    window.addEventListener('storage', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('storage', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
   const [keep, setKeep] = useState(false);
   const [hint, setHint] = useState('');
   useEffect(() => {
@@ -43,18 +44,12 @@ export function WorkoutTools() {
   }, [keep]);
   async function toggleAlerts() {
     try {
-      const key = 'gym.alerts:' + account;
-      if (alerts) {
-        setAlerts(false);
-        localStorage.removeItem(key);
-        setHint('Avisos desactivados.');
-        return;
-      }
-      if (!('Notification' in window) || (await Notification.requestPermission()) !== 'granted')
-        throw Error();
-      localStorage.setItem(key, '1');
-      setAlerts(true);
-      setHint('Avisos de descanso activos mientras la aplicación esté abierta.');
+      await setRestAlerts(!alerts);
+      const enabled = restAlertsEnabled();
+      setAlerts(enabled);
+      setHint(
+        enabled ? 'Avisos de descanso activos mientras la aplicación esté abierta.' : 'Avisos desactivados.',
+      );
     } catch {
       setHint('Revisa la compatibilidad y los permisos de avisos.');
     }
