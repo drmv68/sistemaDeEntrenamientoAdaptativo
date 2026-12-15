@@ -24,7 +24,7 @@ import { Skeleton } from '@/ui/primitives/Skeleton';
 import { SessionSummary } from '@/ui/features/SessionSummary';
 import { Share, WorkoutTools } from '@/ui/features/WorkoutTools';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
-import { usesPlates } from '@/lib/workoutDisplay';
+import { usesPlates, usesSled } from '@/lib/workoutDisplay';
 import { Plates } from '@/ui/features/Plates';
 
 export default function HoyPage() {
@@ -121,6 +121,7 @@ export default function HoyPage() {
     ? { status: session.status ?? 'solid', message: 'Sesión sincronizada.' }
     : null;
   const totalSets = session.items.reduce((acc, it) => acc + it.prediction.sets, 0);
+  const sled = session.items.some((i) => usesSled(i.name));
   const doneSets = session.items.reduce((acc, it) => acc + it.done.length, 0);
 
   const handleSet = (exId: string, set: SetLog) => {
@@ -335,7 +336,9 @@ export default function HoyPage() {
         ))}
       </section>
 
-      {!closedInfo && session.items.some((i) => usesPlates(i.name)) && <Plates />}
+      {!closedInfo && session.items.some((i) => usesPlates(i.name)) && (
+        <Plates key={session.day_key + String(sled)} sled={sled} />
+      )}
       {!closedInfo && (
         <Button
           full

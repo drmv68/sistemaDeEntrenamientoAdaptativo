@@ -1,7 +1,12 @@
 export function showEffort(unit: string, position: number, total: number, editing: boolean) {
   return unit === 'reps' && (editing || position === total);
 }
+export function usesSled(name: string) {
+  return /\b(prensa|hack)\b/i.test(name);
+}
+
 export function usesPlates(name: string) {
+  if (usesSled(name)) return true;
   const text = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   if (/\b(smith|multipower|discos|barra z|barra olimpica|o barra)\b/.test(text)) return true;
   if (/polea|maquina|mancuerna|dominada|barra fija|barra v|jalon/.test(text)) return false;
