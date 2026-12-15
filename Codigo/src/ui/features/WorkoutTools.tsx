@@ -101,7 +101,7 @@ export function Share({ session }: { session: SessionDTO }) {
   return (
     <button
       onClick={share}
-      className="w-full rounded-xl bg-emerald-400 py-3 text-sm font-semibold text-zinc-950"
+      className="w-full rounded-xl bg-[var(--accent)] py-3 text-sm font-semibold text-[var(--accent-text)] cursor-pointer transition-all active:scale-[0.98]"
     >
       {label}
     </button>

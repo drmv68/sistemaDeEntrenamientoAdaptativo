@@ -1,7 +1,26 @@
 import type { Metadata, Viewport } from 'next';
+import { DM_Sans, Fraunces, Plus_Jakarta_Sans } from 'next/font/google';
 import type { ReactNode } from 'react';
 import { COPY } from '@/config/copy';
 import './globals.css';
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  variable: '--font-jakarta',
+  display: 'swap',
+});
+
+const dmSans = DM_Sans({
+  subsets: ['latin'],
+  variable: '--font-dm',
+  display: 'swap',
+});
+
+const fraunces = Fraunces({
+  subsets: ['latin'],
+  variable: '--font-fraunces',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: COPY.app.name,
@@ -26,8 +45,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="es">
-      <body className="min-h-dvh bg-[#09090B] text-[#F4F4F5] font-sans antialiased">{children}</body>
+    <html lang="es" className={`${jakarta.variable} ${dmSans.variable} ${fraunces.variable}`}>
+      <body className="min-h-dvh bg-[var(--bg)] text-[var(--text)] antialiased transition-colors duration-300">
+        {children}
+      </body>
     </html>
   );
 }

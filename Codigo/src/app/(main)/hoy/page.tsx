@@ -1,64 +1,66 @@
 'use client';
+import { CalendarClock } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
-import { trainedMuscles } from '@/engines/recovery';
 import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
+import { celebrate } from '@/lib/confetti';
 import {
-  reviewCount,
   clearReviewed,
-  downloadReviewed,
   downloadPending,
+  downloadReviewed,
   enqueue,
   flush,
   initOfflineSync,
   pendingCount,
+  reviewCount,
 } from '@/lib/offlineQueue';
 import type { CheckIn, SessionDTO, SetLog } from '@/types/contracts';
-import { RecoveryLight } from '@/ui/features/RecoveryLight';
+import { UI_EVENTS, useAccount } from '@/ui/Account';
 import { DailyCheckIn } from '@/ui/features/DailyCheckIn';
 import { ExerciseCard } from '@/ui/features/ExerciseCard';
+import { ExerciseDeck } from '@/ui/features/ExerciseDeck';
+import { QuickSessionSheet } from '@/ui/features/QuickSessionSheet';
+import { RecoveryLight } from '@/ui/features/RecoveryLight';
 import { SessionHeader } from '@/ui/features/SessionHeader';
+import { SessionSummary } from '@/ui/features/SessionSummary';
+import { WarmupCard } from '@/ui/features/WarmupCard';
+import { Share } from '@/ui/features/WorkoutTools';
 import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 import { Skeleton } from '@/ui/primitives/Skeleton';
-import { SessionSummary } from '@/ui/features/SessionSummary';
-import { Share, WorkoutTools } from '@/ui/features/WorkoutTools';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
-import { usesPlates, usesSled } from '@/lib/workoutDisplay';
-import { Plates } from '@/ui/features/Plates';
 
 export default function HoyPage() {
+  const { sex } = useAccount();
   const timer = useRestTimer();
   const [dayParam, setDayParam] = useState<string | null>(null);
   const path = dayParam ? `/api/session?day=${encodeURIComponent(dayParam)}` : '/api/session';
   const { data: session, loading, error, mutate, refetch } = useApi<SessionDTO>(path);
 
-  const [extras, setExtras] = useState<{ date: string; hot?: boolean; holiday?: string }>();
+  // Solo consultamos festivos de Colombia (el clima fue eliminado para reducir ruido y tráfico)
+  const [extras, setExtras] = useState<{ date: string; holiday?: string }>();
   const date = session?.date;
   useEffect(() => {
     if (!date || !navigator.onLine) return;
     const controller = new AbortController();
     const opts = { signal: controller.signal, priority: 'low' as const };
-    const timer = setTimeout(() => {
-      void api<{ hot: boolean } | null>('/api/proxy/weather', opts).then((res) => {
-        if (!controller.signal.aborted && res.ok && res.data?.hot)
-          setExtras((prev) => ({ ...prev, date, hot: true }));
-      });
+    const t = setTimeout(() => {
       void api<string | null>('/api/proxy/holidays?date=' + date, opts).then((res) => {
         if (!controller.signal.aborted && res.ok && res.data)
-          setExtras((prev) => ({ ...prev, date, holiday: res.data ?? undefined }));
+          setExtras({ date, holiday: res.data ?? undefined });
       });
     }, 350);
     return () => {
-      clearTimeout(timer);
+      clearTimeout(t);
       controller.abort();
     };
   }, [date]);
 
   const [closing, setClosing] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(0);
   const [queued, setQueued] = useState(0);
@@ -71,7 +73,9 @@ export default function HoyPage() {
     const refreshReview = (event: StorageEvent) => {
       if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(reviewCount());
     };
+    const onGoalUpdated = () => void refetch();
     window.addEventListener('storage', refreshReview);
+    window.addEventListener(UI_EVENTS.goalUpdated, onGoalUpdated);
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
       setReviewed(reviewCount());
@@ -80,6 +84,7 @@ export default function HoyPage() {
     });
     return () => {
       window.removeEventListener('storage', refreshReview);
+      window.removeEventListener(UI_EVENTS.goalUpdated, onGoalUpdated);
       window.clearTimeout(t);
       stop();
     };
@@ -125,15 +130,12 @@ export default function HoyPage() {
     );
   }
 
-  const closedInfo = session.closed
-    ? { status: session.status ?? 'solid', message: 'Sesión sincronizada.' }
-    : null;
-  const totalSets = session.items.reduce((acc, it) => acc + it.prediction.sets, 0);
-  const trained = trainedMuscles(session.items);
-  const sled = session.items.some((i) => usesSled(i.name));
+  const closedInfo = Boolean(session.closed);
   const doneSets = session.items.reduce((acc, it) => acc + it.done.length, 0);
+  const totalSets = session.items.reduce((acc, it) => acc + it.prediction.sets, 0);
 
   const handleSet = (exId: string, set: SetLog) => {
+    setActionError(null);
     mutate((prev) =>
       prev
         ? {
@@ -178,6 +180,18 @@ export default function HoyPage() {
     }
   };
 
+  const handleRevertOverride = async (key: string) => {
+    const res = await api<{ ok: boolean }>('/api/plans', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        action: 'edit',
+        edit: { type: 'revert_override', key },
+      }),
+    });
+    if (res.ok) await refetch();
+    else setActionError(res.error.message);
+  };
+
   const handleCheckIn = (checkin: CheckIn) => {
     const r = new ReadinessEngine();
     const out = r.compute({ checkin, perf: [] });
@@ -202,6 +216,7 @@ export default function HoyPage() {
     });
     if (result && !result.remaining) {
       await refetch();
+      void celebrate(sex, 'session');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     setClosing(false);
@@ -224,13 +239,15 @@ export default function HoyPage() {
       setReviewed(reviewCount());
     }
   };
+
   const pendingNotice = (
     <>
       {queued > 0 && (
-        <p className="rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#FCD34D]">
+        <p className="rounded-xl border border-[var(--gold-border)] bg-[var(--gold-bg)] px-3 py-2 text-xs text-[var(--gold)]">
           {queued} {queued === 1 ? 'registro guardado' : 'registros guardados'} en este dispositivo.{' '}
           <button
-            className="underline"
+            type="button"
+            className="underline cursor-pointer"
             onClick={async () => {
               const res = await flush();
               setQueued(res.remaining);
@@ -241,39 +258,43 @@ export default function HoyPage() {
           >
             Sincronizar
           </button>
-          <button className="ml-3 underline" onClick={downloadPending}>
+          <button type="button" className="ml-3 underline cursor-pointer" onClick={downloadPending}>
             Exportar pendientes
           </button>
         </p>
       )}
       {reviewed > 0 && (
-        <p role="status" className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-200">
+        <p
+          role="status"
+          className="rounded-xl border border-[var(--gold-border)] bg-[var(--gold-bg)] p-3 text-xs text-[var(--gold)]"
+        >
           {reviewed} {reviewed === 1 ? 'registro por revisar' : 'registros por revisar'} ·{' '}
-          <button type="button" className="min-h-10 underline" onClick={downloadReviewed}>
+          <button type="button" className="min-h-10 underline cursor-pointer" onClick={downloadReviewed}>
             Exportar JSON
           </button>
-          <button type="button" className="ml-3 min-h-10 underline" onClick={clearReview}>
+          <button type="button" className="ml-3 min-h-10 underline cursor-pointer" onClick={clearReview}>
             Limpiar revisados
           </button>
         </p>
       )}
 
       {actionError && (
-        <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+        <p className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger)]">
           {actionError}
         </p>
       )}
     </>
   );
+
   if (session.plan_finished || session.items.length === 0) {
     return (
-      <main className="space-y-4">
+      <main className="space-y-4 animate-fade-up">
         {pendingNotice}
-        <Card className="space-y-3 text-center py-8">
-          <h1 className="text-lg font-semibold">
+        <Card className="space-y-3 py-8 text-center">
+          <h1 className="font-display text-xl font-semibold text-[var(--text)]">
             {session.plan_finished ? COPY.session.noPlan : COPY.session.restDay}
           </h1>
-          <p className="text-xs text-[#A1A1AA]">{COPY.statusHint.rest}</p>
+          <p className="text-xs text-[var(--muted)]">{COPY.statusHint.rest}</p>
           <Link href="/planes" className="inline-block">
             <Button>{COPY.nav.planes}</Button>
           </Link>
@@ -283,7 +304,7 @@ export default function HoyPage() {
   }
 
   return (
-    <main className="space-y-4">
+    <main className="space-y-4 animate-fade-up">
       <SessionHeader
         session={extras?.date === session.date ? { ...session, extras } : session}
         doneSets={doneSets}
@@ -295,28 +316,50 @@ export default function HoyPage() {
       />
 
       {pendingNotice}
-      {closedInfo ? (
-        <SessionSummary session={session} actions={<Share session={session} />} />
-      ) : (
-        <WorkoutTools />
-      )}
+
+      {/* Acceso discreto: Entrené sin celular o mover turno */}
       {!closedInfo && (
-        <p className="text-xs text-zinc-400">
-          ≈{' '}
-          {Math.ceil(
-            session.items.reduce(
-              (t, it) => t + Math.max(0, it.prediction.sets - it.done.length) * (45 + it.plan.rest_s),
-              0,
-            ) / 60,
-          )}{' '}
-          min restantes · {queued ? 'Sincronización pendiente' : 'Sin pendientes'}
-        </p>
+        <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+          <span>
+            ≈{' '}
+            {Math.ceil(
+              session.items.reduce(
+                (t, it) => t + Math.max(0, it.prediction.sets - it.done.length) * (45 + it.plan.rest_s),
+                0,
+              ) / 60,
+            )}{' '}
+            min restantes · {queued ? 'Pendiente' : 'Al día'}
+          </span>
+
+          {doneSets === 0 && (
+            <button
+              type="button"
+              onClick={() => setQuickOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hi)] bg-[var(--card)] px-3 py-1 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent-border)] cursor-pointer transition-colors"
+            >
+              <CalendarClock size={12} aria-hidden="true" />
+              {COPY.session.quickOption}
+            </button>
+          )}
+        </div>
       )}
+
+      {closedInfo && <SessionSummary session={session} actions={<Share session={session} />} />}
+
       {session.correctable && (
-        <p className="text-xs text-zinc-400">
+        <p className="text-xs text-[var(--muted)]">
           Abre un ejercicio y toca una serie para corregirla. Disponible en tu último cierre durante 24 h.
         </p>
       )}
+
+      {/* Calentamiento inicial único de hoy (se oculta al omitir o iniciar la rutina; regresa mañana) */}
+      <WarmupCard
+        date={session.date}
+        dayKey={session.day_key}
+        doneSets={doneSets}
+        disabled={closedInfo}
+      />
+
       {session.editable && (
         <DailyCheckIn
           key={session.date + session.day_key + JSON.stringify(session.checkin)}
@@ -328,15 +371,18 @@ export default function HoyPage() {
       {(!closedInfo || (session.optional_pm && session.day_key !== session.optional_pm)) && (
         <RecoveryLight session={session} />
       )}
-      <section className="space-y-3" aria-label="Ejercicios de hoy">
-        {session.items.map((item) => (
+
+      {/* Tarjetero estilo notificaciones de Apple iPhone */}
+      <ExerciseDeck
+        items={session.items}
+        renderCard={(item) => (
           <ExerciseCard
-            key={[session.run_id, session.date, session.day_key, item.ex_id].join(':')}
+            key={[session.run_id, session.date, session.day_key, item.ex_id, item.adapted?.reason ?? ''].join(':')}
             item={item}
-            muscleTrained={trained.has(item.chip)}
             correctable={session.correctable}
             disabled={!session.editable || Boolean(closedInfo) || closing}
             onSet={(s) => handleSet(item.ex_id, s)}
+            onRevertOverride={(k) => void handleRevertOverride(k)}
             onStep={async (step) => {
               const res = await api('/api/plans', {
                 method: 'PATCH',
@@ -363,12 +409,9 @@ export default function HoyPage() {
             }}
             onSwap={handleSwap}
           />
-        ))}
-      </section>
+        )}
+      />
 
-      {!closedInfo && session.items.some((i) => usesPlates(i.name)) && (
-        <Plates key={session.day_key + String(sled)} sled={sled} />
-      )}
       {!closedInfo && (
         <Button
           full
@@ -379,6 +422,16 @@ export default function HoyPage() {
           {closing ? 'Guardando...' : COPY.session.finish}
         </Button>
       )}
+
+      <QuickSessionSheet
+        open={quickOpen}
+        session={session}
+        onClose={() => setQuickOpen(false)}
+        onDone={() => {
+          void refetch();
+          void celebrate(sex, 'session');
+        }}
+      />
     </main>
   );
 }

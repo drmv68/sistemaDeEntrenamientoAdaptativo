@@ -1,29 +1,146 @@
 @import "tailwindcss";
 
-:root {
+:root,
+[data-sex="M"] {
   --bg: #09090B;
+  --bg-glow: radial-gradient(circle at 80% -10%, rgba(16, 185, 129, 0.08), transparent 45%),
+    radial-gradient(circle at 10% 10%, rgba(245, 158, 11, 0.05), transparent 40%);
   --card: #121216;
   --card-hi: #18181D;
-  --border: rgba(255, 255, 255, 0.07);
+  --surface: rgba(255, 255, 255, 0.05);
+  --surface-hi: rgba(255, 255, 255, 0.1);
+  --surface-inset: rgba(0, 0, 0, 0.35);
+  --nav-bg: rgba(9, 9, 11, 0.88);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-hi: rgba(255, 255, 255, 0.16);
   --text: #F4F4F5;
+  --text-soft: #E4E4E7;
   --muted: #A1A1AA;
-  --faint: #52525B;
+  --faint: #71717A;
+  --accent: #10B981;
+  --accent-text: #06281E;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-border: rgba(16, 185, 129, 0.32);
+  --secondary: #38BDF8;
+  --secondary-soft: rgba(56, 189, 248, 0.14);
+  --gold: #FCD34D;
+  --gold-bg: rgba(245, 158, 11, 0.14);
+  --gold-border: rgba(245, 158, 11, 0.34);
   --fire: #F59E0B;
   --solid: #10B981;
   --tired: #8B5CF6;
+  --rest: #27272A;
+  --danger: #FCA5A5;
+  --danger-bg: rgba(239, 68, 68, 0.14);
+  --danger-border: rgba(239, 68, 68, 0.34);
+  --shadow-card: 0 8px 24px -14px rgba(0, 0, 0, 0.65);
+  --shadow-float: 0 18px 40px -12px rgba(0, 0, 0, 0.78);
+  --font-body: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Estética femenina luminosa: blanco marfil + rosado fucsia + morado orquídea + amarillo solar */
+[data-sex="F"] {
+  --bg: #FDFBFF;
+  --bg-glow: radial-gradient(circle at 88% 0%, rgba(236, 72, 153, 0.12), transparent 42%),
+    radial-gradient(circle at 8% 12%, rgba(168, 85, 247, 0.12), transparent 44%),
+    radial-gradient(circle at 50% 95%, rgba(251, 191, 36, 0.1), transparent 45%);
+  --card: #FFFFFF;
+  --card-hi: #FAF5FF;
+  --surface: rgba(147, 51, 234, 0.06);
+  --surface-hi: rgba(219, 39, 119, 0.12);
+  --surface-inset: #F6F0FC;
+  --nav-bg: rgba(253, 251, 255, 0.9);
+  --border: rgba(147, 51, 234, 0.14);
+  --border-hi: rgba(219, 39, 119, 0.28);
+  --text: #1F1530;
+  --text-soft: #3B2B54;
+  --muted: #6C5A82;
+  --faint: #9B8AB0;
+  --accent: #DB2777;
+  --accent-text: #FFFFFF;
+  --accent-soft: rgba(236, 72, 153, 0.13);
+  --accent-border: rgba(219, 39, 119, 0.34);
+  --secondary: #9333EA;
+  --secondary-soft: rgba(147, 51, 234, 0.11);
+  --gold: #B45309;
+  --gold-bg: #FEF3C7;
+  --gold-border: #FBBF24;
+  --fire: #D97706;
+  --solid: #DB2777;
+  --tired: #9333EA;
+  --rest: #E9DDF5;
+  --danger: #BE123C;
+  --danger-bg: #FFF1F2;
+  --danger-border: #FDA4AF;
+  --shadow-card: 0 10px 28px -14px rgba(147, 51, 234, 0.18), 0 2px 6px -2px rgba(219, 39, 119, 0.08);
+  --shadow-float: 0 20px 44px -12px rgba(147, 51, 234, 0.24);
+  --font-body: var(--font-dm), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), Georgia, serif;
 }
 
 html,
 body {
   background-color: var(--bg);
+  background-image: var(--bg-glow);
+  background-attachment: fixed;
   color: var(--text);
+  font-family: var(--font-body);
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: var(--font-display);
 }
 
 .tap {
   min-height: 44px;
   min-width: 44px;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideInRight {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes yuyuShimmer {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(236, 72, 153, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 18px 1px rgba(251, 191, 36, 0.3);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-drawer {
+  animation: slideInRight 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.yuyu-pill {
+  background: linear-gradient(120deg, #FFF1F7 0%, #F5EBFF 52%, #FEF9C3 100%);
+  border: 1px solid rgba(219, 39, 119, 0.3);
+  color: #831843;
+  animation: yuyuShimmer 4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

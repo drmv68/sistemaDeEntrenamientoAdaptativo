@@ -1,14 +1,21 @@
 'use client';
+import { Check, Copy, KeyRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { COPY } from '@/config/copy';
 import { api } from '@/lib/apiClient';
 import { useAccount } from '@/ui/Account';
+import { Button } from '@/ui/primitives/Button';
 
 export function AdminHash() {
   const { admin } = useAccount();
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [hash, setHash] = useState('');
+  const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState('');
+
   if (!admin) return null;
+
   async function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -16,9 +23,10 @@ export function AdminHash() {
     const value = (form.elements.namedItem('secret') as HTMLInputElement).value;
     form.reset();
     setHash('');
+    setCopied(false);
     setNotice('');
     if (value.length < 12 || new TextEncoder().encode(value).length > 72) {
-      setNotice('Usa 12 caracteres o más y hasta 72 bytes.');
+      setNotice('Escribe al menos 12 caracteres (máximo 72).');
       return;
     }
     setBusy(true);
@@ -31,69 +39,98 @@ export function AdminHash() {
       const bcrypt = await import('bcryptjs');
       setHash(await bcrypt.hash(value, res.data.salt));
     } catch {
-      setNotice('No se pudo generar el hash. Inténtalo de nuevo.');
+      setNotice('No se pudo crear la clave protegida. Intenta de nuevo.');
     } finally {
       setBusy(false);
     }
   }
+
   return (
-    <details
-      className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm"
-      onToggle={(e) => {
-        if (!e.currentTarget.open) {
-          setHash('');
-          setNotice('');
-          e.currentTarget.querySelector('form')?.reset();
-        }
-      }}
-    >
-      <summary className="cursor-pointer font-medium">Generar hash bcrypt</summary>
-      <p className="my-3 text-xs text-zinc-400">
-        Solo administración · La clave se procesa en este dispositivo. Copia el resultado en pass_hash al
-        crear la cuenta en Supabase.
-      </p>
-      <form className="space-y-3" autoComplete="off" onSubmit={generate}>
-        <input
-          type="password"
-          className="w-full rounded-xl bg-white/5 p-3 text-base"
-          required
-          autoComplete="off"
-          aria-label="Clave inicial"
-          name="secret"
-          placeholder="Clave inicial · mínimo 12 caracteres"
-          disabled={busy}
-        />
-        <button className="min-h-11 rounded-xl bg-emerald-400 px-4 text-black" disabled={busy}>
-          {busy ? 'Generando…' : 'Generar hash'}
-        </button>
-      </form>
-      {hash && (
-        <>
-          <textarea
-            aria-label="Hash bcrypt"
-            className="mt-3 w-full break-all rounded-lg bg-black p-2 font-mono text-xs"
-            readOnly
-            value={hash}
-            onFocus={(e) => e.currentTarget.select()}
-          />
-          <button
-            className="min-h-11 text-emerald-300"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(hash);
-                setNotice('Hash copiado.');
-              } catch {
-                setNotice('Selecciona y copia el resultado.');
-              }
-            }}
-          >
-            Copiar hash
-          </button>
-        </>
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 text-sm">
+      <button
+        type="button"
+        onClick={() => {
+          setOpen((v) => {
+            if (v) {
+              setHash('');
+              setNotice('');
+              setCopied(false);
+            }
+            return !v;
+          });
+        }}
+        className="flex w-full items-center justify-between gap-2 text-left font-medium text-[var(--text)] cursor-pointer"
+      >
+        <span className="flex items-center gap-2 text-xs font-semibold">
+          <KeyRound size={15} className="text-[var(--accent)]" aria-hidden="true" />
+          {COPY.admin.passwordTitle}
+        </span>
+        <span className="text-[11px] text-[var(--muted)]">{open ? 'Ocultar' : 'Abrir'}</span>
+      </button>
+
+      {open && (
+        <div className="mt-3 space-y-3">
+          <p className="text-xs leading-relaxed text-[var(--muted)]">{COPY.admin.passwordLead}</p>
+          <ol className="list-decimal space-y-1 pl-4 text-[11px] text-[var(--muted)]">
+            <li>Escribe la contraseña que usará el nuevo miembro.</li>
+            <li>Presiona el botón para convertirla en un código seguro.</li>
+            <li>Copia ese código y pégalo en la columna de clave en Supabase.</li>
+          </ol>
+
+          <form className="space-y-2.5" autoComplete="off" onSubmit={generate}>
+            <input
+              type="password"
+              className="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm text-[var(--text)] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:outline-none"
+              required
+              autoComplete="off"
+              aria-label="Contraseña del nuevo miembro"
+              name="secret"
+              placeholder={COPY.admin.passwordPlaceholder}
+              disabled={busy}
+            />
+            <Button type="submit" full size="sm" loading={busy}>
+              {busy ? 'Protegiendo…' : COPY.admin.passwordCta}
+            </Button>
+          </form>
+
+          {hash && (
+            <div className="space-y-2 rounded-xl border border-[var(--accent-border)] bg-[var(--card)] p-2.5">
+              <textarea
+                aria-label="Código protegido para Supabase"
+                className="w-full break-all rounded-lg bg-[var(--surface-inset)] p-2 font-mono text-[11px] text-[var(--text)]"
+                rows={2}
+                readOnly
+                value={hash}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <Button
+                type="button"
+                variant="soft"
+                size="sm"
+                full
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(hash);
+                    setCopied(true);
+                    setNotice(COPY.admin.passwordCopied);
+                  } catch {
+                    setNotice('Selecciona el texto de arriba y cópialo manualmente.');
+                  }
+                }}
+              >
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+                {copied ? 'Copiado' : COPY.admin.passwordCopy}
+              </Button>
+            </div>
+          )}
+
+          {notice && (
+            <p role="status" className="text-xs text-[var(--accent)]">
+              {notice}
+            </p>
+          )}
+        </div>
       )}
-      <p role="status" className="text-xs">
-        {notice}
-      </p>
-    </details>
+    </div>
   );
 }

@@ -1,16 +1,96 @@
 'use client';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Skeleton } from '@/ui/primitives/Skeleton';
-import { watchTraining } from '@/lib/trainingAlerts';
+import { CACHE_PREFIX } from '@/config/constants';
 import { setAccount } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
-import { CACHE_PREFIX } from '@/config/constants';
+import { watchTraining } from '@/lib/trainingAlerts';
+import type { Sex } from '@/types/contracts';
+import { Skeleton } from '@/ui/primitives/Skeleton';
 
-const Context = createContext({ id: '', admin: false });
+export const UI_EVENTS = {
+  openWarmup: 'gym:open-warmup',
+  openCalibrate: 'gym:open-calibrate',
+  goalUpdated: 'gym:goal-updated',
+} as const;
+
+interface AccountCtx {
+  id: string;
+  rawId: string;
+  name: string;
+  sex: Sex;
+  admin: boolean;
+  drawerOpen: boolean;
+  setDrawerOpen: (open: boolean) => void;
+  keepScreen: boolean;
+  toggleKeepScreen: () => void;
+  screenHint: string;
+}
+
+const Context = createContext<AccountCtx>({
+  id: '',
+  rawId: '',
+  name: '',
+  sex: 'M',
+  admin: false,
+  drawerOpen: false,
+  setDrawerOpen: () => {},
+  keepScreen: false,
+  toggleKeepScreen: () => {},
+  screenHint: '',
+});
+
 export const useAccount = () => useContext(Context);
 
-export function Account({ id, admin, children }: { id: string; admin: boolean; children: ReactNode }) {
+export function Account({
+  id,
+  rawId,
+  name,
+  sex,
+  admin,
+  children,
+}: {
+  id: string;
+  rawId: string;
+  name: string;
+  sex: Sex;
+  admin: boolean;
+  children: ReactNode;
+}) {
   const [ready, setReady] = useState('');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [keepScreen, setKeepScreen] = useState(false);
+  const [screenHint, setScreenHint] = useState('');
+
+  useEffect(() => {
+    document.documentElement.dataset.sex = sex;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', sex === 'F' ? '#FDFBFF' : '#09090B');
+  }, [sex]);
+
+  useEffect(() => {
+    if (!keepScreen) return;
+    let lock: WakeLockSentinel | undefined;
+    let disposed = false;
+    const acquire = async () => {
+      if (document.hidden || (lock && !lock.released)) return;
+      try {
+        const current = await navigator.wakeLock.request('screen');
+        if (disposed) await current.release();
+        else lock = current;
+      } catch {
+        setKeepScreen(false);
+        setScreenHint('Pantalla activa no disponible en este dispositivo.');
+      }
+    };
+    void acquire();
+    document.addEventListener('visibilitychange', acquire);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', acquire);
+      void lock?.release();
+    };
+  }, [keepScreen]);
+
   useEffect(() => {
     setAccount(id);
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production' && navigator.onLine) {
@@ -29,7 +109,6 @@ export function Account({ id, admin, children }: { id: string; admin: boolean; c
     };
     try {
       localStorage.setItem('gym.account', id);
-      // Descartar solo cachés antiguas sin propietario, nunca operaciones pendientes.
       for (const key of Object.keys(localStorage)) {
         if (key.startsWith(CACHE_PREFIX + '/')) localStorage.removeItem(key);
       }
@@ -45,13 +124,34 @@ export function Account({ id, admin, children }: { id: string; admin: boolean; c
       window.removeEventListener('storage', reload);
     };
   }, [id]);
+
   return (
-    <Context.Provider value={{ id, admin }}>
+    <Context.Provider
+      value={{
+        id,
+        rawId,
+        name,
+        sex,
+        admin,
+        drawerOpen,
+        setDrawerOpen,
+        keepScreen,
+        toggleKeepScreen: () => {
+          setScreenHint('');
+          setKeepScreen((v) => !v);
+        },
+        screenHint,
+      }}
+    >
       {ready === id ? (
         children
       ) : (
-        <div className="mx-auto max-w-md space-y-4 px-4 pt-5" role="status" aria-label="Cargando tu cuenta">
-          <Skeleton className="h-16" />
+        <div
+          className="mx-auto max-w-md space-y-4 px-4 pt-5"
+          role="status"
+          aria-label="Cargando tu cuenta"
+        >
+          <Skeleton className="h-14" />
           <Skeleton className="h-12" />
           <Skeleton className="h-48" />
         </div>
@@ -60,29 +160,24 @@ export function Account({ id, admin, children }: { id: string; admin: boolean; c
   );
 }
 
-export function Logout() {
-  const { id } = useAccount();
-  async function leave() {
-    if (pendingCount() && !confirm('Hay datos pendientes. Se conservarán para esta cuenta. ¿Salir?')) return;
-    try {
-      const res = await fetch('/api/auth', { method: 'DELETE' });
-      if (!res.ok) throw Error();
-    } catch {
-      alert('Sin conexión. Vuelve a intentar cerrar sesión.');
-      return;
-    }
-    try {
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith(CACHE_PREFIX + id + ':')) localStorage.removeItem(key);
-      }
-      localStorage.removeItem('gym.account');
-    } finally {
-      location.replace('/login');
-    }
+export async function logoutAccount(id: string): Promise<string | null> {
+  if (pendingCount() && !confirm('Hay datos pendientes. Se conservarán para esta cuenta. ¿Salir?')) {
+    return null;
   }
-  return (
-    <button className="min-h-11 px-3 text-xs text-zinc-400" onClick={leave}>
-      Salir
-    </button>
-  );
+  try {
+    const res = await fetch('/api/auth', { method: 'DELETE' });
+    if (!res.ok) throw Error();
+  } catch {
+    return 'Sin conexión. Vuelve a intentar cerrar sesión.';
+  }
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(CACHE_PREFIX + id + ':')) localStorage.removeItem(key);
+    }
+    localStorage.removeItem('gym.account');
+    delete document.documentElement.dataset.sex;
+  } finally {
+    location.replace('/login');
+  }
+  return null;
 }

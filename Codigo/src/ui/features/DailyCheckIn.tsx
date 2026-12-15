@@ -32,12 +32,13 @@ export function DailyCheckIn({ initial, onSave }: DailyCheckInProps) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex w-full min-h-[44px] items-center justify-between rounded-2xl border border-white/[0.07] bg-[#121216] px-4 py-2.5 text-left text-xs text-[#A1A1AA] hover:text-[#F4F4F5] cursor-pointer"
+        style={{ boxShadow: 'var(--shadow-card)' }}
+        className="flex w-full min-h-[46px] items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-2.5 text-left text-xs text-[var(--muted)] hover:text-[var(--text)] cursor-pointer transition-colors"
       >
         <span>
           {saved ? `✓ ${initial!.sleep_h} h de sueño · ${ENERGY_ICONS[initial!.energy]}` : COPY.checkin.title}
         </span>
-        <span className="text-[11px] text-[#10B981]">{saved ? 'Editar' : 'Opcional'}</span>
+        <span className="text-[11px] font-medium text-[var(--accent)]">{saved ? 'Editar' : 'Opcional'}</span>
       </button>
     );
   }
@@ -45,7 +46,7 @@ export function DailyCheckIn({ initial, onSave }: DailyCheckInProps) {
   return (
     <Card elevated className="space-y-4">
       <div className="flex items-center justify-between">
-        <span className="text-sm font-medium">{COPY.checkin.title}</span>
+        <span className="text-sm font-semibold text-[var(--text)]">{COPY.checkin.title}</span>
         <button
           type="button"
           onClick={() => {
@@ -54,19 +55,19 @@ export function DailyCheckIn({ initial, onSave }: DailyCheckInProps) {
             setPain(initial?.pain ?? CHECKIN_DEFAULTS.pain);
             setOpen(false);
           }}
-          className="text-xs text-[#A1A1AA] cursor-pointer"
+          className="text-xs text-[var(--muted)] cursor-pointer"
         >
           Cerrar
         </button>
       </div>
 
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-[#A1A1AA]">{COPY.checkin.sleep}</span>
+        <span className="text-xs text-[var(--muted)]">{COPY.checkin.sleep}</span>
         <NumberStepper value={sleep} step={0.5} min={3} max={12} unit="h" onChange={setSleep} />
       </div>
 
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-[#A1A1AA]">{COPY.checkin.energy}</span>
+        <span className="text-xs text-[var(--muted)]">{COPY.checkin.energy}</span>
         <div className="flex gap-1.5">
           {([1, 2, 3, 4, 5] as Energy[]).map((e) => (
             <button
@@ -75,8 +76,8 @@ export function DailyCheckIn({ initial, onSave }: DailyCheckInProps) {
               onClick={() => setEnergy(e)}
               className={`h-10 w-10 rounded-xl text-base border transition-transform cursor-pointer ${
                 energy === e
-                  ? 'border-[#10B981] bg-[#10B981]/15 scale-105'
-                  : 'border-white/10 bg-black/30 opacity-70'
+                  ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] scale-105'
+                  : 'border-[var(--border)] bg-[var(--surface)] opacity-75'
               }`}
             >
               {ENERGY_ICONS[e]}
@@ -86,7 +87,7 @@ export function DailyCheckIn({ initial, onSave }: DailyCheckInProps) {
       </div>
 
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-[#A1A1AA]">{COPY.checkin.pain} (0–3)</span>
+        <span className="text-xs text-[var(--muted)]">{COPY.checkin.pain} (0–3)</span>
         <div className="flex gap-1.5">
           {([0, 1, 2, 3] as Pain[]).map((p) => (
             <button
@@ -95,8 +96,8 @@ export function DailyCheckIn({ initial, onSave }: DailyCheckInProps) {
               onClick={() => setPain(p)}
               className={`h-10 w-10 rounded-xl text-xs font-semibold border cursor-pointer ${
                 pain === p
-                  ? 'border-[#F59E0B] bg-[#F59E0B]/15 text-[#F59E0B]'
-                  : 'border-white/10 bg-black/30 text-[#A1A1AA]'
+                  ? 'border-[var(--gold-border)] bg-[var(--gold-bg)] text-[var(--gold)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
               }`}
             >
               {p}
@@ -109,7 +110,6 @@ export function DailyCheckIn({ initial, onSave }: DailyCheckInProps) {
         full
         onClick={() => {
           onSave({ sleep_h: sleep, energy, pain });
-
           setOpen(false);
         }}
       >

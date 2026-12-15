@@ -1,4 +1,5 @@
 'use client';
+import { GOAL_PROFILES } from '@/config/constants';
 import { COPY } from '@/config/copy';
 import type { SessionDTO } from '@/types/contracts';
 import { ProgressRing } from '@/ui/primitives/ProgressRing';
@@ -18,33 +19,43 @@ export function SessionHeader({ session, doneSets, totalSets, onSelectDay }: Ses
     <header className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-xs text-[#A1A1AA]">{COPY.session.week(session.week, session.weeks_total)}</p>
-          <h1 className="text-xl font-semibold tracking-tight">{session.day_label}</h1>
+          <p className="text-xs text-[var(--muted)]">
+            {COPY.session.week(session.week, session.weeks_total)}
+            {session.goal ? ` · ${GOAL_PROFILES[session.goal].label}` : ''}
+          </p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--text)]">
+            {session.day_label}
+          </h1>
         </div>
-        <ProgressRing value={ratio} size={48} label={`${doneSets}/${totalSets}`} />
+        <ProgressRing value={ratio} size={50} label={`${doneSets}/${totalSets}`} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         {!session.closed && session.status && <StatusPill status={session.status} />}
         {session.is_deload && (
-          <span className="rounded-full border border-[#8B5CF6]/40 bg-[#8B5CF6]/15 px-3 py-1 text-xs text-[#C4B5FD]">
+          <span className="rounded-full border border-[var(--border-hi)] bg-[var(--secondary-soft)] px-3 py-1 text-xs font-medium text-[var(--tired)]">
             {COPY.session.deload}
           </span>
         )}
-        {session.extras.hot && (
-          <span className="rounded-full border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3 py-1 text-xs text-[#FCD34D]">
-            {COPY.session.hot}
+        {session.merged && (
+          <span className="rounded-full border border-[var(--gold-border)] bg-[var(--gold-bg)] px-3 py-1 text-xs font-medium text-[var(--gold)]">
+            Sesión unida
+          </span>
+        )}
+        {session.retroactive && (
+          <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs text-[var(--muted)]">
+            Registro sin celular
           </span>
         )}
         {session.extras.holiday && (
-          <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-[#E4E4E7]">
-            Festivo: {session.extras.holiday}
+          <span className="rounded-full border border-[var(--gold-border)] bg-[var(--gold-bg)] px-3 py-1 text-xs font-medium text-[var(--gold)]">
+            Festivo: {session.extras.holiday} · Revisa horario
           </span>
         )}
       </div>
 
       {session.sibling_days.length > 1 && onSelectDay && (
-        <div className="inline-flex rounded-xl border border-white/[0.07] bg-[#121216] p-1">
+        <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--card)] p-1 shadow-xs">
           {session.sibling_days.map((dk) => {
             const active = dk === session.day_key;
             const label = dk.endsWith('_am') ? 'Turno AM' : dk.endsWith('_pm') ? 'Turno PM' : dk;
@@ -53,8 +64,10 @@ export function SessionHeader({ session, doneSets, totalSets, onSelectDay }: Ses
                 key={dk}
                 type="button"
                 onClick={() => onSelectDay(dk)}
-                className={`min-h-[36px] rounded-lg px-3 text-xs font-medium transition-colors cursor-pointer ${
-                  active ? 'bg-[#10B981]/20 text-[#10B981]' : 'text-[#A1A1AA]'
+                className={`min-h-[36px] rounded-lg px-3.5 text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--muted)] hover:text-[var(--text)]'
                 }`}
               >
                 {label}

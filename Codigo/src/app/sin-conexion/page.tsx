@@ -25,7 +25,7 @@ export default function Offline() {
         Sin conexión · Solo puedes abrir turnos descargados hoy en este dispositivo.
       </p>
       {scope && (
-        <Account id={scope} admin={false}>
+        <Account id={scope} rawId={decodeURIComponent(scope)} name="Atleta" sex="M" admin={false}>
           <TimerProvider>
             <Today />
           </TimerProvider>

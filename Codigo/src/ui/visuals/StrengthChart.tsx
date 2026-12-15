@@ -15,7 +15,7 @@ export function StrengthChart({ series }: StrengthChartProps) {
   const [idx, setIdx] = useState<number>(Math.max(0, real.length - 1));
 
   if (all.length === 0) {
-    return <p className="text-xs text-[#A1A1AA]">Aún no hay sesiones registradas para este ejercicio.</p>;
+    return <p className="text-xs text-[var(--muted)]">Aún no hay sesiones registradas para este ejercicio.</p>;
   }
 
   const values = all.map((p) => p.e1rm);
@@ -53,11 +53,11 @@ export function StrengthChart({ series }: StrengthChartProps) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-[#E4E4E7] truncate">{series.name}</span>
+        <span className="text-xs font-medium text-[var(--text-soft)] truncate">{series.name}</span>
         <SmartDisclosure
           title={series.name}
           trigger={
-            <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] text-[#10B981] tabular-nums">
+            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)] tabular-nums">
               {selPoint.e1rm} kg {isProj ? '(proyectado)' : ''}
             </span>
           }
@@ -83,8 +83,8 @@ export function StrengthChart({ series }: StrengthChartProps) {
           const y = padY + plotH - ((tick - min) / span) * plotH;
           return (
             <g key={tick}>
-              <line x1={padX} y1={y} x2={W - 10} y2={y} stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
-              <text x={padX - 4} y={y + 3} textAnchor="end" fontSize="9" fill="#71717A">
+              <line x1={padX} y1={y} x2={W - 10} y2={y} stroke="var(--border)" strokeWidth="1" />
+              <text x={padX - 4} y={y + 3} textAnchor="end" fontSize="9" fill="var(--faint)">
                 {tick}
               </text>
             </g>
@@ -114,21 +114,21 @@ export function StrengthChart({ series }: StrengthChartProps) {
         )}
 
         {all.map((p, i) => {
-          const pt = coord(i, p.e1rm);
-          const active = i === idx;
+          const { x, y } = coord(i, p.e1rm);
+          const selected = i === idx;
           const color = i >= real.length ? STATE_COLOR.fire : STATE_COLOR.solid;
           return (
-            <circle
-              key={`${p.date}-${i}`}
-              cx={pt.x}
-              cy={pt.y}
-              r={active ? 5 : 3.2}
-              fill={color}
-              stroke="#09090B"
-              strokeWidth="1.5"
-              onClick={() => setIdx(i)}
-              className="cursor-pointer"
-            />
+            <g key={`${p.date}-${i}`} className="cursor-pointer" onClick={() => setIdx(i)}>
+              <circle cx={x} cy={y} r="10" fill="transparent" />
+              <circle
+                cx={x}
+                cy={y}
+                r={selected ? 4.5 : 3}
+                fill={color}
+                stroke={selected ? 'var(--text)' : 'none'}
+                strokeWidth="1.5"
+              />
+            </g>
           );
         })}
       </svg>

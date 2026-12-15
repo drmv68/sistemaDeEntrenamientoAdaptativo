@@ -1,16 +1,17 @@
 'use client';
-import { api } from '@/lib/apiClient';
-import { clearAccountCache } from '@/ui/hooks/useApi';
-import { AdminHash } from '@/ui/features/AdminHash';
-import { Week } from '@/ui/features/Week';
-import { pendingCount } from '@/lib/offlineQueue';
+import { ChevronDown, ChevronUp, Sliders } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { useAccount } from '@/ui/Account';
 import { COPY } from '@/config/copy';
-import type { PlanCardDTO } from '@/types/contracts';
+import { api } from '@/lib/apiClient';
+import { pendingCount } from '@/lib/offlineQueue';
+import type { PlanCardDTO, PlanGoal } from '@/types/contracts';
+import { UI_EVENTS, useAccount } from '@/ui/Account';
 import { CalibrateSheet } from '@/ui/features/CalibrateSheet';
 import { ExcelImporter } from '@/ui/features/ExcelImporter';
+import { GoalPickerSheet } from '@/ui/features/GoalPickerSheet';
 import { PlanCard } from '@/ui/features/PlanCard';
+import { Week } from '@/ui/features/Week';
+import { clearAccountCache } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 
@@ -19,7 +20,9 @@ export default function PlanesPage() {
   const [plans, setPlans] = useState<PlanCardDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [activating, setActivating] = useState<string | null>(null);
+  const [pickGoalFor, setPickGoalFor] = useState<PlanCardDTO | null>(null);
   const [calOpen, setCalOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [msg, setMsg] = useState('');
 
   const loadPlans = useCallback(async () => {
@@ -34,10 +37,14 @@ export default function PlanesPage() {
 
   useEffect(() => {
     void loadPlans();
+    const onGoal = () => void loadPlans();
+    window.addEventListener(UI_EVENTS.goalUpdated, onGoal);
+    return () => window.removeEventListener(UI_EVENTS.goalUpdated, onGoal);
   }, [loadPlans]);
 
   const visible = plans.filter((p) => !p.archived || p.active);
   const archived = plans.filter((p) => p.archived && !p.active);
+
   async function archive(p: PlanCardDTO) {
     if (!p.archived && !confirm('¿Archivar esta versión? Quienes ya la estén usando podrán terminarla.'))
       return;
@@ -48,32 +55,44 @@ export default function PlanesPage() {
     setMsg(res.ok ? (p.archived ? 'Versión restaurada.' : 'Versión archivada.') : res.error.message);
     if (res.ok) await loadPlans();
   }
+
   const manage = (p: PlanCardDTO) =>
     admin && (
-      <button className="min-h-11 px-3 text-xs text-zinc-300" onClick={() => void archive(p)}>
+      <button
+        type="button"
+        className="mt-1 min-h-9 px-2 text-xs text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+        onClick={() => void archive(p)}
+      >
         {p.archived ? 'Restaurar versión' : 'Archivar versión'}
       </button>
     );
 
-  const handleActivate = async (planId: string) => {
+  const requestActivate = (planId: string) => {
     if (pendingCount()) {
       setMsg('Sincroniza primero tus series en Hoy.');
       return;
     }
-    if (plans.some((p) => p.active) && !confirm('¿Cambiar de programa? Conservarás tu historial.')) return;
+    const found = plans.find((p) => p.id === planId);
+    if (found) setPickGoalFor(found);
+  };
+
+  const confirmActivate = async (goal: PlanGoal) => {
+    if (!pickGoalFor) return;
+    const planId = pickGoalFor.id;
     setActivating(planId);
     setMsg('');
     try {
       const result = await api('/api/plans', {
         method: 'PATCH',
-        body: JSON.stringify({ action: 'select', plan_id: planId }),
+        body: JSON.stringify({ action: 'select', plan_id: planId, goal }),
       });
       if (!result.ok) {
         setMsg(result.error.message);
         return;
       }
       clearAccountCache();
-      setMsg('Plan activado. Se conservan tus marcas.');
+      setPickGoalFor(null);
+      setMsg('Plan activado con tu objetivo. Se conserva tu memoria global de fuerza.');
       await loadPlans();
     } finally {
       setActivating(null);
@@ -96,19 +115,22 @@ export default function PlanesPage() {
   };
 
   return (
-    <main className="space-y-4">
+    <main className="space-y-4 animate-fade-up">
       <header className="flex items-center justify-between gap-2">
         <div>
-          <p className="text-xs text-[#A1A1AA]">Banco común</p>
-          <h1 className="text-xl font-semibold tracking-tight">{COPY.nav.planes}</h1>
+          <p className="text-xs text-[var(--muted)]">Banco común</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--text)]">
+            {COPY.nav.planes}
+          </h1>
         </div>
-        <Button variant="ghost" onClick={() => setCalOpen(true)}>
+        <Button variant="ghost" size="sm" onClick={() => setCalOpen(true)}>
+          <Sliders size={14} />
           {COPY.plans.calibrate}
         </Button>
       </header>
 
       {msg && (
-        <p className="rounded-xl border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-2 text-xs text-[#6EE7B7]">
+        <p className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent)]">
           {msg}
         </p>
       )}
@@ -120,10 +142,10 @@ export default function PlanesPage() {
         </div>
       ) : (
         <section className="space-y-3">
-          {!visible.length && <p className="text-sm text-zinc-400">Aún no hay planes publicados.</p>}
+          {!visible.length && <p className="text-sm text-[var(--muted)]">Aún no hay planes publicados.</p>}
           {visible.map((p) => (
             <div key={p.id}>
-              <PlanCard plan={p} loading={activating === p.id} onActivate={handleActivate} />
+              <PlanCard plan={p} loading={activating === p.id} onActivate={requestActivate} />
               {manage(p)}
             </div>
           ))}
@@ -131,19 +153,44 @@ export default function PlanesPage() {
       )}
 
       <Week key={plans.find((p) => p.active)?.id} />
+
       {admin && archived.length > 0 && (
-        <details className="text-sm">
-          <summary>Versiones archivadas ({archived.length})</summary>
-          {archived.map((p) => (
-            <div className="flex items-center justify-between" key={p.id}>
-              <span>{p.title}</span>
-              {manage(p)}
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5 text-sm">
+          <button
+            type="button"
+            onClick={() => setShowArchived((v) => !v)}
+            className="flex w-full items-center justify-between text-xs font-medium text-[var(--muted)] cursor-pointer"
+          >
+            <span>Versiones archivadas ({archived.length})</span>
+            {showArchived ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </button>
+          {showArchived && (
+            <div className="mt-2 space-y-1.5 border-t border-[var(--border)] pt-2">
+              {archived.map((p) => (
+                <div className="flex items-center justify-between text-xs" key={p.id}>
+                  <span className="truncate text-[var(--text-soft)]">{p.title}</span>
+                  {manage(p)}
+                </div>
+              ))}
             </div>
-          ))}
-        </details>
+          )}
+        </div>
       )}
-      {admin && <AdminHash />}
-      {admin && <ExcelImporter onImported={loadPlans} />}
+
+      {admin && (
+        <div id="importar">
+          <ExcelImporter onImported={loadPlans} />
+        </div>
+      )}
+
+      <GoalPickerSheet
+        open={Boolean(pickGoalFor)}
+        planTitle={pickGoalFor?.title ?? ''}
+        isReset={plans.some((p) => p.active)}
+        loading={Boolean(activating)}
+        onClose={() => setPickGoalFor(null)}
+        onConfirm={(g) => void confirmActivate(g)}
+      />
 
       <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />
     </main>

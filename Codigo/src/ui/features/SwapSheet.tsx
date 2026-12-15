@@ -17,23 +17,31 @@ export function SwapSheet({ open, onClose, exerciseName, substitutes, onSwap }: 
   return (
     <BottomSheet open={open} onClose={onClose} title={`Cambiar ${exerciseName}`}>
       <div className="space-y-3">
-        <p className="text-xs text-[#A1A1AA]">
+        <p className="text-xs text-[var(--muted)]">
           {COPY.session.busy}: elige un equivalente directo para este músculo.
         </p>
-        <div className="flex gap-2">
-          {['Solo hoy', 'Siempre en este plan'].map((label, i) => (
-            <button
-              key={i}
-              aria-pressed={permanent === Boolean(i)}
-              className="rounded-xl bg-white/5 p-3 text-xs aria-pressed:bg-emerald-800"
-              onClick={() => setPermanent(Boolean(i))}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="grid grid-cols-2 gap-2">
+          {['Solo hoy', 'Siempre en este plan'].map((label, i) => {
+            const active = permanent === Boolean(i);
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-pressed={active}
+                className={`min-h-[42px] rounded-xl border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+                }`}
+                onClick={() => setPermanent(Boolean(i))}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
         {substitutes.length === 0 ? (
-          <p className="text-xs text-[#71717A]">Este ejercicio no tiene sustitutos configurados.</p>
+          <p className="text-xs text-[var(--faint)]">Este ejercicio no tiene sustitutos configurados.</p>
         ) : (
           <div className="space-y-2">
             {substitutes.map((sub) => (
@@ -49,7 +57,7 @@ export function SwapSheet({ open, onClose, exerciseName, substitutes, onSwap }: 
                 }}
               >
                 <span>{sub.name}</span>
-                <span className="text-xs text-[#10B981]">Usar</span>
+                <span className="text-xs font-semibold text-[var(--accent)]">Usar</span>
               </Button>
             ))}
           </div>

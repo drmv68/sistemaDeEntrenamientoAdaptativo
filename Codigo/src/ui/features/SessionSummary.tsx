@@ -1,7 +1,10 @@
-import { StoryButton } from './StoryButton';
+'use client';
+import { ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { useState } from 'react';
 import type { SessionDTO } from '@/types/contracts';
 import { Card } from '@/ui/primitives/Card';
 import { StatusPill } from '@/ui/primitives/StatusPill';
+import { StoryButton } from './StoryButton';
 
 export function resultText(data: NonNullable<SessionDTO['summary']>) {
   const pct = data.percent;
@@ -18,41 +21,55 @@ export function resultText(data: NonNullable<SessionDTO['summary']>) {
 }
 
 export function SessionSummary({ session, actions }: { session: SessionDTO; actions?: React.ReactNode }) {
+  const [showCalc, setShowCalc] = useState(false);
   const data = session.summary;
   if (!data) return null;
   return (
     <Card state={session.status ?? 'solid'} className="space-y-3" role="status">
-      <div className="flex items-center justify-between gap-1">
-        <h2 className="text-base font-semibold">Entrenamiento completado</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-semibold text-[var(--text)]">Entrenamiento completado</h2>
         {session.status && <StatusPill status={session.status} />}
       </div>
-      <p className="text-sm text-zinc-300">
-        {data.minutes && data.minutes + ' min · '}
+      <p className="text-sm text-[var(--text-soft)]">
+        {data.minutes ? `${data.minutes} min · ` : ''}
         {data.sets} {data.sets === 1 ? 'serie' : 'series'} · {data.exercises}{' '}
         {data.exercises === 1 ? 'ejercicio' : 'ejercicios'}
       </p>
-      <p className={data.percent !== null && data.percent > 0 ? 'text-emerald-300' : 'text-zinc-200'}>
+      <p className={data.percent !== null && data.percent > 0 ? 'text-sm font-medium text-[var(--accent)]' : 'text-sm text-[var(--text-soft)]'}>
         {resultText(data)}
       </p>
       {data.records?.map((n) => (
-        <p className="text-sm text-amber-300" key={n}>
-          ★ Mejor marca reciente · {n}
+        <p
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gold-border)] bg-[var(--gold-bg)] px-3 py-1 text-xs font-semibold text-[var(--gold)]"
+          key={n}
+        >
+          <Sparkles size={13} /> Mejor marca reciente · {n}
         </p>
       ))}
-      <details className="text-xs leading-5 text-zinc-400">
-        <summary>Cómo se calculó</summary>
-        {data.matched > 0 && (
-          <p>
-            Promedio del cambio porcentual de la mejor serie de cada ejercicio en común ({data.matched})
-            frente al {data.reference}. Estimación de Epley con carga y 1–12 repeticiones, sin sumar
-            repeticiones en reserva.
-          </p>
+      <div>
+        <button
+          type="button"
+          onClick={() => setShowCalc((v) => !v)}
+          className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+        >
+          <span>Cómo se calculó</span>
+          {showCalc ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+        {showCalc && (
+          <div className="mt-2 space-y-1.5 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">
+            {data.matched > 0 && (
+              <p>
+                Promedio del cambio porcentual de la mejor serie de cada ejercicio en común ({data.matched})
+                frente al {data.reference}. Estimación de Epley con carga y 1–12 repeticiones.
+              </p>
+            )}
+            <p>
+              Duración entre primera y última serie (omitida en registros sin celular). Las marcas recientes
+              comparan hasta 12 sesiones previas.
+            </p>
+          </div>
         )}
-        <p>
-          Duración entre primera y última serie. Sin porcentaje si faltan series comparables. Las marcas
-          recientes usan hasta 12 muestras anteriores.
-        </p>
-      </details>
+      </div>
       {actions}
       <StoryButton
         session={session}

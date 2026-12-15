@@ -62,7 +62,7 @@ export function StoryButton({ session }: { session: SessionDTO }) {
     <div className="space-y-3">
       <button
         type="button"
-        className="min-h-11 w-full rounded-xl border border-white/15 text-sm font-medium text-emerald-200"
+        className="min-h-11 w-full rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-sm font-medium text-[var(--accent)] cursor-pointer"
         disabled={busy}
         onClick={create}
         aria-expanded={Boolean(file)}
@@ -73,14 +73,14 @@ export function StoryButton({ session }: { session: SessionDTO }) {
         ref={canvas}
         hidden={!file}
         aria-label="Vista previa de la tarjeta de entrenamiento"
-        className="mx-auto aspect-[9/16] w-full max-w-64 rounded-xl border border-white/10"
+        className="mx-auto aspect-[9/16] w-full max-w-64 rounded-xl border border-[var(--border)]"
       />
       {file && (
         <div className="flex gap-2">
           {canShare && (
             <button
               type="button"
-              className="min-h-11 flex-1 rounded-xl bg-emerald-400 px-3 text-sm font-semibold text-black"
+              className="min-h-11 flex-1 rounded-xl bg-[var(--accent)] px-3 text-sm font-semibold text-[var(--accent-text)] cursor-pointer"
               onClick={share}
             >
               Compartir imagen
@@ -88,7 +88,7 @@ export function StoryButton({ session }: { session: SessionDTO }) {
           )}
           <button
             type="button"
-            className="min-h-11 flex-1 rounded-xl bg-white/10 px-3 text-sm font-medium"
+            className="min-h-11 flex-1 rounded-xl bg-[var(--surface)] border border-[var(--border)] px-3 text-sm font-medium text-[var(--text)] cursor-pointer"
             onClick={download}
           >
             Guardar PNG
@@ -96,7 +96,7 @@ export function StoryButton({ session }: { session: SessionDTO }) {
         </div>
       )}
       {note && (
-        <p role="status" className="text-xs text-zinc-400">
+        <p role="status" className="text-xs text-[var(--muted)]">
           {note}
         </p>
       )}

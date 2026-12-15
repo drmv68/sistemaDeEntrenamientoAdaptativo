@@ -34,7 +34,7 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="absolute inset-0 bg-black/70 backdrop-blur-[2px] transition-opacity duration-200"
+        className="absolute inset-0 bg-black/55 backdrop-blur-[3px] transition-opacity duration-200"
       />
       <div
         role="dialog"
@@ -52,11 +52,11 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
           setDragY(0);
           startY.current = null;
         }}
-        style={{ transform: `translateY(${dragY}px)` }}
-        className="relative z-10 w-full max-w-md max-h-[70vh] overflow-y-auto rounded-t-3xl border-t border-white/10 bg-[#18181D] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] transition-transform duration-200 ease-out"
+        style={{ transform: `translateY(${dragY}px)`, boxShadow: 'var(--shadow-float)' }}
+        className="relative z-10 w-full max-w-md max-h-[82vh] overflow-y-auto rounded-t-3xl border-t border-[var(--border-hi)] bg-[var(--card)] text-[var(--text)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] transition-transform duration-200 ease-out"
       >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
-        {title && <h3 className="mb-2 text-sm font-semibold text-[#F4F4F5]">{title}</h3>}
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border-hi)]" aria-hidden="true" />
+        {title && <h3 className="font-display mb-3 text-base font-semibold text-[var(--text)]">{title}</h3>}
         {children}
       </div>
     </div>,

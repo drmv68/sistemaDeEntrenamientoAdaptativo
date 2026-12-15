@@ -36,7 +36,8 @@ export function Popover({ open, onClose, onMouseEnter, onMouseLeave, children }:
       role="dialog"
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className="absolute left-0 top-full z-40 mt-2 w-72 max-w-[85vw] rounded-2xl border border-white/10 bg-[#18181D]/95 p-4 shadow-2xl backdrop-blur-md transition duration-150 ease-out"
+      style={{ boxShadow: 'var(--shadow-float)' }}
+      className="absolute left-0 top-full z-40 mt-2 w-72 max-w-[85vw] rounded-2xl border border-[var(--border-hi)] bg-[var(--card)] text-[var(--text)] p-4 backdrop-blur-md transition duration-150 ease-out"
     >
       {children}
     </div>

@@ -22,7 +22,11 @@ export function NutritionCard({ nutrition, lastKg = 78, onLogWeight }: Nutrition
       <div className="flex items-center justify-between">
         <SmartDisclosure
           title={COPY.progress.weight}
-          trigger={<h2 className="text-sm font-semibold underline decoration-white/15 underline-offset-4">{COPY.progress.weight}</h2>}
+          trigger={
+            <h2 className="text-sm font-semibold text-[var(--text)] underline decoration-[var(--border-hi)] underline-offset-4">
+              {COPY.progress.weight}
+            </h2>
+          }
           simple={() => <p>{nutrition.message}</p>}
           tech={() => (
             <p>
@@ -32,20 +36,23 @@ export function NutritionCard({ nutrition, lastKg = 78, onLogWeight }: Nutrition
           )}
         />
         {nutrition.rate_kg_week !== null && (
-          <span className="text-xs font-medium tabular-nums text-[#10B981]">
+          <span className="text-xs font-semibold tabular-nums text-[var(--accent)]">
             {nutrition.rate_kg_week >= 0 ? `+${nutrition.rate_kg_week}` : nutrition.rate_kg_week} kg/sem
           </span>
         )}
       </div>
 
-      <p className="text-xs text-[#A1A1AA]">{nutrition.message}</p>
+      <p className="text-xs text-[var(--muted)]">{nutrition.message}</p>
 
       {nutrition.weekly_avg.length > 0 && (
         <div className="flex items-end gap-2 pt-1">
           {nutrition.weekly_avg.slice(-6).map((w) => (
-            <div key={w.week} className="flex-1 rounded-xl bg-black/30 p-2 text-center border border-white/[0.05]">
-              <p className="text-[10px] text-[#71717A]">S{w.week}</p>
-              <p className="text-xs font-semibold tabular-nums text-[#F4F4F5]">{w.kg}</p>
+            <div
+              key={w.week}
+              className="flex-1 rounded-xl bg-[var(--surface)] p-2 text-center border border-[var(--border)]"
+            >
+              <p className="text-[10px] text-[var(--faint)]">S{w.week}</p>
+              <p className="text-xs font-semibold tabular-nums text-[var(--text)]">{w.kg}</p>
             </div>
           ))}
         </div>

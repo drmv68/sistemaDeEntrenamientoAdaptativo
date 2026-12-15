@@ -21,8 +21,8 @@ export function HelpDot({ open, onClick, label = 'Ver detalle técnico' }: HelpD
       <span
         className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs font-semibold transition-colors duration-150 ${
           open
-            ? 'border-[#10B981]/60 bg-[#10B981]/20 text-[#10B981]'
-            : 'border-white/15 bg-white/5 text-[#A1A1AA] hover:text-[#F4F4F5]'
+            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
+            : 'border-[var(--border-hi)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
         }`}
       >
         ?

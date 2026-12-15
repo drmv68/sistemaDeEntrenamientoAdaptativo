@@ -1,10 +1,12 @@
 'use client';
+import { Activity, ChevronDown, ChevronUp, Flame, Scale } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { shortChip } from '@/lib/workoutDisplay';
 import { COPY } from '@/config/copy';
 import { dayLabelFor, todayBogota } from '@/lib/calendar';
 import { enqueue, flush, initOfflineSync } from '@/lib/offlineQueue';
+import { shortChip } from '@/lib/workoutDisplay';
 import type { ProgressDTO } from '@/types/contracts';
+import { useAccount } from '@/ui/Account';
 import { NutritionCard } from '@/ui/features/NutritionCard';
 import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
@@ -14,9 +16,16 @@ import { BodyMapSVG } from '@/ui/visuals/BodyMapSVG';
 import { StreakCalendar } from '@/ui/visuals/StreakCalendar';
 import { StrengthChart } from '@/ui/visuals/StrengthChart';
 
+type Tab = 'cuerpo' | 'fuerza' | 'ritmo';
+
 export default function ProgresoPage() {
+  const { sex } = useAccount();
   const { data: progress, loading, error, mutate, refetch } = useApi<ProgressDTO>('/api/progress');
+  const [tab, setTab] = useState<Tab>('cuerpo');
   const [notice, setNotice] = useState('');
+  const [selectedEx, setSelectedEx] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+
   useEffect(
     () =>
       initOfflineSync((result) => {
@@ -25,15 +34,13 @@ export default function ProgresoPage() {
       }),
     [refetch],
   );
-  const [selectedEx, setSelectedEx] = useState(0);
 
   if (loading && !progress) {
     return (
       <main className="space-y-4">
         <Skeleton className="h-12" />
         <Skeleton className="h-20" />
-        <Skeleton className="h-56" />
-        <Skeleton className="h-44" />
+        <Skeleton className="h-64" />
       </main>
     );
   }
@@ -50,7 +57,6 @@ export default function ProgresoPage() {
   }
 
   const currentSeries = progress.strength[selectedEx] ?? progress.strength[0];
-
   const insight = progress.insights;
   const analysis = currentSeries?.analysis;
   const stats = [
@@ -88,135 +94,212 @@ export default function ProgresoPage() {
     }
   };
 
+  const tabs: { id: Tab; label: string; Icon: typeof Activity }[] = [
+    { id: 'cuerpo', label: 'Cuerpo', Icon: Flame },
+    { id: 'fuerza', label: 'Fuerza', Icon: Activity },
+    { id: 'ritmo', label: 'Peso y ritmo', Icon: Scale },
+  ];
+
   return (
-    <main className="space-y-4">
-      <header>
-        <p className="text-xs text-[#A1A1AA]">Resumen y proyección</p>
-        <h1 className="text-xl font-semibold tracking-tight">{COPY.nav.progreso}</h1>
+    <main className="space-y-4 animate-fade-up">
+      <header className="space-y-3">
+        <div>
+          <p className="text-xs text-[var(--muted)]">Resumen y proyección</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--text)]">
+            {COPY.nav.progreso}
+          </h1>
+        </div>
+
+        {/* Sub-vistas para cero saturación */}
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-1">
+          {tabs.map(({ id, label, Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-medium transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-xs'
+                    : 'text-[var(--muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Icon size={14} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
       </header>
 
       <section className="grid grid-cols-4 gap-2">
         {stats.map((s) => (
           <Card key={s.label} className="p-3 text-center">
-            <p className="text-base font-semibold tabular-nums">{s.value}</p>
-            <p className="text-[10px] text-[#A1A1AA]">{s.label}</p>
+            <p className="text-base font-semibold tabular-nums text-[var(--text)]">{s.value}</p>
+            <p className="text-[10px] text-[var(--muted)]">{s.label}</p>
           </Card>
         ))}
       </section>
 
-      <Card className="space-y-3">
-        <h2 className="text-sm font-semibold">{COPY.progress.body}</h2>
-        <BodyMapSVG volume={progress.volume} />
-      </Card>
+      {tab === 'cuerpo' && (
+        <div className="space-y-4 animate-fade-up">
+          <Card className="space-y-3">
+            <h2 className="text-sm font-semibold text-[var(--text)]">{COPY.progress.body}</h2>
+            <BodyMapSVG volume={progress.volume} sex={sex} />
+          </Card>
 
-      <Card className="space-y-3">
-        <h2 className="text-sm font-semibold">{COPY.progress.streak}</h2>
-        <StreakCalendar streak={progress.streak} />
-      </Card>
+          <Card className="space-y-3">
+            <h2 className="text-sm font-semibold text-[var(--text)]">{COPY.progress.streak}</h2>
+            <StreakCalendar streak={progress.streak} />
+          </Card>
+        </div>
+      )}
 
-      {progress.fatigue?.map((signal) => (
-        <Card key={signal.date + signal.day} className="space-y-1.5 text-xs leading-5 text-zinc-300">
-          <h2 className="text-sm font-medium text-amber-200">
-            Posible fatiga al final · {dayLabelFor(signal.date, signal.day)}
-          </h2>
-          <p>
-            En las dos últimas comparaciones, la fuerza estimada de los dos ejercicios finales bajó más del 5
-            % ({signal.previous} % y {signal.late} %).
-          </p>
-          <p>
-            Última sesión · {signal.date} · Los dos primeros variaron {signal.early} %. Revisa el descanso y
-            el orden de los ejercicios.
-          </p>
-        </Card>
-      ))}
-      {currentSeries && (
-        <Card className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">{COPY.progress.strength}</h2>
-            {progress.strength.length > 1 && (
-              <div className="flex min-w-0 gap-1 overflow-x-auto whitespace-nowrap">
-                {progress.strength.map((st, i) => (
-                  <button
-                    key={st.ex_id}
-                    title={st.name}
-                    aria-label={st.name}
-                    aria-pressed={i === selectedEx}
-                    type="button"
-                    onClick={() => setSelectedEx(i)}
-                    className={`min-h-10 shrink-0 rounded-full px-2.5 py-1 text-[11px] border cursor-pointer ${
-                      i === selectedEx ? 'border-[#10B981] text-[#10B981]' : 'border-white/10 text-[#A1A1AA]'
-                    }`}
-                  >
-                    {shortChip(st.name)}
-                  </button>
-                ))}
+      {tab === 'fuerza' && (
+        <div className="space-y-4 animate-fade-up">
+          {progress.fatigue?.map((signal) => (
+            <Card key={signal.date + signal.day} state="fire" className="space-y-1.5 text-xs leading-5">
+              <h2 className="text-sm font-semibold text-[var(--gold)]">
+                Posible fatiga al final · {dayLabelFor(signal.date, signal.day)}
+              </h2>
+              <p className="text-[var(--text-soft)]">
+                En las dos últimas sesiones comparables, la fuerza estimada de los dos ejercicios finales bajó más del 5 % ({signal.previous} % y {signal.late} %).
+              </p>
+              <p className="text-[var(--muted)]">
+                Última sesión · {signal.date} · Los dos primeros variaron {signal.early} %. Revisa el descanso o considera dividir el turno.
+              </p>
+            </Card>
+          ))}
+
+          {currentSeries ? (
+            <Card className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[var(--text)]">{COPY.progress.strength}</h2>
+                {progress.strength.length > 1 && (
+                  <div className="flex min-w-0 gap-1.5 overflow-x-auto pb-1 whitespace-nowrap">
+                    {progress.strength.map((st, i) => (
+                      <button
+                        key={st.ex_id}
+                        title={st.name}
+                        aria-label={st.name}
+                        aria-pressed={i === selectedEx}
+                        type="button"
+                        onClick={() => {
+                          setSelectedEx(i);
+                          setHistoryOpen(false);
+                        }}
+                        className={`min-h-[36px] shrink-0 rounded-full px-3 py-1 text-[11px] font-medium border cursor-pointer transition-colors ${
+                          i === selectedEx
+                            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+                        }`}
+                      >
+                        {shortChip(st.name)}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <StrengthChart key={currentSeries.ex_id} series={currentSeries} />
-          {analysis && (
-            <div className="text-xs leading-5 text-zinc-400">
-              <p>
-                Confianza orientativa · {analysis.confidence} ({analysis.count} registros)
-              </p>
-              {analysis.mae !== null && (
-                <p>
-                  Error medio histórico · {analysis.mae} kg · {analysis.trend ? 'Tendencia' : 'Última marca'}
-                </p>
+
+              <StrengthChart key={currentSeries.ex_id} series={currentSeries} />
+
+              {analysis && (
+                <div className="space-y-1 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">
+                  <p>
+                    <strong className="text-[var(--text)]">Confianza:</strong> {analysis.confidence} ({analysis.count} registros)
+                  </p>
+                  {analysis.mae !== null && (
+                    <p>
+                      Error medio histórico · {analysis.mae} kg · {analysis.trend ? 'Tendencia activa' : 'Última marca'}
+                    </p>
+                  )}
+                  {analysis.stable && <p>Fuerza estable en las últimas cuatro sesiones (variación ≤ 2 %).</p>}
+                  {analysis.declining && (
+                    <p className="text-[var(--gold)]">
+                      Dos descensos seguidos. Revisa descanso, técnica y contexto de esas sesiones.
+                    </p>
+                  )}
+                </div>
               )}
-              {analysis.stable && (
-                <p>Fuerza estable en las últimas cuatro sesiones (variación de hasta 2 %).</p>
+
+              <button
+                type="button"
+                onClick={() => setHistoryOpen((v) => !v)}
+                className="flex w-full items-center justify-between rounded-xl bg-[var(--surface)] px-3 py-2.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+              >
+                <span>Historial de fuerza estimada · {shortChip(currentSeries.name)}</span>
+                {historyOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
+
+              {historyOpen && (
+                <div className="space-y-1 rounded-xl border border-[var(--border)] bg-[var(--surface-inset)] p-3 text-xs tabular-nums">
+                  {currentSeries.points
+                    .slice()
+                    .reverse()
+                    .map((p, i) => (
+                      <div key={i} className="flex items-center justify-between py-0.5 text-[var(--text-soft)]">
+                        <span>{p.date}</span>
+                        <span className="font-semibold text-[var(--accent)]">{p.e1rm} kg</span>
+                      </div>
+                    ))}
+                </div>
               )}
-              {analysis.declining && (
-                <p>Dos descensos seguidos. Revisa la técnica y el contexto de esas sesiones.</p>
-              )}
-            </div>
+            </Card>
+          ) : (
+            <Card className="py-8 text-center text-xs text-[var(--muted)]">
+              Registra tus primeras sesiones para ver tu curva de fuerza proyectada.
+            </Card>
           )}
-          <details className="text-xs text-zinc-400">
-            <summary>Historial de fuerza estimada · {currentSeries.name}</summary>
-            {currentSeries.points
-              .slice()
-              .reverse()
-              .map((p, i) => (
-                <p className="py-1" key={i}>
-                  {p.date} · {p.e1rm} kg
-                </p>
-              ))}
-          </details>
-        </Card>
+        </div>
       )}
 
-      {insight && (
-        <Card className="space-y-2 text-sm">
-          <h2 className="font-semibold">Tu ritmo de entrenamiento</h2>
-          {insight.adherence !== null && <p>{insight.adherence} % de los turnos programados hasta hoy</p>}
-          {insight.shifts
-            .filter((t) => t.sessions)
-            .map((t) => (
-              <p key={t.turn}>
-                {t.turn} · {t.sessions} sesiones · {t.fire} On Fire
-              </p>
-            ))}
-          {insight.recent > 0 && (
-            <p>
-              Cansancio en {insight.tired} de tus últimas {insight.recent} sesiones
-            </p>
+      {tab === 'ritmo' && (
+        <div className="space-y-4 animate-fade-up">
+          <NutritionCard nutrition={progress.nutrition} onLogWeight={(kg) => void handleLogWeight(kg)} />
+
+          {insight && (
+            <Card className="space-y-2.5 text-sm">
+              <h2 className="font-semibold text-[var(--text)]">Tu ritmo de entrenamiento</h2>
+              {insight.adherence !== null && (
+                <div className="flex items-center justify-between rounded-xl bg-[var(--surface)] px-3 py-2 text-xs">
+                  <span className="text-[var(--muted)]">Constancia acumulada</span>
+                  <span className="font-semibold text-[var(--accent)]">{insight.adherence} %</span>
+                </div>
+              )}
+              {insight.shifts
+                .filter((t) => t.sessions)
+                .map((t) => (
+                  <div
+                    key={t.turn}
+                    className="flex items-center justify-between rounded-xl bg-[var(--surface)] px-3 py-2 text-xs"
+                  >
+                    <span className="text-[var(--text-soft)]">Turno {t.turn}</span>
+                    <span className="text-[var(--muted)]">
+                      {t.sessions} sesiones · <strong className="text-[var(--gold)]">{t.fire} On Fire</strong>
+                    </span>
+                  </div>
+                ))}
+              {insight.recent > 0 && (
+                <p className="text-xs text-[var(--muted)]">
+                  Cansancio en {insight.tired} de tus últimas {insight.recent} sesiones.
+                </p>
+              )}
+              {insight.interval !== null && (
+                <p className="text-xs text-[var(--muted)]">
+                  Tiempo real entre series del mismo peso: mediana de <strong className="text-[var(--text)]">{insight.interval} s</strong> (incluye ejecución y descanso).
+                </p>
+              )}
+            </Card>
           )}
-          {insight.interval !== null && (
-            <p className="text-xs text-zinc-400">
-              Cuando mantuviste las repeticiones al mismo peso, la mediana entre registros fue{' '}
-              {insight.interval} s. Incluye la ejecución.
-            </p>
-          )}
-        </Card>
+        </div>
       )}
-      <a href="/api/progress?export=1" download className="block py-3 text-center text-sm text-emerald-300">
-        Descargar historial CSV
-      </a>
-      <p className="text-xs" role="status">
-        {notice}
-      </p>
-      <NutritionCard nutrition={progress.nutrition} onLogWeight={(kg) => void handleLogWeight(kg)} />
+
+      {notice && (
+        <p className="text-center text-xs text-[var(--accent)]" role="status">
+          {notice}
+        </p>
+      )}
     </main>
   );
 }

@@ -72,9 +72,9 @@ export function SmartDisclosure({
   };
 
   const body = () => (
-    <div className="space-y-2 text-sm text-[#F4F4F5]">
+    <div className="space-y-2 text-sm text-[var(--text)]">
       <div className="flex items-start justify-between gap-3">
-        <div className="leading-relaxed text-[#E4E4E7]">{simple()}</div>
+        <div className="leading-relaxed text-[var(--text-soft)]">{simple()}</div>
         {tech && <HelpDot open={techOpen} onClick={() => setTechOpen((v) => !v)} />}
       </div>
       {tech && <TechAccordion open={techOpen}>{tech}</TechAccordion>}

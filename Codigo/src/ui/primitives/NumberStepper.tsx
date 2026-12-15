@@ -59,12 +59,12 @@ export function NumberStepper({
   };
 
   const btnCls =
-    'flex h-11 w-11 items-center justify-center rounded-xl bg-white/[0.06] text-lg font-semibold text-[#F4F4F5] active:scale-95 transition-transform duration-150 select-none cursor-pointer touch-manipulation';
+    'flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface)] text-lg font-semibold text-[var(--text)] hover:bg-[var(--surface-hi)] active:scale-95 transition-transform duration-150 select-none cursor-pointer touch-manipulation';
 
   return (
     <div className="flex flex-col items-center gap-1">
-      {label && <span className="text-[11px] text-[#A1A1AA]">{label}</span>}
-      <div className="inline-flex items-center gap-1.5 rounded-2xl bg-black/30 p-1 border border-white/[0.06]">
+      {label && <span className="text-[11px] text-[var(--muted)]">{label}</span>}
+      <div className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--surface-inset)] p-1 border border-[var(--border)]">
         <button
           type="button"
           aria-label={`Restar ${label ?? ''}`}
@@ -76,9 +76,9 @@ export function NumberStepper({
         >
           −
         </button>
-        <div className="min-w-[54px] px-1 text-center font-semibold tabular-nums text-[#F4F4F5]">
+        <div className="min-w-[54px] px-1 text-center font-semibold tabular-nums text-[var(--text)]">
           <span className="text-base">{value}</span>
-          {unit && <span className="ml-0.5 text-xs text-[#A1A1AA]">{unit}</span>}
+          {unit && <span className="ml-0.5 text-xs text-[var(--muted)]">{unit}</span>}
         </div>
         <button
           type="button"

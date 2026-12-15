@@ -14,13 +14,12 @@ export function StreakCalendar({ streak }: StreakCalendarProps) {
     streak[streak.length - 1] ?? null,
   );
 
-  // Agrupamos en 12 columnas de 7 días (84 días)
   const cells = streak.slice(-84);
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3 text-[11px] text-[#A1A1AA]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3 text-[11px] text-[var(--muted)]">
           {(['fire', 'solid', 'tired', 'rest'] as const).map((k) => (
             <span key={k} className="inline-flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: STATE_COLOR[k] }} />
@@ -33,7 +32,7 @@ export function StreakCalendar({ streak }: StreakCalendarProps) {
           <SmartDisclosure
             title={selected.date}
             trigger={
-              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] text-[#E4E4E7]">
+              <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] text-[var(--text-soft)]">
                 {selected.date} · {COPY.status[selected.status]}
               </span>
             }
@@ -42,9 +41,7 @@ export function StreakCalendar({ streak }: StreakCalendarProps) {
                 {selected.date}: {COPY.statusHint[selected.status]}
               </p>
             )}
-            tech={() => (
-              <p>Estado clasificado: {selected.status} (últimos 84 días en ventana móvil).</p>
-            )}
+            tech={() => <p>Estado clasificado: {selected.status} (últimos 84 días en ventana móvil).</p>}
           />
         )}
       </div>
@@ -59,7 +56,7 @@ export function StreakCalendar({ streak }: StreakCalendarProps) {
               aria-label={`${c.date} ${COPY.status[c.status]}`}
               onClick={() => setSelected(c)}
               className={`h-3 w-3 rounded-[3px] transition-transform duration-150 cursor-pointer ${
-                active ? 'ring-1 ring-white scale-110' : 'hover:scale-110'
+                active ? 'ring-1 ring-[var(--text)] scale-110' : 'hover:scale-110'
               }`}
               style={{ backgroundColor: STATE_COLOR[c.status] }}
             />

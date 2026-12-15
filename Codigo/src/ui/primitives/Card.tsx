@@ -19,9 +19,12 @@ export function Card({
   const accent = state ? STATE_COLOR[state] : undefined;
   return (
     <div
-      className={`rounded-2xl border border-white/[0.07] p-4 ${elevated ? 'bg-[#18181D]' : 'bg-[#121216]'} ${className}`}
+      className={`rounded-2xl border border-[var(--border)] p-4 transition-colors duration-200 ${
+        elevated ? 'bg-[var(--card-hi)]' : 'bg-[var(--card)]'
+      } ${className}`}
       style={{
-        ...(accent ? { borderLeftWidth: 2, borderLeftColor: accent } : {}),
+        boxShadow: 'var(--shadow-card)',
+        ...(accent ? { borderLeftWidth: 3, borderLeftColor: accent } : {}),
         ...style,
       }}
       {...rest}

@@ -6,19 +6,19 @@ export function RecoveryLight({ session }: { session: SessionDTO }) {
   const light = recoveryLight(session.checkin ?? session.morning_checkin);
   if (!light)
     return optional ? (
-      <p className="text-xs text-zinc-400">
+      <p className="text-xs text-[var(--muted)]">
         Turno PM opcional · Registra cómo te sientes para revisar tu recuperación.
       </p>
     ) : null;
   const good = light.color === 'green';
   const style = good
-    ? 'bg-emerald-400/10 text-emerald-300'
+    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
     : light.color === 'red'
-      ? 'bg-rose-400/10 text-rose-300'
-      : 'bg-amber-400/10 text-amber-200';
+      ? 'border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]'
+      : 'border-[var(--gold-border)] bg-[var(--gold-bg)] text-[var(--gold)]';
   return (
-    <div role="status" className={'rounded-xl px-4 py-3 text-xs leading-5 ' + style}>
-      <p className="font-medium">
+    <div role="status" className={`rounded-2xl border px-4 py-3 text-xs leading-5 ${style}`}>
+      <p className="font-semibold">
         ●{' '}
         {good
           ? 'Recuperación favorable'
@@ -27,7 +27,7 @@ export function RecoveryLight({ session }: { session: SessionDTO }) {
             : 'Recuperación parcial'}
         {!session.checkin && session.morning_checkin ? ' · registro AM' : ''}
       </p>
-      {!good && <p>{light.reasons.join(' · ')}</p>}
+      {!good && <p className="opacity-90">{light.reasons.join(' · ')}</p>}
       {optional && (
         <p>Turno PM opcional · {good ? 'Cumples los tres criterios.' : 'Hoy conviene descansar.'}</p>
       )}

@@ -28,7 +28,7 @@ export function ProgressRing({
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="rgba(255,255,255,0.08)"
+          stroke="var(--border-hi)"
           strokeWidth={stroke}
         />
         <circle
@@ -45,7 +45,7 @@ export function ProgressRing({
         />
       </svg>
       {label && (
-        <span className="absolute text-[10px] font-semibold tabular-nums text-[#F4F4F5]">
+        <span className="absolute text-[10px] font-semibold tabular-nums text-[var(--text)]">
           {label}
         </span>
       )}

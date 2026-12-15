@@ -15,7 +15,7 @@ export function TechAccordion({ open, children }: TechAccordionProps) {
     >
       <div className="overflow-hidden">
         {open && (
-          <div className="rounded-xl border border-white/[0.06] bg-black/35 p-3 font-mono text-xs leading-relaxed text-[#A1A1AA]">
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-inset)] p-3 font-mono text-xs leading-relaxed text-[var(--muted)]">
             {children()}
           </div>
         )}

@@ -89,30 +89,30 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
   }
 
   return (
-    <Card elevated className="space-y-4">
+    <Card elevated id="importar" className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">{COPY.plans.import}</h2>
+        <h2 className="text-sm font-semibold text-[var(--text)]">{COPY.plans.import}</h2>
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="text-xs text-[#A1A1AA] cursor-pointer"
+          className="text-xs text-[var(--muted)] cursor-pointer"
         >
           Cerrar
         </button>
       </div>
 
       {spec && (
-        <div className="space-y-2 rounded-xl border border-white/[0.06] bg-black/35 p-3 text-xs">
-          <p className="font-medium text-[#E4E4E7]">Tu Excel debe tener estas 3 hojas:</p>
+        <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-inset)] p-3 text-xs text-[var(--muted)]">
+          <p className="font-medium text-[var(--text)]">Tu Excel debe tener estas 3 hojas:</p>
           <p>
-            Para hacer opcional el jueves por la tarde, añade en META la clave <code>turnos_opcionales</code>{' '}
-            con valor <code>jue_pm</code> o escribe <code>4:jue_pm?</code> en horario. En RUTINA usa{' '}
-            <code>jue_pm</code> sin el signo.
+            Para hacer opcional un turno (ej. jueves tarde), añade en META la clave{' '}
+            <code>turnos_opcionales</code> con valor <code>jue_pm</code> o escribe <code>4:jue_pm?</code> en
+            horario. En RUTINA usa <code>jue_pm</code> sin el signo.
           </p>
           {spec.sheets.map((s) => (
             <div key={s.name} className="space-y-0.5">
-              <p className="font-semibold text-[#10B981]">{s.name}</p>
-              <p className="text-[11px] text-[#A1A1AA] break-words">{s.columns.join(' · ')}</p>
+              <p className="font-semibold text-[var(--accent)]">{s.name}</p>
+              <p className="text-[11px] text-[var(--muted)] break-words">{s.columns.join(' · ')}</p>
             </div>
           ))}
         </div>
@@ -121,7 +121,7 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
       <div className="flex flex-col gap-2">
         <a
           href="/api/plans?template=download"
-          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-xs font-medium text-[#F4F4F5] hover:bg-white/10"
+          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-hi)]"
         >
           {COPY.plans.template} (.xlsx)
         </a>
@@ -129,7 +129,7 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
         <Button variant="ghost" disabled={busy} onClick={sync}>
           Revisar Excel del despliegue
         </Button>
-        <label className="inline-flex min-h-[46px] cursor-pointer items-center justify-center rounded-xl bg-[#10B981] px-4 text-sm font-semibold text-[#09090B]">
+        <label className="inline-flex min-h-[46px] cursor-pointer items-center justify-center rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-text)]">
           <span>{busy ? 'Validando...' : 'Subir archivo Excel'}</span>
           <input type="file" accept=".xlsx,.xls" disabled={busy} onChange={handleFile} className="hidden" />
         </label>
@@ -139,13 +139,13 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
         <div
           className={`rounded-xl border p-3 text-xs ${
             status.ok
-              ? 'border-[#10B981]/35 bg-[#10B981]/10 text-[#6EE7B7]'
-              : 'border-[#EF4444]/35 bg-[#EF4444]/10 text-[#FCA5A5]'
+              ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
+              : 'border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]'
           }`}
         >
           <p>{status.text}</p>
           {status.warnings && status.warnings.length > 0 && (
-            <ul className="mt-1 list-disc pl-4 text-[#FCD34D]">
+            <ul className="mt-1 list-disc pl-4 text-[var(--gold)]">
               {status.warnings.slice(0, 4).map((w, i) => (
                 <li key={i}>{w}</li>
               ))}
