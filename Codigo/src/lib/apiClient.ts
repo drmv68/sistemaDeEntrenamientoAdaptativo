@@ -1,8 +1,17 @@
 import type { ApiResult } from '@/types/contracts';
 
 export let account = '';
+const listeners = new Set<() => void>();
+export function subscribeAccount(fn: () => void) {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
 export function setAccount(scope: string) {
+  if (account === scope) return;
   account = scope;
+  listeners.forEach((fn) => fn());
 }
 
 const REQUEST_TIMEOUT_MS = 8000;

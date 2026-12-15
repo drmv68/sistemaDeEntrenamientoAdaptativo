@@ -132,9 +132,7 @@ function applyOverride(
     ...(ov.rest_s !== undefined ? { rest_s: ov.rest_s } : {}),
   };
   const changed =
-    effective.sets !== item.sets ||
-    effective.rep_min !== item.rep_min ||
-    effective.rep_max !== item.rep_max;
+    effective.sets !== item.sets || effective.rep_min !== item.rep_min || effective.rep_max !== item.rep_max;
   return {
     effective,
     ...(changed
@@ -195,7 +193,8 @@ async function loadActiveContext(
   }
   if (date < plan_start_date || date > todayBogota())
     throw new AppError('invalid_date', 'Fecha fuera del plan.');
-  const turn = (preferredDayKey ? resolved.find((t) => t.key === preferredDayKey) : resolved[0]) ?? resolved[0]!;
+  const turn =
+    (preferredDayKey ? resolved.find((t) => t.key === preferredDayKey) : resolved[0]) ?? resolved[0]!;
   const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
 
   return { user, plan, week: rawWeek, siblingDays, turn, dayKey: turn.key, overrides, goal };
@@ -320,8 +319,7 @@ export const sessionService = {
       };
     }
 
-    const turn =
-      (opts?.dayKey ? resolved.find((t) => t.key === opts.dayKey) : resolved[0]) ?? resolved[0]!;
+    const turn = (opts?.dayKey ? resolved.find((t) => t.key === opts.dayKey) : resolved[0]) ?? resolved[0]!;
     const dayKey = turn.key;
     const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
 
@@ -375,9 +373,9 @@ export const sessionService = {
       summary,
       correctable: Boolean(
         log?.log_obj.prior &&
-          summary &&
-          isLogEditable(log) &&
-          user.state_obj.receipts?.at(-1) === (log.log_obj.receipt ?? log.id),
+        summary &&
+        isLogEditable(log) &&
+        user.state_obj.receipts?.at(-1) === (log.log_obj.receipt ?? log.id),
       ),
       checkin: log?.log_obj.reported ? log.log_obj.checkin : undefined,
       run_id: user.state_obj.run_id ?? plan.id,
@@ -392,12 +390,15 @@ export const sessionService = {
     input: { date?: string; run_id?: string; day_key: string; set: SetLog },
   ): Promise<{ ok: true }> {
     const date = input.date ?? todayBogota();
-    const { user, plan, week, turn, overrides, goal } = await loadActiveContext(userId, date, input.day_key);
+    const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
+      loadActiveContext(userId, date, input.day_key),
+      userRepo.getLogs(userId, { date }),
+      userRepo.getExercises(),
+    ]);
     if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
       throw new AppError('changed_plan', 'El registro pertenece a otro ciclo.', 409);
     }
 
-    const logs = await userRepo.getLogs(userId, { date });
     const existing = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
     );
@@ -422,7 +423,7 @@ export const sessionService = {
           user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until),
         ),
       existing,
-      await userRepo.getExercises(),
+      exercises,
       overrides,
       goal,
     );
@@ -566,11 +567,18 @@ export const sessionService = {
     const today = todayBogota();
     const date = input.date ?? today;
     if (mondayOfWeek(date) !== mondayOfWeek(today) || date > today) {
-      throw new AppError('invalid_date', 'Solo puedes registrar sesiones de hoy o días pasados de esta semana.', 400);
+      throw new AppError(
+        'invalid_date',
+        'Solo puedes registrar sesiones de hoy o días pasados de esta semana.',
+        400,
+      );
     }
 
-    const { user, plan, week, turn, overrides, goal } = await loadActiveContext(userId, date, input.day_key);
-    const logs = await userRepo.getLogs(userId, { date });
+    const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
+      loadActiveContext(userId, date, input.day_key),
+      userRepo.getLogs(userId, { date }),
+      userRepo.getExercises(),
+    ]);
     const existing = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
     );
@@ -578,11 +586,23 @@ export const sessionService = {
       throw new AppError('already_closed', 'Esa sesión ya fue completada.', 409);
     }
 
-    const exercises = await userRepo.getExercises();
     const isDeload =
       plan.plan_obj.deload_weeks.includes(week) ||
-      Boolean(user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until));
-    const items = buildSessionItems(user, plan, week, turn, date, isDeload, existing, exercises, overrides, goal);
+      Boolean(
+        user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until),
+      );
+    const items = buildSessionItems(
+      user,
+      plan,
+      week,
+      turn,
+      date,
+      isDeload,
+      existing,
+      exercises,
+      overrides,
+      goal,
+    );
     if (!items.length) throw new AppError('no_items', 'No hay ejercicios en este turno.', 400);
 
     const adjMap = new Map((input.adjustments ?? []).map((a) => [a.ex_id, a]));
@@ -685,12 +705,15 @@ export const sessionService = {
     correction?: SetLog,
   ): Promise<{ status: Readiness; next: { deload_triggered: boolean; message: string } }> {
     const date = input.date ?? todayBogota();
-    const { user, plan, week, turn, overrides, goal } = await loadActiveContext(userId, date, input.day_key);
+    const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
+      loadActiveContext(userId, date, input.day_key),
+      userRepo.getLogs(userId, { from: addDays(date, -6) }),
+      userRepo.getExercises(),
+    ]);
     if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
       throw new AppError('changed_plan', 'El registro pertenece a otro ciclo.', 409);
     }
 
-    const logs = await userRepo.getLogs(userId, { from: addDays(date, -6) });
     const existing = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
     );
@@ -753,11 +776,12 @@ export const sessionService = {
     const effortEng = new EffortInferenceEngine();
 
     try {
-      const exercises = await userRepo.getExercises();
       const exCatalog = catalog(plan, exercises);
       const isDeloadSession =
         plan.plan_obj.deload_weeks.includes(week) ||
-        Boolean(user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until));
+        Boolean(
+          user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until),
+        );
       const targets = buildSessionItems(
         user,
         plan,
@@ -820,7 +844,9 @@ export const sessionService = {
           target?.plan.technique,
           target?.plan,
         );
-        const sessionMax = updated?.e1rm ?? Math.max(...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.rir)), 0);
+        const sessionMax =
+          updated?.e1rm ??
+          Math.max(...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.rir)), 0);
 
         if (rawPrev && sessionMax > 0) {
           if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {

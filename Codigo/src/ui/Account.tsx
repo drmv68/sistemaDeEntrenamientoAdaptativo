@@ -1,15 +1,15 @@
 'use client';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { CACHE_PREFIX } from '@/config/constants';
-import { setAccount } from '@/lib/apiClient';
+import { useSyncExternalStore } from 'react';
+import { account, subscribeAccount, setAccount } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
-import { watchTraining } from '@/lib/trainingAlerts';
+import { clearAccountCache } from '@/ui/hooks/useApi';
 import type { Sex } from '@/types/contracts';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 
 export const UI_EVENTS = {
   openWarmup: 'gym:open-warmup',
-  openCalibrate: 'gym:open-calibrate',
   goalUpdated: 'gym:goal-updated',
 } as const;
 
@@ -56,7 +56,11 @@ export function Account({
   admin: boolean;
   children: ReactNode;
 }) {
-  const [ready, setReady] = useState('');
+  const ready = useSyncExternalStore(
+    subscribeAccount,
+    () => account,
+    () => '',
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [keepScreen, setKeepScreen] = useState(false);
   const [screenHint, setScreenHint] = useState('');
@@ -93,13 +97,30 @@ export function Account({
 
   useEffect(() => {
     setAccount(id);
-    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production' && navigator.onLine) {
-      void navigator.serviceWorker
-        .register('/sw.js')
-        .then((reg) => reg.active?.postMessage('refresh'))
-        .catch(() => {});
+    if ('serviceWorker' in navigator) {
+      if (process.env.NODE_ENV !== 'production') {
+        void navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) =>
+            Promise.all(
+              regs
+                .filter((r) =>
+                  [r.active, r.waiting, r.installing].some(
+                    (w) => w && new URL(w.scriptURL).pathname === '/sw.js',
+                  ),
+                )
+                .map((r) => r.unregister()),
+            ),
+          )
+          .catch(() => {});
+      } else if (navigator.onLine) {
+        void navigator.serviceWorker
+          .register('/sw.js?build=' + encodeURIComponent(process.env.NEXT_PUBLIC_SHELL_BUILD!), {
+            updateViaCache: 'none',
+          })
+          .catch(() => {});
+      }
     }
-    const timer = setTimeout(() => setReady(id), 0);
     const onShow = (event: PageTransitionEvent) => {
       if (event.persisted) location.reload();
     };
@@ -109,6 +130,8 @@ export function Account({
     };
     try {
       localStorage.setItem('gym.account', id);
+      localStorage.setItem('gym.sex', sex);
+      localStorage.setItem('gym.name', name);
       for (const key of Object.keys(localStorage)) {
         if (key.startsWith(CACHE_PREFIX + '/')) localStorage.removeItem(key);
       }
@@ -116,14 +139,11 @@ export function Account({
       /* El modo privado puede denegar almacenamiento. */
     }
     window.addEventListener('storage', reload);
-    const stopTraining = watchTraining(id);
     return () => {
-      stopTraining();
       window.removeEventListener('pageshow', onShow);
-      clearTimeout(timer);
       window.removeEventListener('storage', reload);
     };
-  }, [id]);
+  }, [id, name, sex]);
 
   return (
     <Context.Provider
@@ -146,11 +166,7 @@ export function Account({
       {ready === id ? (
         children
       ) : (
-        <div
-          className="mx-auto max-w-md space-y-4 px-4 pt-5"
-          role="status"
-          aria-label="Cargando tu cuenta"
-        >
+        <div className="mx-auto max-w-md space-y-4 px-4 pt-5" role="status" aria-label="Cargando tu cuenta">
           <Skeleton className="h-14" />
           <Skeleton className="h-12" />
           <Skeleton className="h-48" />
@@ -171,9 +187,10 @@ export async function logoutAccount(id: string): Promise<string | null> {
     return 'Sin conexión. Vuelve a intentar cerrar sesión.';
   }
   try {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith(CACHE_PREFIX + id + ':')) localStorage.removeItem(key);
-    }
+    clearAccountCache(id);
+    setAccount('');
+    localStorage.removeItem('gym.name');
+    localStorage.removeItem('gym.sex');
     localStorage.removeItem('gym.account');
     delete document.documentElement.dataset.sex;
   } finally {

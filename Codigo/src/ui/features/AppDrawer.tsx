@@ -22,19 +22,14 @@ import { GOAL_PROFILES, YUYU_ACCOUNT_ID } from '@/config/constants';
 import { COPY } from '@/config/copy';
 import { api } from '@/lib/apiClient';
 import { downloadWeekIcs, loadCalendar, syncWeek } from '@/lib/googleCalendar';
-import {
-  clearGeoPref,
-  readGeoPref,
-  requestLocationGreeting,
-  type GeoPref,
-} from '@/lib/greeting';
+import { clearGeoPref, readGeoPref, requestLocationGreeting, type GeoPref } from '@/lib/greeting';
 import { restAlertsEnabled, setRestAlerts } from '@/lib/restAlerts';
 import type { PlanCardDTO, PlanGoal } from '@/types/contracts';
 import { logoutAccount, UI_EVENTS, useAccount } from '@/ui/Account';
 import { AdminHash } from '@/ui/features/AdminHash';
 import { RampGuide } from '@/ui/features/RampGuide';
 import type { Turn } from '@/ui/features/Week';
-import { clearAccountCache } from '@/ui/hooks/useApi';
+import { clearAccountCache, useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
 
@@ -43,23 +38,17 @@ type AgendaDay = { date: string; turns: Turn[] };
 const GOALS: PlanGoal[] = ['muscle', 'cut', 'strength', 'balance'];
 
 export function AppDrawer() {
-  const {
-    id,
-    rawId,
-    name,
-    sex,
-    admin,
-    drawerOpen,
-    setDrawerOpen,
-    keepScreen,
-    toggleKeepScreen,
-    screenHint,
-  } = useAccount();
+  const { id, rawId, name, sex, admin, drawerOpen, setDrawerOpen, keepScreen, toggleKeepScreen, screenHint } =
+    useAccount();
   const timer = useRestTimer();
   const [restAlerts, setRestAlertsState] = useState(false);
   const [geo, setGeo] = useState<GeoPref>({ enabled: false });
-  const [activeGoal, setActiveGoal] = useState<PlanGoal>('muscle');
-  const [hasActivePlan, setHasActivePlan] = useState(false);
+  const { data: plans, mutate: updatePlans } = useApi<PlanCardDTO[]>(drawerOpen ? '/api/plans' : null, {
+    staleTimeMs: 60_000,
+  });
+  const active = plans?.find((p) => p.active);
+  const hasActivePlan = Boolean(active);
+  const activeGoal = active?.goal ?? 'muscle';
   const [savingGoal, setSavingGoal] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
   const [calBusy, setCalBusy] = useState(false);
@@ -78,13 +67,6 @@ export function AppDrawer() {
       setGeo(readGeoPref(id));
       setMsg('');
     }, 0);
-    void api<PlanCardDTO[]>('/api/plans').then((res) => {
-      if (res.ok) {
-        const active = res.data.find((p) => p.active);
-        setHasActivePlan(Boolean(active));
-        if (active?.goal) setActiveGoal(active.goal);
-      }
-    });
     return () => {
       window.clearTimeout(t);
       document.body.style.overflow = prev;
@@ -106,9 +88,9 @@ export function AppDrawer() {
         body: JSON.stringify({ action: 'goal', goal: nextGoal }),
       });
       if (res.ok) {
-        setActiveGoal(nextGoal);
         setGoalOpen(false);
         clearAccountCache();
+        updatePlans((prev) => prev?.map((p) => (p.active ? { ...p, goal: nextGoal } : p)) ?? null);
         window.dispatchEvent(new CustomEvent(UI_EVENTS.goalUpdated, { detail: nextGoal }));
         setMsg(
           `Objetivo cambiado a "${GOAL_PROFILES[nextGoal].label}". Tu semana y progreso se conservan intactos.`,
@@ -276,7 +258,15 @@ export function AppDrawer() {
               </>
             ) : (
               <p className="text-xs text-[var(--muted)]">
-                Elige un plan en <Link href="/planes" onClick={() => setDrawerOpen(false)} className="text-[var(--accent)] underline">Planes</Link> para definir tu objetivo.
+                Elige un plan en{' '}
+                <Link
+                  href="/planes"
+                  onClick={() => setDrawerOpen(false)}
+                  className="text-[var(--accent)] underline"
+                >
+                  Planes
+                </Link>{' '}
+                para definir tu objetivo.
               </p>
             )}
 
@@ -366,7 +356,8 @@ export function AppDrawer() {
               <span className="text-xs font-semibold">{COPY.drawer.calendar}</span>
             </div>
             <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-              Agrega tus sesiones de esta semana a Google Calendar con alarma automática 15 minutos antes, sin gastar batería ni dejar la app abierta.
+              Agrega tus sesiones de esta semana a Google Calendar con alarma automática 15 minutos antes, sin
+              gastar batería ni dejar la app abierta.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button

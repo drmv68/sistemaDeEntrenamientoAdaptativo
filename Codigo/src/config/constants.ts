@@ -114,7 +114,6 @@ export const QUEUE_KEY = 'gym.queue';
 export const CACHE_PREFIX = 'gym.cache.';
 
 export const TURN_HOURS = [7, 17] as const;
-export const REMINDER_LEAD_MS = 15 * 60_000;
 export function turnHour(key: string) {
   return key.endsWith('_pm') ? TURN_HOURS[1] : TURN_HOURS[0];
 }

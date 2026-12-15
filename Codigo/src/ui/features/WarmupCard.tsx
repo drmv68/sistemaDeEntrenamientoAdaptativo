@@ -1,6 +1,7 @@
 'use client';
 import { Check, Flame, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { dismissWarmup, warmupDay } from '@/lib/warmupStorage';
 import { DEFAULT_WARMUP_ITEMS } from '@/config/constants';
 import { UI_EVENTS, useAccount } from '@/ui/Account';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
@@ -17,29 +18,15 @@ export interface WarmupItem {
 }
 
 const cfgKey = (accountId: string, dayKey: string) => `gym.warmup.cfg:${accountId}:${dayKey}`;
-const dayDoneKey = (accountId: string, date: string, dayKey: string) =>
-  `gym.warmup.day:${accountId}:${date}:${dayKey}`;
-
 function loadWarmupConfig(accountId: string, dayKey: string): WarmupItem[] {
   if (typeof window === 'undefined' || !accountId) return DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x }));
   try {
     const raw = localStorage.getItem(cfgKey(accountId, dayKey));
     if (!raw) return DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x }));
     const parsed = JSON.parse(raw) as WarmupItem[];
-    return Array.isArray(parsed) && parsed.length > 0
-      ? parsed
-      : DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x }));
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x }));
   } catch {
     return DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x }));
-  }
-}
-
-function isDismissedToday(accountId: string, date: string, dayKey: string): boolean {
-  if (typeof window === 'undefined' || !accountId) return false;
-  try {
-    return localStorage.getItem(dayDoneKey(accountId, date, dayKey)) === '1';
-  } catch {
-    return false;
   }
 }
 
@@ -66,7 +53,7 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
   useEffect(() => {
     const t = window.setTimeout(() => {
       setItems(loadWarmupConfig(id, dayKey));
-      setDismissedToday(isDismissedToday(id, date, dayKey));
+      setDismissedToday(warmupDay(id, date).doneKeys.includes(dayKey));
       setChecked({});
     }, 0);
     return () => window.clearTimeout(t);
@@ -91,7 +78,7 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
     setDismissedToday(true);
     setSheetOpen(false);
     try {
-      localStorage.setItem(dayDoneKey(id, date, dayKey), '1');
+      dismissWarmup(id, date, dayKey);
     } catch {
       /* modo privado */
     }
@@ -166,7 +153,8 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-[var(--muted)]">
-              Activa articulaciones y sistema nervioso antes de tu primera serie. No cuenta como volumen efectivo.
+              Activa articulaciones y sistema nervioso antes de tu primera serie. No cuenta como volumen
+              efectivo.
             </p>
             <button
               type="button"
@@ -220,7 +208,9 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
                           type="button"
                           onClick={() =>
                             persistItems(
-                              items.map((x) => (x.id === it.id ? { ...x, sets: Math.max(1, x.sets - 1) } : x)),
+                              items.map((x) =>
+                                x.id === it.id ? { ...x, sets: Math.max(1, x.sets - 1) } : x,
+                              ),
                             )
                           }
                           className="h-8 w-8 rounded-lg bg-[var(--card)] border border-[var(--border)] text-sm font-semibold cursor-pointer"
@@ -232,7 +222,9 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
                           type="button"
                           onClick={() =>
                             persistItems(
-                              items.map((x) => (x.id === it.id ? { ...x, sets: Math.min(5, x.sets + 1) } : x)),
+                              items.map((x) =>
+                                x.id === it.id ? { ...x, sets: Math.min(5, x.sets + 1) } : x,
+                              ),
                             )
                           }
                           className="h-8 w-8 rounded-lg bg-[var(--card)] border border-[var(--border)] text-sm font-semibold cursor-pointer"

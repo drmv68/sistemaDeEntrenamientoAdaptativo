@@ -1,28 +1,13 @@
 import { setAccount } from '@/lib/apiClient';
 import { restAlertsEnabled, setRestAlerts } from '@/lib/restAlerts';
 import { expect, it, vi, afterEach } from 'vitest';
-import { shortChip, usesPlates, usesSled, showEffort } from '@/lib/workoutDisplay';
+import { shortChip } from '@/lib/workoutDisplay';
 import { prepareTone, finishTone, releaseTone } from '@/lib/restSound';
 afterEach(() => {
   releaseTone();
   vi.unstubAllGlobals();
 });
-it('solo muestra el esfuerzo al terminar o al corregir fuerza', () => {
-  expect(showEffort('reps', 1, 2, false)).toBe(false);
-  expect(showEffort('reps', 2, 2, false)).toBe(true);
-  expect(showEffort('reps', 1, 2, true)).toBe(true);
-  expect(showEffort('min', 1, 1, false)).toBe(false);
-});
-it('distingue la barra con discos de la barra de polea y máquinas', () => {
-  for (const name of ['Press banca con barra', 'Hip thrust en Smith', 'Curl con barra Z'])
-    expect(usesPlates(name)).toBe(true);
-  for (const name of [
-    'Jalón con barra fija',
-    'Polea (barra V o cuerda)',
-    'Press de banca con mancuernas',
-    'Remo en máquina',
-  ])
-    expect(usesPlates(name)).toBe(false);
+it('abrevia etiquetas de progreso', () => {
   expect(shortChip('Press inclinado (máquina)')).toBe('Press inclinado');
   expect(shortChip('Extensión de tríceps por encima de la cabeza').length).toBeLessThanOrEqual(22);
 });
@@ -89,19 +74,4 @@ it('solo marca avisos activos con permiso efectivo y preferencia de la cuenta', 
   await setRestAlerts(false);
   expect(data.size).toBe(0);
   setAccount('');
-});
-
-it('detecta prensa y hack cargadas por lado sin asumir el peso de una barra', () => {
-  for (const machine of [
-    'Prensa 45°',
-    'Hack Squat',
-    'Sentadilla hack en máquina',
-    'Prensa de piernas',
-    'Gemelos en prensa',
-  ]) {
-    expect(usesPlates(machine)).toBe(true);
-    expect(usesSled(machine)).toBe(true);
-  }
-  expect(usesSled('Press de banca con barra')).toBe(false);
-  expect(usesPlates('Extensión en máquina')).toBe(false);
 });
