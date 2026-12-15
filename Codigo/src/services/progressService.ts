@@ -3,7 +3,7 @@ import { PROJECTION_WEEKS, STREAK_DAYS } from '@/config/constants';
 import { AdaptiveEngine, NutritionEngine, VolumeMatrixEngine, addDays } from '@/engines';
 import { fatigueSignals } from '@/engines/fatigue';
 import { diagnose, trainingInsights } from '@/engines/insights';
-import { dayKeysFor } from '@/lib/calendar';
+import { attendance } from '@/engines/adherence';
 import { belongs, catalog } from '@/lib/cycle';
 import { isStrength } from '@/engines/units';
 import { todayBogota, weekOf } from '@/lib/calendar';
@@ -22,10 +22,11 @@ export const progressService = {
     const today = todayBogota();
     const fromDate = addDays(today, -(STREAK_DAYS - 1));
     const since = user.state_obj.plan_start_date;
-    const [logs, base, plan] = await Promise.all([
+    const [logs, base, plan, overrides] = await Promise.all([
       userRepo.getLogs(userId, { from: since && since < fromDate ? since : fromDate }),
       userRepo.getExercises(),
       user.state_obj.active_plan_id ? planService.getPlan(user.state_obj.active_plan_id) : null,
+      user.state_obj.active_plan_id ? userRepo.getPlanOverrides(userId, user.state_obj.active_plan_id) : null,
     ]);
 
     const exercises = catalog(plan, base);
@@ -107,6 +108,8 @@ export const progressService = {
     // 4) Nutrición y tendencia de peso corporal
     const nutEngine = new NutritionEngine();
     const nutrition = nutEngine.compute({
+      goal: overrides?.goal ?? user.state_obj.active_goal ?? 'muscle',
+      weight_kg: user.weight_kg,
       body_weights: user.state_obj.body_weights,
       start_date: user.state_obj.plan_start_date ?? undefined,
     });
@@ -114,23 +117,15 @@ export const progressService = {
 
     // 5) Resumen
     const planLogs = plan ? logs.filter((l) => belongs(l, user.state_obj)) : logs;
-    const doneSessions = planLogs.filter((l) => l.closed_at !== null && l.log_obj.sets.length > 0).length;
-    const totalSessions = plan
-      ? Object.values(plan.plan_obj.weeks).reduce((acc, w) => acc + Object.keys(w).length, 0)
-      : doneSessions;
-
-    let scheduled = 0;
-    if (plan && since) {
-      for (let i = 0; i < 7 * plan.weeks_total; i++) {
-        const date = addDays(since, i);
-        if (date > today) break;
-        const keys = dayKeysFor(plan, date, user.state_obj.day_moves, user.state_obj.turn_moves ?? []);
-        const planned = plan.plan_obj.weeks[String(Math.floor(i / 7) + 1)];
-        scheduled += keys.filter((key) => planned?.[key]?.length).length;
-      }
-    }
+    const {
+      completed: doneSessions,
+      total: totalSessions,
+      scheduled,
+      covered,
+    } = attendance(plan, user.state_obj, planLogs, today);
     return {
-      insights: trainingInsights(planLogs, scheduled),
+      profile: { weight_kg: user.weight_kg, height_cm: user.height_cm, level: user.level },
+      insights: trainingInsights(planLogs, scheduled, covered),
       fatigue: plan ? fatigueSignals(planLogs, plan.plan_obj.deload_weeks) : [],
       week,
       volume,

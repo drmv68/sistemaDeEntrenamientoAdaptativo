@@ -45,9 +45,9 @@ export function useTimer(onEnd?: () => void) {
         setRemaining(0);
         onEndRef.current?.();
       } else {
-        setRemaining(left);
+        setRemaining((prev) => (prev === left ? prev : left));
       }
-    }, 250);
+    }, 1000);
     return () => window.clearInterval(id);
   }, [running]);
 

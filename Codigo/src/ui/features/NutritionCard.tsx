@@ -9,13 +9,13 @@ import { NumberStepper } from '@/ui/primitives/NumberStepper';
 
 export interface NutritionCardProps {
   nutrition: NutritionInsight;
-  lastKg?: number;
+  lastKg: number;
   onLogWeight?: (kg: number) => void;
 }
 
-export function NutritionCard({ nutrition, lastKg = 78, onLogWeight }: NutritionCardProps) {
+export function NutritionCard({ nutrition, lastKg, onLogWeight }: NutritionCardProps) {
   const [logging, setLogging] = useState(false);
-  const [kg, setKg] = useState(nutrition.weekly_avg[nutrition.weekly_avg.length - 1]?.kg ?? lastKg);
+  const [kg, setKg] = useState(lastKg);
 
   return (
     <Card className="space-y-3">
@@ -59,14 +59,21 @@ export function NutritionCard({ nutrition, lastKg = 78, onLogWeight }: Nutrition
       )}
 
       {onLogWeight && !logging && (
-        <Button variant="ghost" full onClick={() => setLogging(true)}>
+        <Button
+          variant="ghost"
+          full
+          onClick={() => {
+            setKg(lastKg);
+            setLogging(true);
+          }}
+        >
           {COPY.progress.logWeight}
         </Button>
       )}
 
       {onLogWeight && logging && (
         <div className="flex items-center justify-between gap-2 pt-1">
-          <NumberStepper value={kg} step={0.1} min={35} max={220} unit="kg" onChange={setKg} />
+          <NumberStepper value={kg} step={0.1} min={25} max={300} unit="kg" onChange={setKg} />
           <Button
             onClick={() => {
               onLogWeight(kg);

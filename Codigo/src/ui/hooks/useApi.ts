@@ -5,34 +5,55 @@ import { pendingCount } from '@/lib/offlineQueue';
 import { CACHE_PREFIX } from '@/config/constants';
 import { api, account } from '@/lib/apiClient';
 
-const memCache = new Map<string, unknown>();
+type Entry<T> = { savedAt: number; value: T };
+const memCache = new Map<string, Entry<unknown>>();
+const limit = 40;
 
-function readCached<T>(key: string): T | null {
-  if (memCache.has(key)) return memCache.get(key) as T;
-  if (typeof window === 'undefined') return null;
+function remember<T>(key: string, entry: Entry<T>) {
+  memCache.delete(key);
+  memCache.set(key, entry);
+  if (memCache.size > limit) memCache.delete(memCache.keys().next().value!);
+  return entry;
+}
+
+function readCached<T>(path: string | null): Entry<T> | null {
+  if (!path || !account || typeof window === 'undefined') return null;
+  const key = account + ':' + path;
   try {
-    const raw = window.localStorage.getItem(`${CACHE_PREFIX}${key}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as T;
-    memCache.set(key, parsed);
-    return parsed;
+    let entry = memCache.get(key) as Entry<T> | undefined;
+    if (!entry) {
+      const raw = window.localStorage.getItem(CACHE_PREFIX + key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      // Las sesiones descargadas con el formato anterior siguen disponibles sin señal.
+      entry = typeof parsed?.savedAt === 'number' ? (parsed as Entry<T>) : { savedAt: 0, value: parsed };
+    }
+    if (path.startsWith('/api/session') && (entry.value as { date?: string } | null)?.date !== todayBogota())
+      return null;
+    if (path === '/api/progress' && !(entry.value as { profile?: unknown } | null)?.profile) return null;
+    return remember(key, entry);
   } catch {
     return null;
   }
 }
 
-function writeCached<T>(key: string, value: T): void {
-  memCache.set(key, value);
-  if (typeof window === 'undefined') return;
+export function cachedData<T>(path: string) {
+  return readCached<T>(path)?.value ?? null;
+}
+
+function writeCached<T>(path: string, value: T) {
+  if (!account || typeof window === 'undefined') return;
+  const key = account + ':' + path;
+  const entry = remember(key, { savedAt: Date.now(), value });
   try {
-    window.localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(value));
+    window.localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(entry));
   } catch {
-    // Silencioso si localStorage no está disponible
+    /* Solo memoria en modo privado. */
   }
 }
 
-export function clearAccountCache() {
-  const prefix = account + ':';
+export function clearAccountCache(id = account) {
+  const prefix = id + ':';
   for (const key of memCache.keys()) if (key.startsWith(prefix)) memCache.delete(key);
   try {
     for (const key of Object.keys(window.localStorage)) {
@@ -45,84 +66,80 @@ export function clearAccountCache() {
 
 export interface UseApiOptions {
   revalidateOnFocus?: boolean;
+  staleTimeMs?: number;
+}
+
+function initial<T>(path: string | null) {
+  const hit = readCached<T>(path);
+  return {
+    path,
+    data: hit?.value ?? (null as T | null),
+    loading: Boolean(path && !hit),
+    error: null as string | null,
+  };
 }
 
 export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
-  const { revalidateOnFocus = true } = opts;
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState<boolean>(Boolean(path));
-  const [error, setError] = useState<string | null>(null);
+  const catalog =
+    path === '/api/plans?exercises' ||
+    path?.startsWith('/api/proxy/media?') ||
+    path?.startsWith('/api/proxy/wger?');
+  const { revalidateOnFocus = true, staleTimeMs = catalog ? 30 * 60_000 : 0 } = opts;
+  const [state, setState] = useState(() => initial<T>(path));
+  if (state.path !== path) setState(initial<T>(path));
   const abortRef = useRef<AbortController | null>(null);
-
-  const load = useCallback(async () => {
-    if (!path) return;
-    abortRef.current?.abort();
-    const ac = new AbortController();
-    abortRef.current = ac;
-
-    const key = account + ':' + path;
-    const value = account ? readCached<T>(key) : null;
-    const cached =
-      path.startsWith('/api/session') && (value as { date?: string } | null)?.date !== todayBogota()
-        ? null
-        : value;
-    if (cached !== null) {
-      setData(cached);
-      setLoading(false);
-    } else {
-      setData(null);
-      setLoading(true);
-    }
-
-    if (cached && pendingCount() && path.startsWith('/api/session')) return;
-    const res = await api<T>(path, { signal: ac.signal });
-    if (ac.signal.aborted) return;
-    if (res.ok && cached && pendingCount() && path.startsWith('/api/session')) return;
-
-    if (!res.ok && res.error.code === 'unauthorized') {
-      location.replace('/login');
-      return;
-    }
-    if (res.ok) {
-      if (account) writeCached(key, res.data);
-      setData(res.data);
-      setError(null);
-    } else if (res.error.code !== 'aborted') {
-      setError(res.error.message);
-    }
-    setLoading(false);
-  }, [path]);
-
-  useEffect(() => {
-    if (!path) return;
-    const id = window.setTimeout(() => {
-      void load();
-    }, 0);
-    return () => {
-      window.clearTimeout(id);
+  const owner = account;
+  const load = useCallback(
+    async (force = false) => {
+      if (!path || owner !== account) return;
+      const cached = readCached<T>(path);
+      const pending = () => path.startsWith('/api/session') && pendingCount() > 0;
+      if (cached && (pending() || (!force && staleTimeMs > 0 && Date.now() - cached.savedAt < staleTimeMs)))
+        return;
       abortRef.current?.abort();
-    };
-  }, [path, load]);
+      const ac = new AbortController();
+      abortRef.current = ac;
+      return api<T>(path, { signal: ac.signal }).then((res) => {
+        if (ac.signal.aborted || account !== owner || (cached && pending())) return;
+        if (!res.ok && res.error.code === 'unauthorized') {
+          location.replace('/login');
+          return;
+        }
+        if (res.ok) {
+          writeCached(path, res.data);
+          setState({ path, data: res.data, loading: false, error: null });
+        } else if (res.error.code !== 'aborted') {
+          setState((s) => (s.path === path ? { ...s, error: res.error.message, loading: false } : s));
+        }
+      });
+    },
+    [path, owner, staleTimeMs],
+  );
 
   useEffect(() => {
-    if (!revalidateOnFocus || !path) return;
+    if (!path) return;
+    void load();
     const onFocus = () => {
       if (document.visibilityState === 'visible') void load();
     };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    if (revalidateOnFocus) window.addEventListener('focus', onFocus);
+    return () => {
+      abortRef.current?.abort();
+      window.removeEventListener('focus', onFocus);
+    };
   }, [path, revalidateOnFocus, load]);
 
   const mutate = useCallback(
     (updater: T | ((prev: T | null) => T | null)) => {
-      setData((prev) => {
-        const next = typeof updater === 'function' ? (updater as (p: T | null) => T | null)(prev) : updater;
-        if (account && path && next !== null) writeCached(account + ':' + path, next);
-        return next;
-      });
+      if (!path || owner !== account) return;
+      abortRef.current?.abort();
+      const prev = readCached<T>(path)?.value ?? state.data;
+      const next = typeof updater === 'function' ? (updater as (p: T | null) => T | null)(prev) : updater;
+      if (next !== null) writeCached(path, next);
+      setState({ path, data: next, loading: false, error: null });
     },
-    [path],
+    [path, owner, state.data],
   );
-
-  return { data, loading, error, mutate, refetch: load };
+  const refetch = useCallback(() => load(true), [load]);
+  return { ...state, mutate, refetch };
 }

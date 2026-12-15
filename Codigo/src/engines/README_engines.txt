@@ -3,16 +3,18 @@ Constantes desde config/constants.ts. Tipos desde types/contracts.ts. Redondeo S
 
 math.ts (funciones puras): roundTo(x, step) = Math.round(x/step)*step; clamp(x,a,b); mean; sd (muestral,
   0 si n<2); linearSlope(points:{x,y}[]) minimos cuadrados (0 si n<2); epley(kg,reps,rir) =
-  kg*(1+min(reps+rir,E1RM_REP_CAP)/EPLEY_DIVISOR); loadFor(e1rm,reps,rir) = e1rm/(1+min(reps+rir,cap)/div);
+  kg * factor. Para r = clamp(reps + rir, 0, 30), usar a = r si r <= 12. Si r > 12, a = 12 + 8 * ln(1 + (r - 12) / 8).
+  factor = 1 + a / 30. loadFor(e1rm,reps,rir) = e1rm / factor.
   weeksBetween(dateA,dateB).
 
 BaseEngine.ts: abstract class BaseEngine<TCfg,TIn,TOut> { protected readonly cfg: Readonly<TCfg>;
   private cache = new Map<string,TOut>(); constructor(cfg); abstract compute(input:TIn):TOut;
   protected memo(key, fn) usa cache; dispose(): limpia cache. }
 
-BaselineEngine.ts (cfg: {sex, weight_kg, level}): compute({exercise, memory?, target:{reps,rir}})→{kg, source:'memory'|'estimate'}
+BaselineEngine.ts (cfg: {sex, weight_kg, level, history?, catalog?}): compute({exercise, memory?, target:{reps,rir}})→{kg, source:'memory'|'estimate'|'transfer'}
   - Con memory: kg = roundTo(loadFor(memory.ewma, reps, rir), step_kg).
-  - Sin memory: kg = roundTo(weight_kg*base_ratio*SEX_FACTOR[sex]*LEVEL_FACTOR[level], step_kg), minimo step_kg.
+  - Sin memory: kg = roundTo(weight_kg*base_ratio*SEX_FACTOR[sex]*LEVEL_FACTOR[level]*k, step_kg), minimo step_kg.
+  k usa la media de razones entre fuerza aprendida y estimada en ejercicios afines, limitada a [0.65, 1.55]. Sin datos k = 1. Referencia del catálogo de 9 repeticiones con RIR 2.
   - fromTest(kg,reps,rir?) → ExerciseMemory inicial (e1rm=ewma=epley, slope 0, sd 0) para calibrar.
 
 AdaptiveEngine.ts (cfg: {today}): 
@@ -48,9 +50,9 @@ ReadinessEngine.ts: compute({checkin, perf:{session_e1rm, ewma_prev, sd}[]}) →
   (sin datos de perf → perfScore=0.5). score = 0.6*recovery + 0.4*perfScore.
   status = score>=0.75 'fire' | >=0.50 'solid' | 'tired'.
 
-NutritionEngine.ts: compute(body_weights, weekNow) → NutritionInsight
+NutritionEngine.ts: compute({body_weights, goal, weight_kg, start_date?}) → NutritionInsight
   promedio semanal; si semanas con datos < min_weeks → kcal_adjust 0, mensaje "Sigue pesandote".
-  rate = linearSlope(promedios). Si rate<gain_min → +; si >gain_max → -.
+  rate = linearSlope(promedios). Comparar 100 * rate / weight_kg con NUTRITION.rates[goal].
   kcal_adjust = roundTo(clamp((objetivo_medio - rate)*kcal_per_kg_week, -clamp, clamp), step) solo fuera de rango.
 
 PlainLanguageAdapter.ts (estatico, sin estado): 
@@ -63,5 +65,5 @@ PlainLanguageAdapter.ts (estatico, sin estado):
   layer1(item, exercise) → 1 frase (tip + tecnica). layer2(item, mem) → "RIR x · Tempo y · e1RM z kg · ciencia".
 
 index.ts: re-exporta todo.
-__tests__/engines.test.ts (vitest): epley con tope 12; roundTo; cada regla de predict (1-6); ewma y drops;
+__tests__/engines.test.ts (vitest): epley con amortiguación después de 12; roundTo; cada regla de predict (1-6); ewma y drops;
   matriz fraccional (press = pecho 1, triceps 0.5); readiness cortes; nutricion clamp ±200.

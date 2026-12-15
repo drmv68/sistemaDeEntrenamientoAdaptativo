@@ -30,3 +30,13 @@ it('omite porcentajes sin base, con otro ejercicio, ciclo o sesión abierta', ()
     expect(weeklySummary(now, [other]).percent).toBeNull();
   }
 });
+
+it('incluye series largas y omite las que superan el rango de la estimación', () => {
+  const previous = fixture('2026-12-07', 'lun_am', 15);
+  const current = fixture('2026-12-14', 'lun_am', 15);
+  previous.log_obj.sets[0]!.reps = 14;
+  current.log_obj.sets[0]!.reps = 18;
+  expect(weeklySummary(current, [previous]).percent).toBeGreaterThan(0);
+  current.log_obj.sets[0]!.reps = 31;
+  expect(weeklySummary(current, [previous]).percent).toBeNull();
+});

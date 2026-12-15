@@ -8,10 +8,11 @@ import { Card } from '@/ui/primitives/Card';
 export interface PlanCardProps {
   plan: PlanCardDTO;
   loading?: boolean;
+  footer?: React.ReactNode;
   onActivate: (planId: string) => void;
 }
 
-export function PlanCard({ plan, loading = false, onActivate }: PlanCardProps) {
+export function PlanCard({ plan, footer, loading = false, onActivate }: PlanCardProps) {
   return (
     <Card state={plan.active ? 'solid' : undefined} className="space-y-3">
       <div className="flex items-start justify-between gap-2">
@@ -40,6 +41,7 @@ export function PlanCard({ plan, loading = false, onActivate }: PlanCardProps) {
           {plan.finished ? 'Repetir programa' : COPY.plans.activate}
         </Button>
       )}
+      {footer && <footer className="flex justify-end border-t border-[var(--border)]">{footer}</footer>}
     </Card>
   );
 }

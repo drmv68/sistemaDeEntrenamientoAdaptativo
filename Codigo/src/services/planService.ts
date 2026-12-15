@@ -73,10 +73,13 @@ export const planService = {
 
   async list(userId: string): Promise<PlanCardDTO[]> {
     const db = getSupabase();
-    const res = await db
-      .from('plans')
-      .select('id,title,weeks_total,description:plan_obj->>description,archived:plan_obj->>archived')
-      .order('created_at', { ascending: true });
+    const [user, res] = await Promise.all([
+      userRepo.getPublic(userId),
+      db
+        .from('plans')
+        .select('id,title,weeks_total,description:plan_obj->>description,archived:plan_obj->>archived')
+        .order('created_at', { ascending: true }),
+    ]);
     if (res.error) throw res.error;
     let data = res.data;
 
@@ -90,7 +93,6 @@ export const planService = {
       data = retry.data ?? [];
     }
 
-    const user = await userRepo.getPublic(userId);
     const activeId = user?.state_obj.active_plan_id ?? null;
     const start = user?.state_obj.plan_start_date ?? null;
     const overrides = activeId ? await userRepo.getPlanOverrides(userId, activeId) : null;
@@ -347,7 +349,11 @@ export const planService = {
       if (!dstDay) throw new AppError('edit_locked', 'Fecha destino fuera de esta semana.', 400);
 
       if (edit.mode === 'move' && dstDay.turns.length > 0) {
-        throw new AppError('edit_locked', 'El destino está ocupado. Elige Intercambiar, Doble jornada o Unir.', 400);
+        throw new AppError(
+          'edit_locked',
+          'El destino está ocupado. Elige Intercambiar, Doble jornada o Unir.',
+          400,
+        );
       }
       if (edit.mode === 'double' && dstDay.turns.length >= 2) {
         throw new AppError('edit_locked', 'Ese día ya tiene doble jornada completa.', 400);
@@ -471,7 +477,8 @@ export const planService = {
 
   async exercises(userId: string) {
     const id = (await userRepo.getPublic(userId))?.state_obj.active_plan_id;
-    const map = catalog(id ? await this.getPlan(id) : null, await userRepo.getExercises());
+    const [plan, base] = await Promise.all([id ? this.getPlan(id) : null, userRepo.getExercises()]);
+    const map = catalog(plan, base);
     return [...map.values()]
       .map(({ id, name, step_kg }) => ({ id, name, step_kg }))
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));

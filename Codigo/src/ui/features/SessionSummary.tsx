@@ -1,5 +1,6 @@
 'use client';
 import { ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { E1RM_REP_CAP, EPLEY_LINEAR } from '@/config/constants';
 import { useState } from 'react';
 import type { SessionDTO } from '@/types/contracts';
 import { Card } from '@/ui/primitives/Card';
@@ -35,7 +36,13 @@ export function SessionSummary({ session, actions }: { session: SessionDTO; acti
         {data.sets} {data.sets === 1 ? 'serie' : 'series'} · {data.exercises}{' '}
         {data.exercises === 1 ? 'ejercicio' : 'ejercicios'}
       </p>
-      <p className={data.percent !== null && data.percent > 0 ? 'text-sm font-medium text-[var(--accent)]' : 'text-sm text-[var(--text-soft)]'}>
+      <p
+        className={
+          data.percent !== null && data.percent > 0
+            ? 'text-sm font-medium text-[var(--accent)]'
+            : 'text-sm text-[var(--text-soft)]'
+        }
+      >
         {resultText(data)}
       </p>
       {data.records?.map((n) => (
@@ -60,7 +67,8 @@ export function SessionSummary({ session, actions }: { session: SessionDTO; acti
             {data.matched > 0 && (
               <p>
                 Promedio del cambio porcentual de la mejor serie de cada ejercicio en común ({data.matched})
-                frente al {data.reference}. Estimación de Epley con carga y 1–12 repeticiones.
+                frente al {data.reference}. Estimación de Epley con carga y hasta {E1RM_REP_CAP} repeticiones.
+                A partir de {EPLEY_LINEAR}, cada repetición adicional cuenta un poco menos.
               </p>
             )}
             <p>

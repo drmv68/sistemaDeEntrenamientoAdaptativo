@@ -1,3 +1,5 @@
+import { BODY_WEIGHTS_MAX } from '@/config/constants';
+import { todayBogota } from '@/lib/calendar';
 import { namePattern, MAX_MATCHES } from '@/lib/login';
 import 'server-only';
 import { storageKey } from '@/lib/cycle';
@@ -35,6 +37,17 @@ function toUserRow(row: Record<string, unknown>): UserPublic {
   };
 }
 
+function upsertBodyWeight(
+  list: readonly { date: string; kg: number }[],
+  date: string,
+  kg: number,
+): { date: string; kg: number }[] {
+  const next = list.filter((entry) => entry.date !== date);
+  next.push({ date, kg });
+  next.sort((a, b) => a.date.localeCompare(b.date));
+  return next.slice(-BODY_WEIGHTS_MAX);
+}
+
 export const userRepo = {
   async findLogin(input: string): Promise<Pick<UserRow, 'id' | 'name' | 'sex' | 'pass_hash'>[]> {
     const db = getSupabase();
@@ -63,11 +76,36 @@ export const userRepo = {
     return data ? toUserRow(data) : null;
   },
 
-  async saveState(id: string, state: UserState): Promise<void> {
+  async updateProfile(
+    id: string,
+    patch: { weight_kg?: number; height_cm?: number | null; date?: string },
+    current?: UserPublic,
+  ) {
+    const user = current ?? (await this.getPublic(id));
+    if (!user || user.id !== id) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
+    const date = patch.date ?? todayBogota();
+    if (date > todayBogota()) throw new AppError('invalid_date', 'La fecha no puede ser futura.', 400);
+    const state = user.state_obj;
+    const body_weights =
+      patch.weight_kg === undefined
+        ? state.body_weights
+        : upsertBodyWeight(state.body_weights, date, patch.weight_kg);
+    const weight_kg = patch.weight_kg === undefined ? user.weight_kg : body_weights.at(-1)!.kg;
+    const height_cm = patch.height_cm === undefined ? user.height_cm : patch.height_cm;
+    // Una única actualización condicional impide separar el perfil de su historial.
+    await this.saveState(id, { ...state, body_weights }, { weight_kg, height_cm });
+    return { weight_kg, height_cm, level: user.level };
+  },
+
+  async saveState(
+    id: string,
+    state: UserState,
+    measures?: Pick<UserPublic, 'weight_kg' | 'height_cm'>,
+  ): Promise<void> {
     const db = getSupabase();
     const query = db
       .from('users')
-      .update({ state_obj: { ...state, revision: crypto.randomUUID() } })
+      .update({ ...measures, state_obj: { ...state, revision: crypto.randomUUID() } })
       .eq('id', id);
     const { data, error } = await (
       state.revision
@@ -140,7 +178,7 @@ export const userRepo = {
 
       const map = new Map<string, Exercise>();
       const rows = (data ?? []) as Exercise[];
-      const source = rows.length > 0 ? rows : EXERCISE_CATALOG;
+      const source = [...EXERCISE_CATALOG, ...rows];
       for (const ex of source) {
         map.set(ex.id, {
           ...ex,

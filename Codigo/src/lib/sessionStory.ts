@@ -1,4 +1,4 @@
-import type { SessionDTO } from '@/types/contracts';
+import type { SessionDTO, Sex } from '@/types/contracts';
 import { COPY } from '@/config/copy';
 
 export const SIZE = { width: 1080, height: 1920 };
@@ -40,17 +40,27 @@ export function storyData(session: SessionDTO) {
 }
 
 // Solo se pinta un resumen explícito. Sin red, fotos, identificación ni datos del perfil.
-export function paintStory(canvas: HTMLCanvasElement, session: SessionDTO) {
+export function paintStory(canvas: HTMLCanvasElement, session: SessionDTO, sex: Sex = 'M') {
   const s = storyData(session);
   if (!s) throw Error('Sin resumen');
   canvas.width = SIZE.width;
   canvas.height = SIZE.height;
   const g = canvas.getContext('2d', { alpha: false });
   if (!g) throw Error('Sin lienzo');
-  const white = '#F8FAFA',
-    soft = '#aab4b4',
-    mint = '#60f3bb';
-  const tone = s.status === 'tired' ? '#f9c472' : s.status === 'fire' ? '#ff986c' : mint;
+  const light = sex === 'F';
+  const white = light ? '#231434' : '#F8FAFA',
+    soft = light ? '#68537a' : '#aab4b4',
+    mint = light ? '#b31760' : '#60f3bb';
+  const tone =
+    s.status === 'tired'
+      ? light
+        ? '#8420b9'
+        : '#f9c472'
+      : s.status === 'fire'
+        ? light
+          ? '#92400e'
+          : '#ff986c'
+        : mint;
   function text(
     value: string,
     x: number,
@@ -71,14 +81,14 @@ export function paintStory(canvas: HTMLCanvasElement, session: SessionDTO) {
   }
   function line(y: number) {
     if (!g) return;
-    g.fillStyle = '#273332';
+    g.fillStyle = light ? '#e6cfe6' : '#273332';
     g.fillRect(88, y, 904, 2);
   }
-  g.fillStyle = '#030706';
+  g.fillStyle = light ? '#fffaf4' : '#030706';
   g.fillRect(0, 0, 1080, 1920);
   const glow = g.createRadialGradient(1030, 440, 0, 1030, 440, 755);
-  glow.addColorStop(0, '#0a674c');
-  glow.addColorStop(1, '#030706');
+  glow.addColorStop(0, light ? '#f2c3ea' : '#0a674c');
+  glow.addColorStop(1, light ? '#fffaf4' : '#030706');
   g.fillStyle = glow;
   g.fillRect(0, 0, 1080, 1220);
   // Arcos decorativos. No representan una serie temporal.
@@ -86,7 +96,7 @@ export function paintStory(canvas: HTMLCanvasElement, session: SessionDTO) {
   g.translate(1110, 310);
   g.rotate(-0.86);
   for (let i = 0; i < 24; i++) {
-    g.strokeStyle = 'rgba(91,255,192,' + (0.38 - i * 0.014) + ')';
+    g.strokeStyle = (light ? 'rgba(147,51,234,' : 'rgba(91,255,192,') + (0.38 - i * 0.014) + ')';
     g.lineWidth = 2;
     g.beginPath();
     g.ellipse(0, 0, 420 + i * 13, 134 + i * 12, 0, 0, 2 * Math.PI);
@@ -129,7 +139,7 @@ export function paintStory(canvas: HTMLCanvasElement, session: SessionDTO) {
   line(1083);
   text('FUERZA ESTIMADA', 88, 1197, 33, soft, 700);
   if (s.pct === null) text('Sin comparación', 86, 1345, 78, white, 700);
-  else text(s.pct, 83, 1355, 146, s.negative ? '#ffc284' : mint, 700);
+  else text(s.pct, 83, 1355, 146, s.negative ? (light ? '#92400e' : '#ffc284') : mint, 700);
   text(s.comparison, 88, 1434, 40, white, 500);
   line(1517);
   if (s.records.length) {
@@ -142,7 +152,7 @@ export function paintStory(canvas: HTMLCanvasElement, session: SessionDTO) {
       700,
     );
     s.records.forEach((name, i) => {
-      text('★', 88, 1687 + i * 62, 40, '#ffd48b');
+      text('★', 88, 1687 + i * 62, 40, light ? '#a25508' : '#ffd48b');
       text(name, 150, 1687 + i * 62, 39, white, 500, 842);
     });
     if (s.extra) text('+' + s.extra + ' más', 992, 1606, 31, mint, 600, 200, 'right');
@@ -152,8 +162,8 @@ export function paintStory(canvas: HTMLCanvasElement, session: SessionDTO) {
   }
 }
 
-export async function storyFile(canvas: HTMLCanvasElement, session: SessionDTO) {
-  paintStory(canvas, session);
+export async function storyFile(canvas: HTMLCanvasElement, session: SessionDTO, sex: Sex = 'M') {
+  paintStory(canvas, session, sex);
   const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!image) throw Error('Sin imagen');
   return new File(

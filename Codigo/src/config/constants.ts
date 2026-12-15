@@ -10,7 +10,12 @@ export const VOLUME_TARGETS: Record<Priority, { min: number; max: number; alert:
 };
 export const DEFAULT_PRIORITY: Priority = 2;
 
-export const E1RM_REP_CAP = 12;
+export const E1RM_REP_CAP = 30;
+export const EPLEY_LINEAR = 12;
+export const EPLEY_DAMPING = 8;
+export const INFERENCE_MAX_REPS = 25;
+export const BOOST_COOLDOWN_DAYS = 14;
+export const TRANSFER = { min: 0.65, max: 1.55, referenceReps: 9, referenceRir: 2 } as const;
 export const EPLEY_DIVISOR = 30;
 
 export const EWMA_ALPHA = 0.7;
@@ -92,8 +97,13 @@ export const REST_MIN = 60;
 export const EDIT_WINDOW_H = 24;
 
 export const NUTRITION = {
-  gain_min: 0.2,
-  gain_max: 0.5,
+  // Porcentaje de peso corporal por semana.
+  rates: {
+    muscle: [0.25, 0.50],
+    strength: [0.15, 0.35],
+    cut: [-0.80, -0.40],
+    balance: [-0.15, 0.15],
+  },
   kcal_per_kg_week: 1100,
   clamp: 200,
   step: 50,
@@ -114,7 +124,6 @@ export const QUEUE_KEY = 'gym.queue';
 export const CACHE_PREFIX = 'gym.cache.';
 
 export const TURN_HOURS = [7, 17] as const;
-export const REMINDER_LEAD_MS = 15 * 60_000;
 export function turnHour(key: string) {
   return key.endsWith('_pm') ? TURN_HOURS[1] : TURN_HOURS[0];
 }

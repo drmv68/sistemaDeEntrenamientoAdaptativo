@@ -50,7 +50,7 @@ const PatchSchema = z.discriminatedUnion('action', [
     run_id: z.string().optional(),
     day_key: z.string().min(1),
     checkin: CheckInSchema,
-    body_kg: z.number().min(20).max(300).optional(),
+    body_kg: z.number().min(25).max(300).optional(),
   }),
   z.object({
     action: z.literal('close'),

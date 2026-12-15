@@ -1,3 +1,4 @@
+import { coveredTurns } from './adherence';
 import type { ExerciseMemory, SessionLog } from '@/types/contracts';
 import { EWMA_ALPHA, SLOPE_WINDOW } from '@/config/constants';
 import { mean, roundTo, linearSlope, weeksBetween } from './math';
@@ -41,7 +42,7 @@ export function diagnose(samples: Samples) {
   return { mae, confidence, stable, declining, trend, count: s.length };
 }
 
-export function trainingInsights(logs: SessionLog[], scheduled: number) {
+export function trainingInsights(logs: SessionLog[], scheduled: number, covered?: number) {
   const done = logs.filter((l) => l.closed_at && !l.log_obj.pending_close && l.log_obj.sets.length);
   const shifts = ['am', 'pm'].map((key) => {
     const list = done.filter((log) => log.day_key.endsWith('_' + key));
@@ -65,7 +66,9 @@ export function trainingInsights(logs: SessionLog[], scheduled: number) {
   }
   intervals.sort((a, b) => a - b);
   return {
-    adherence: scheduled ? Math.round((100 * done.length) / scheduled) : null,
+    adherence: scheduled
+      ? Math.min(100, Math.round((100 * (covered ?? done.flatMap(coveredTurns).length)) / scheduled))
+      : null,
     shifts,
     tired: done.slice(0, 5).filter((l) => l.status === 'tired').length,
     recent: Math.min(done.length, 5),

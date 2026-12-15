@@ -8,6 +8,8 @@ import {
   MapPin,
   Shield,
   SlidersHorizontal,
+  ChevronDown,
+  UserRound,
   Smartphone,
   Sparkles,
   Target,
@@ -16,25 +18,24 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter, usePathname } from 'next/navigation';
+import { DrawerProfile } from './ProfileEditor';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { GOAL_PROFILES, YUYU_ACCOUNT_ID } from '@/config/constants';
 import { COPY } from '@/config/copy';
+import { pendingCount } from '@/lib/offlineQueue';
 import { api } from '@/lib/apiClient';
 import { downloadWeekIcs, loadCalendar, syncWeek } from '@/lib/googleCalendar';
-import {
-  clearGeoPref,
-  readGeoPref,
-  requestLocationGreeting,
-  type GeoPref,
-} from '@/lib/greeting';
+import { clearGeoPref, readGeoPref, requestLocationGreeting, type GeoPref } from '@/lib/greeting';
 import { restAlertsEnabled, setRestAlerts } from '@/lib/restAlerts';
 import type { PlanCardDTO, PlanGoal } from '@/types/contracts';
 import { logoutAccount, UI_EVENTS, useAccount } from '@/ui/Account';
 import { AdminHash } from '@/ui/features/AdminHash';
 import { RampGuide } from '@/ui/features/RampGuide';
 import type { Turn } from '@/ui/features/Week';
-import { clearAccountCache } from '@/ui/hooks/useApi';
+import { clearAccountCache, useApi } from '@/ui/hooks/useApi';
+import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { Button } from '@/ui/primitives/Button';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
 
@@ -42,24 +43,81 @@ type AgendaDay = { date: string; turns: Turn[] };
 
 const GOALS: PlanGoal[] = ['muscle', 'cut', 'strength', 'balance'];
 
+function Section({
+  title,
+  badge,
+  icon: Icon,
+  active,
+  toggle,
+  children,
+}: {
+  title: string;
+  badge?: string;
+  icon: typeof Target;
+  active: boolean;
+  toggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+      <button
+        type="button"
+        aria-expanded={active}
+        onClick={toggle}
+        className="flex w-full items-center gap-3 px-3.5 py-4 text-left"
+      >
+        <Icon size={17} className="shrink-0 text-[var(--accent)]" />
+        <span className="min-w-0 flex-1 text-[13px] font-semibold leading-snug">
+          {title}
+          {badge && (
+            <span className="mt-1 block w-fit rounded-full bg-[var(--secondary-soft)] px-2 py-0.5 text-[11px] text-[var(--secondary)]">
+              {badge}
+            </span>
+          )}
+        </span>
+        <ChevronDown
+          size={16}
+          className={'shrink-0 text-[var(--muted)] transition-transform ' + (active ? 'rotate-180' : '')}
+        />
+      </button>
+      <div
+        inert={!active}
+        className={
+          'grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none ' +
+          (active ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')
+        }
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="space-y-3 px-3 pb-3">{children}</div>
+        </div>
+      </div>
+    </section>
+  );
+}
 export function AppDrawer() {
-  const {
-    id,
-    rawId,
-    name,
-    sex,
-    admin,
-    drawerOpen,
-    setDrawerOpen,
-    keepScreen,
-    toggleKeepScreen,
-    screenHint,
-  } = useAccount();
+  const { drawerOpen } = useAccount();
+  return drawerOpen ? <OpenDrawer /> : null;
+}
+function OpenDrawer() {
+  const [section, setSection] = useState('');
+  const row = (key: string) => ({
+    active: section === key,
+    toggle: () => setSection(section === key ? '' : key),
+  });
+  const router = useRouter();
+  const pathname = usePathname();
+  const { id, rawId, name, sex, admin, drawerOpen, setDrawerOpen, keepScreen, toggleKeepScreen, screenHint } =
+    useAccount();
+  const ask = useConfirm();
   const timer = useRestTimer();
-  const [restAlerts, setRestAlertsState] = useState(false);
-  const [geo, setGeo] = useState<GeoPref>({ enabled: false });
-  const [activeGoal, setActiveGoal] = useState<PlanGoal>('muscle');
-  const [hasActivePlan, setHasActivePlan] = useState(false);
+  const [restAlerts, setRestAlertsState] = useState(restAlertsEnabled);
+  const [geo, setGeo] = useState<GeoPref>(() => readGeoPref(id));
+  const { data: plans, mutate: updatePlans } = useApi<PlanCardDTO[]>(drawerOpen ? '/api/plans' : null, {
+    staleTimeMs: 60_000,
+  });
+  const active = plans?.find((p) => p.active);
+  const hasActivePlan = Boolean(active);
+  const activeGoal = active?.goal ?? 'muscle';
   const [savingGoal, setSavingGoal] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
   const [calBusy, setCalBusy] = useState(false);
@@ -70,23 +128,10 @@ export function AppDrawer() {
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
+      if (e.key === 'Escape' && !document.querySelector('[data-sheet],[data-popover]')) setDrawerOpen(false);
     };
     window.addEventListener('keydown', onKey);
-    const t = window.setTimeout(() => {
-      setRestAlertsState(restAlertsEnabled());
-      setGeo(readGeoPref(id));
-      setMsg('');
-    }, 0);
-    void api<PlanCardDTO[]>('/api/plans').then((res) => {
-      if (res.ok) {
-        const active = res.data.find((p) => p.active);
-        setHasActivePlan(Boolean(active));
-        if (active?.goal) setActiveGoal(active.goal);
-      }
-    });
     return () => {
-      window.clearTimeout(t);
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
     };
@@ -98,6 +143,10 @@ export function AppDrawer() {
 
   async function handleGoalChange(nextGoal: PlanGoal) {
     if (savingGoal || nextGoal === activeGoal) return;
+    if (pendingCount()) {
+      setMsg('Sincroniza los registros pendientes en Hoy antes de cambiar el objetivo.');
+      return;
+    }
     setSavingGoal(true);
     setMsg('');
     try {
@@ -106,9 +155,9 @@ export function AppDrawer() {
         body: JSON.stringify({ action: 'goal', goal: nextGoal }),
       });
       if (res.ok) {
-        setActiveGoal(nextGoal);
         setGoalOpen(false);
         clearAccountCache();
+        updatePlans((prev) => prev?.map((p) => (p.active ? { ...p, goal: nextGoal } : p)) ?? null);
         window.dispatchEvent(new CustomEvent(UI_EVENTS.goalUpdated, { detail: nextGoal }));
         setMsg(
           `Objetivo cambiado a "${GOAL_PROFILES[nextGoal].label}". Tu semana y progreso se conservan intactos.`,
@@ -174,10 +223,11 @@ export function AppDrawer() {
           : 'No se pudo leer tu ubicación; seguimos con Bogotá.',
       );
     }
+    window.dispatchEvent(new Event(UI_EVENTS.geoUpdated));
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div data-sex={sex} className="fixed inset-0 z-50 flex justify-end">
       <div
         aria-hidden="true"
         onClick={() => setDrawerOpen(false)}
@@ -197,7 +247,7 @@ export function AppDrawer() {
             <h2 className="font-display truncate text-lg font-semibold text-[var(--text)]">{name}</h2>
             {isYuyu && (
               <span className="yuyu-pill mt-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium">
-                <Sparkles size={11} className="text-[#DB2777]" />
+                <Sparkles size={11} className="text-[var(--accent)]" />
                 Pelinegra hermosa
               </span>
             )}
@@ -213,7 +263,7 @@ export function AppDrawer() {
         </div>
 
         {/* Contenido desplazable */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-4">
           {msg && (
             <p
               role="status"
@@ -224,18 +274,28 @@ export function AppDrawer() {
           )}
           {screenHint && <p className="text-xs text-[var(--muted)]">{screenHint}</p>}
 
-          {/* 1. Perfil y Objetivo editable sin reiniciar semana */}
-          <section className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Target size={15} className="text-[var(--accent)]" />
-                <span className="text-xs font-semibold">{COPY.drawer.goal}</span>
-              </div>
-              <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
-                {sex === 'F' ? 'Perfil Femenino' : 'Perfil Masculino'}
+          <Section {...row('profile')} title="Mi perfil y medidas" icon={UserRound}>
+            {section === 'profile' && <DrawerProfile />}
+            <button
+              type="button"
+              onClick={() => void toggleGeo()}
+              className="flex w-full items-center justify-between rounded-xl bg-[var(--surface)] px-3 py-2.5 text-xs text-[var(--text)] cursor-pointer hover:bg-[var(--surface-hi)]"
+            >
+              <span className="flex items-center gap-2">
+                <MapPin size={14} className="text-[var(--muted)]" />
+                Saludo por ubicación ({geo.enabled ? geo.label : 'Bogotá'})
               </span>
-            </div>
-
+              <span className="text-[11px] font-medium text-[var(--accent)]">
+                {geo.enabled ? 'Activa' : 'Activar'}
+              </span>
+            </button>
+          </Section>
+          <Section
+            {...row('goal')}
+            title="Objetivo del plan"
+            icon={Target}
+            badge={active ? GOAL_PROFILES[activeGoal].label : undefined}
+          >
             {hasActivePlan ? (
               <>
                 <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--surface)] px-3 py-2">
@@ -276,30 +336,19 @@ export function AppDrawer() {
               </>
             ) : (
               <p className="text-xs text-[var(--muted)]">
-                Elige un plan en <Link href="/planes" onClick={() => setDrawerOpen(false)} className="text-[var(--accent)] underline">Planes</Link> para definir tu objetivo.
+                Elige un plan en{' '}
+                <Link
+                  href="/planes"
+                  onClick={() => setDrawerOpen(false)}
+                  className="text-[var(--accent)] underline"
+                >
+                  Planes
+                </Link>{' '}
+                para definir tu objetivo.
               </p>
             )}
-
-            <button
-              type="button"
-              onClick={() => void toggleGeo()}
-              className="flex w-full items-center justify-between rounded-xl bg-[var(--surface)] px-3 py-2.5 text-xs text-[var(--text)] cursor-pointer hover:bg-[var(--surface-hi)]"
-            >
-              <span className="flex items-center gap-2">
-                <MapPin size={14} className="text-[var(--muted)]" />
-                Saludo por ubicación ({geo.enabled ? geo.label : 'Bogotá'})
-              </span>
-              <span className="text-[11px] font-medium text-[var(--accent)]">
-                {geo.enabled ? 'Activa' : 'Activar'}
-              </span>
-            </button>
-          </section>
-
-          {/* 2. Herramientas rápidas de entrenamiento */}
-          <section className="space-y-2">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-              <SlidersHorizontal size={12} /> {COPY.drawer.tools}
-            </p>
+          </Section>
+          <Section {...row('tools')} title="Controles de sesión y calentamiento" icon={SlidersHorizontal}>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -347,7 +396,8 @@ export function AppDrawer() {
               type="button"
               onClick={() => {
                 setDrawerOpen(false);
-                window.dispatchEvent(new CustomEvent(UI_EVENTS.openWarmup));
+                if (pathname === '/hoy') window.dispatchEvent(new CustomEvent(UI_EVENTS.openWarmup));
+                else router.push('/hoy#calentamiento');
               }}
               className="flex w-full min-h-[44px] items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-xs text-[var(--text)] cursor-pointer hover:bg-[var(--surface)]"
             >
@@ -357,16 +407,12 @@ export function AppDrawer() {
               </span>
               <span className="text-[11px] text-[var(--muted)]">Abrir</span>
             </button>
-          </section>
-
-          {/* 3. Recordatorios 15 min antes vía Google Calendar */}
-          <section className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5">
-            <div className="flex items-center gap-2">
-              <CalendarPlus size={15} className="text-[var(--secondary)]" />
-              <span className="text-xs font-semibold">{COPY.drawer.calendar}</span>
-            </div>
+          </Section>
+          <Section {...row('calendar')} title="Aproximación (40/60/80 %) y calendario" icon={CalendarPlus}>
+            {section === 'calendar' && <RampGuide />}
             <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-              Agrega tus sesiones de esta semana a Google Calendar con alarma automática 15 minutos antes, sin gastar batería ni dejar la app abierta.
+              Agrega tus sesiones de esta semana a Google Calendar con alarma automática 15 minutos antes, sin
+              gastar batería ni dejar la app abierta.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -390,31 +436,21 @@ export function AppDrawer() {
                 </Button>
               )}
             </div>
-          </section>
-
-          {/* 4. Guía sutil de aproximación (40 / 60 / 80 %) */}
-          <RampGuide />
-
-          {/* 5. Exportar historial */}
-          <a
-            href="/api/progress?export=1"
-            download
-            className="flex w-full min-h-[44px] items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface)]"
-          >
-            <span className="flex items-center gap-2">
-              <Download size={14} className="text-[var(--accent)]" />
-              Descargar historial completo (CSV)
-            </span>
-            <span className="text-[11px] text-[var(--muted)]">.csv</span>
-          </a>
-
-          {/* 6. Solo Administración */}
+            <a
+              href="/api/progress?export=1"
+              download
+              className="flex w-full min-h-[44px] items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface)]"
+            >
+              <span className="flex items-center gap-2">
+                <Download size={14} className="text-[var(--accent)]" />
+                Descargar historial completo (CSV)
+              </span>
+              <span className="text-[11px] text-[var(--muted)]">.csv</span>
+            </a>
+          </Section>
           {admin && (
-            <section className="space-y-2.5 pt-1">
-              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                <Shield size={12} /> {COPY.drawer.admin}
-              </p>
-              <AdminHash />
+            <Section {...row('admin')} title="Administración" icon={Shield}>
+              {section === 'admin' && <AdminHash />}
               <Link
                 href="/planes#importar"
                 onClick={() => setDrawerOpen(false)}
@@ -423,10 +459,9 @@ export function AppDrawer() {
                 <span>Importar plan Excel o ver archivados</span>
                 <span className="text-[var(--accent)]">Ir →</span>
               </Link>
-            </section>
+            </Section>
           )}
         </div>
-
         {/* Pie del Slidebar: Cerrar sesión */}
         <div className="border-t border-[var(--border)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
           <Button
@@ -434,7 +469,7 @@ export function AppDrawer() {
             full
             size="sm"
             onClick={async () => {
-              const err = await logoutAccount(id);
+              const err = await logoutAccount(id, ask);
               if (err) setMsg(err);
             }}
           >

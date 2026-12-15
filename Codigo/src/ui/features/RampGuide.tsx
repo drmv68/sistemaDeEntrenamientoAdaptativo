@@ -1,6 +1,10 @@
 'use client';
 import { Flame } from 'lucide-react';
 import { useState } from 'react';
+import type { SessionDTO } from '@/types/contracts';
+import { cachedData } from '@/ui/hooks/useApi';
+import { useAccount } from '@/ui/Account';
+import { isStrength } from '@/engines/units';
 import { warmup } from '@/engines/recovery';
 import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
 
@@ -10,30 +14,50 @@ const RAMP_EXPLAIN: Record<number, { title: string; reps: string; simple: string
     reps: '8–10 reps suaves',
     simple:
       'Es tu primer contacto con el movimiento usando menos de la mitad del peso real. Sirve para lubricar articulaciones, recordar el recorrido y preparar el cuerpo sin cansarte.',
-    tech:
-      '40 % de la carga de trabajo · RPE < 4 · Baja tensión mecánica, incrementa flujo sinovial y temperatura local sin acumular fatiga metabólica.',
+    tech: '40 % de la carga de trabajo · RPE < 4 · Baja tensión mecánica, incrementa flujo sinovial y temperatura local sin acumular fatiga metabólica.',
   },
   60: {
     title: 'Activación media (60 %)',
     reps: '4–6 reps controladas',
     simple:
       'Peso intermedio para despertar las fibras musculares y sentir estabilidad antes de cargar en serio. Hazlas rápidas al subir, controladas al bajar y para mucho antes de fatigarte.',
-    tech:
-      '60 % de la carga de trabajo · Potenciación neuromuscular inicial (PAP) sin depleción significativa de fosfocreatina.',
+    tech: '60 % de la carga de trabajo · Potenciación neuromuscular inicial (PAP) sin depleción significativa de fosfocreatina.',
   },
   80: {
     title: 'Toque de preparación (80 %)',
     reps: '2–3 reps firmes',
     simple:
       'Solo 2 o 3 repeticiones muy limpias cerca de tu peso real. Le avisan a tu cerebro y tendones que ya viene la serie buena, para que el primer levantamiento no se sienta pesado de golpe.',
-    tech:
-      '80 % de la carga de trabajo · Reclutamiento de unidades motoras de alto umbral con volumen mínimo (2–3 reps) para preservar rendimiento en S1.',
+    tech: '80 % de la carga de trabajo · Reclutamiento de unidades motoras de alto umbral con volumen mínimo (2–3 reps) para preservar rendimiento en S1.',
   },
 };
 
 export function RampGuide() {
-  const [targetKg, setTargetKg] = useState(60);
-  const [step, setStep] = useState(2.5);
+  const { id } = useAccount();
+  const [choices] = useState(() => {
+    const first = cachedData<SessionDTO>('/api/session');
+    let day: string | null = null;
+    try {
+      day = sessionStorage.getItem('gym.activeDay:' + id);
+    } catch {
+      /* Privado */
+    }
+    const current =
+      day && day !== first?.day_key
+        ? (cachedData<SessionDTO>('/api/session?day=' + encodeURIComponent(day)) ?? first)
+        : first;
+    return (current?.items ?? [])
+      .filter((it) => it.is_compound && isStrength(it.ex_id))
+      .map((it) => ({
+        id: it.ex_id,
+        name: it.name,
+        kg: it.done.at(-1)?.kg ?? it.prediction.kg,
+        step: it.step_kg,
+      }))
+      .filter((it) => it.kg > 0);
+  });
+  const [targetKg, setTargetKg] = useState(choices[0]?.kg ?? 0);
+  const [step, setStep] = useState(choices[0]?.step ?? 2.5);
   const steps = warmup(targetKg, step);
 
   return (
@@ -47,11 +71,29 @@ export function RampGuide() {
       </div>
 
       <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-        Son 3 mini-series rápidas antes de tu peso fuerte en ejercicios pesados. No cuentan como series efectivas ni deben cansarte.
+        Son hasta 3 mini-series rápidas antes de tu peso fuerte en ejercicios pesados. No cuentan como series
+        efectivas ni deben cansarte.
       </p>
 
+      {choices.length > 0 && (
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
+          {choices.map((it) => (
+            <button
+              key={it.id}
+              type="button"
+              className="max-w-full shrink-0 rounded-xl bg-[var(--card)] px-3 py-2 text-left text-xs text-[var(--accent)]"
+              onClick={() => {
+                setTargetKg(it.kg);
+                setStep(it.step);
+              }}
+            >
+              {it.name} · {it.kg} kg
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex items-center gap-2">
-        <label className="flex-1 text-[11px] text-[var(--muted)]">
+        <label className="min-w-0 flex-1 text-[11px] text-[var(--muted)]">
           Peso de tu serie real (kg)
           <input
             type="number"
@@ -67,7 +109,7 @@ export function RampGuide() {
         <div className="w-24 text-[11px] text-[var(--muted)]">
           Salto
           <div className="mt-1 grid grid-cols-2 gap-1">
-            {[2.5, 5].map((s) => (
+            {[...new Set([2.5, 5, step])].map((s) => (
               <button
                 key={s}
                 type="button"
@@ -86,11 +128,17 @@ export function RampGuide() {
       </div>
 
       {steps.length > 0 ? (
-        <div className="grid grid-cols-3 gap-2">
+        <div
+          className={
+            'grid gap-2 ' +
+            (steps.length === 3 ? 'grid-cols-3' : steps.length === 2 ? 'grid-cols-2' : 'grid-cols-1')
+          }
+        >
           {steps.map((r) => {
             const info = RAMP_EXPLAIN[r.percent];
             return (
               <SmartDisclosure
+                hover
                 key={r.percent}
                 title={info?.title ?? `Aproximación ${r.percent} %`}
                 className="w-full"
@@ -118,7 +166,9 @@ export function RampGuide() {
         </div>
       ) : (
         <p className="text-[11px] text-[var(--muted)]">
-          Con cargas muy ligeras no necesitas series de aproximación; basta el calentamiento inicial.
+          {targetKg
+            ? 'Con cargas ligeras puede bastar el calentamiento inicial.'
+            : 'Escribe el peso o abre el turno de hoy para ver tus ejercicios.'}
         </p>
       )}
     </div>

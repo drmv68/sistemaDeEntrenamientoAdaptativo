@@ -4,12 +4,13 @@ constants.ts (export const, `as const`):
   INDIRECT_WEIGHT=0.5
   VOLUME_TARGETS = {1:{min:12,max:16,alert:18}, 2:{min:8,max:12,alert:14}, 3:{min:4,max:8,alert:10}}
     (musculo sin prioridad en el plan = nivel 2)
-  E1RM_REP_CAP=12; EPLEY_DIVISOR=30
+  E1RM_REP_CAP=30, EPLEY_LINEAR=12, EPLEY_DAMPING=8, EPLEY_DIVISOR=30
+  INFERENCE_MAX_REPS=25, BOOST_COOLDOWN_DAYS=14
   EWMA_ALPHA=0.7; SLOPE_WINDOW=6; SAMPLES_MAX=12
   DROP_TOLERANCE=0.97 (caida = e1rm sesion < ewma previo * 0.97)
   DROPS_FOR_DELOAD=2 (mismo ejercicio seguidas); WEEK_DROPS_FOR_DELOAD=3 (ejercicios distintos misma semana)
   DELOAD_SET_FACTOR=0.6; DELOAD_RIR_PLUS=1
-  PAIN_STOP=2; PAIN_LOAD_CUT=0.10
+  PAIN_STOP=3, PAIN_SHIFT_REPS=2, PAIN_LOAD_CUT=0.10
   TECH_MIN_PROGRESS=4; TECH_CONSOLIDATE=2
   CHECKIN_DEFAULTS={sleep_h:7, energy:3, pain:0}; SET_DEFAULTS={pain:0, tech:4}
   READINESS_W={sleep:0.45, energy:0.35, pain:0.20}; READINESS_MIX={recovery:0.6, performance:0.4}
@@ -18,7 +19,8 @@ constants.ts (export const, `as const`):
   STEP_OPTIONS=[1.25,2.5,5]
   REST_DEFAULT={isolation:75, compound:150}; REST_MIN=60
   EDIT_WINDOW_H=24
-  NUTRITION={gain_min:0.2, gain_max:0.5, kcal_per_kg_week:1100, clamp:200, step:50, min_weeks:2}
+  NUTRITION.rates en % del peso por semana según objetivo.
+  NUTRITION={rates, kcal_per_kg_week:1100, clamp:200, step:50, min_weeks:2}
   CACHE_TTL_S={holidays:2592000, weather:3600, media:604800}
   HOT_TEMP_C=30; DEFAULT_COORDS={lat:2.9273, lon:-75.2819} (Neiva); TIMEZONE='America/Bogota'
   COOKIE_NAME='gym_session'; JWT_DAYS=30

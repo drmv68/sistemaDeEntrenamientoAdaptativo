@@ -15,7 +15,9 @@ export function StrengthChart({ series }: StrengthChartProps) {
   const [idx, setIdx] = useState<number>(Math.max(0, real.length - 1));
 
   if (all.length === 0) {
-    return <p className="text-xs text-[var(--muted)]">Aún no hay sesiones registradas para este ejercicio.</p>;
+    return (
+      <p className="text-xs text-[var(--muted)]">Aún no hay sesiones registradas para este ejercicio.</p>
+    );
   }
 
   const values = all.map((p) => p.e1rm);
@@ -47,14 +49,14 @@ export function StrengthChart({ series }: StrengthChartProps) {
 
   const selPoint = all[idx] ?? all[all.length - 1]!;
   const isProj = idx >= real.length;
-  const deltaFirst =
-    real.length >= 2 ? Number((selPoint.e1rm - real[0]!.e1rm).toFixed(1)) : 0;
+  const deltaFirst = real.length >= 2 ? Number((selPoint.e1rm - real[0]!.e1rm).toFixed(1)) : 0;
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-[var(--text-soft)] truncate">{series.name}</span>
         <SmartDisclosure
+          hover
           title={series.name}
           trigger={
             <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)] tabular-nums">
@@ -78,7 +80,12 @@ export function StrengthChart({ series }: StrengthChartProps) {
         />
       </div>
 
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full overflow-visible" role="img" aria-label="Curva de fuerza">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full overflow-visible"
+        role="img"
+        aria-label="Curva de fuerza"
+      >
         {[min, Math.round((min + max) / 2), max].map((tick) => {
           const y = padY + plotH - ((tick - min) / span) * plotH;
           return (

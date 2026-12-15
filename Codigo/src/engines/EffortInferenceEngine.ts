@@ -1,11 +1,6 @@
-import {
-  E1RM_REP_CAP,
-  EPLEY_DIVISOR,
-  GOAL_PROFILES,
-  PAIN_SHIFT_REPS,
-} from '@/config/constants';
+import { INFERENCE_MAX_REPS, BOOST_COOLDOWN_DAYS, GOAL_PROFILES, PAIN_SHIFT_REPS } from '@/config/constants';
 import { BaseEngine } from '@/engines/BaseEngine';
-import { clamp, roundTo } from '@/engines/math';
+import { clamp, roundTo, repsFor, weeksBetween } from '@/engines/math';
 import { isStrength } from '@/engines/units';
 import type {
   CheckIn,
@@ -66,9 +61,9 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     const last = valid[valid.length - 1]!;
 
     // 1) Caída intraserie con peso constante (o técnica normal)
-    const sameWeight = item.technique === 'normal' && valid.length >= 2 && valid.every((s) => s.kg === first.kg);
-    const repDropPct =
-      sameWeight && first.reps > 0 ? Math.max(0, (first.reps - last.reps) / first.reps) : 0;
+    const sameWeight =
+      item.technique === 'normal' && valid.length >= 2 && valid.every((s) => s.kg === first.kg);
+    const repDropPct = sameWeight && first.reps > 0 ? Math.max(0, (first.reps - last.reps) / first.reps) : 0;
 
     let dropRir: number;
     if (!sameWeight || valid.length < 2) {
@@ -89,8 +84,8 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
 
     // 2) Reserva de fuerza respecto a memoria global (e1RM / EWMA) usando inversa de Epley
     let epleyRir: number | null = null;
-    if (prev && prev.ewma > 0 && last.kg > 0 && last.reps <= E1RM_REP_CAP) {
-      const maxRepsAtKg = (prev.ewma / last.kg - 1) * EPLEY_DIVISOR;
+    if (prev && prev.ewma > 0 && last.kg > 0 && last.reps <= INFERENCE_MAX_REPS) {
+      const maxRepsAtKg = repsFor(prev.ewma, last.kg);
       epleyRir = clamp(maxRepsAtKg - last.reps, 0, 4);
     }
 
@@ -148,11 +143,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
 
     // Regla 2: Recorte preventivo (-1 serie) por fatiga severa + cansancio (protege calidad)
     const tiredCheckin = Boolean(checkin && (checkin.energy <= 2 || checkin.sleep_h < 6));
-    if (
-      effort.rep_drop_pct >= 25 &&
-      tiredCheckin &&
-      effectiveItem.sets > Math.max(2, baseItem.sets - 1)
-    ) {
+    if (effort.rep_drop_pct >= 25 && tiredCheckin && effectiveItem.sets > Math.max(2, baseItem.sets - 1)) {
       const nextSets = Math.max(2, effectiveItem.sets - 1);
       return {
         ...existing,
@@ -167,6 +158,8 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     // dolor <= 1, buena técnica, sin alerta de volumen alto, y estancamiento >= 2 sesiones
     if (
       profile.allow_volume_boost &&
+      (!existing?.updated_at || weeksBetween(existing.updated_at, date) * 7 >= BOOST_COOLDOWN_DAYS) &&
+      memory.last_complete !== false &&
       maxPain <= 1 &&
       minTech >= 4 &&
       volumeAlert !== 'high' &&
@@ -184,13 +177,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     }
 
     // Regla 4: Objetivo Fuerza en compuestos pesados con rango demasiado alto
-    if (
-      goal === 'strength' &&
-      maxPain <= 1 &&
-      minTech >= 4 &&
-      baseItem.rep_min >= 8 &&
-      !existing?.rep_min
-    ) {
+    if (goal === 'strength' && maxPain <= 1 && minTech >= 4 && baseItem.rep_min >= 8 && !existing?.rep_min) {
       const nextMin = Math.max(4, baseItem.rep_min + profile.rep_bias);
       const nextMax = Math.max(nextMin + 2, baseItem.rep_max + profile.rep_bias);
       return {

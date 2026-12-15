@@ -6,7 +6,9 @@ import { dayLabelFor, todayBogota } from '@/lib/calendar';
 import { enqueue, flush, initOfflineSync } from '@/lib/offlineQueue';
 import { shortChip } from '@/lib/workoutDisplay';
 import type { ProgressDTO } from '@/types/contracts';
-import { useAccount } from '@/ui/Account';
+import { ProfileEditor } from '@/ui/features/ProfileEditor';
+import { BottomSheet } from '@/ui/disclosure/BottomSheet';
+import { UI_EVENTS, useAccount } from '@/ui/Account';
 import { NutritionCard } from '@/ui/features/NutritionCard';
 import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
@@ -24,6 +26,16 @@ export default function ProgresoPage() {
   const [tab, setTab] = useState<Tab>('cuerpo');
   const [notice, setNotice] = useState('');
   const [selectedEx, setSelectedEx] = useState(0);
+  const [editingProfile, setEditingProfile] = useState(false);
+  useEffect(() => {
+    const refresh = () => void refetch();
+    window.addEventListener(UI_EVENTS.goalUpdated, refresh);
+    window.addEventListener(UI_EVENTS.profileUpdated, refresh);
+    return () => {
+      window.removeEventListener(UI_EVENTS.goalUpdated, refresh);
+      window.removeEventListener(UI_EVENTS.profileUpdated, refresh);
+    };
+  }, [refetch]);
   const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(
@@ -71,6 +83,7 @@ export default function ProgresoPage() {
       prev
         ? {
             ...prev,
+            profile: { ...prev.profile, weight_kg: kg },
             nutrition: {
               ...prev.nutrition,
               weekly_avg: [
@@ -146,7 +159,36 @@ export default function ProgresoPage() {
         <div className="space-y-4 animate-fade-up">
           <Card className="space-y-3">
             <h2 className="text-sm font-semibold text-[var(--text)]">{COPY.progress.body}</h2>
-            <BodyMapSVG volume={progress.volume} sex={sex} />
+            <button
+              type="button"
+              className="min-h-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text-soft)]"
+              onClick={() => setEditingProfile(true)}
+            >
+              {progress.profile.weight_kg} kg ·{' '}
+              {progress.profile.height_cm === null ? 'Añadir altura' : progress.profile.height_cm + ' cm'} ·{' '}
+              <span className="font-semibold text-[var(--accent)]">Editar</span>
+            </button>
+            <BottomSheet open={editingProfile} onClose={() => setEditingProfile(false)} title="Mis medidas">
+              <ProfileEditor
+                profile={progress.profile}
+                onSaved={(profile) => {
+                  mutate((prev) => (prev ? { ...prev, profile } : null));
+                  setEditingProfile(false);
+                  setNotice('Medidas guardadas.');
+                }}
+              />
+            </BottomSheet>
+            <BodyMapSVG
+              volume={progress.volume}
+              sex={sex}
+              strength={progress.strength}
+              weightKg={progress.profile.weight_kg}
+              heightCm={progress.profile.height_cm}
+            />
+            <p className="text-[11px] text-[var(--muted)]">
+              Silueta ilustrativa según tus medidas y actividad. Los colores muestran las series de esta
+              semana.
+            </p>
           </Card>
 
           <Card className="space-y-3">
@@ -164,10 +206,12 @@ export default function ProgresoPage() {
                 Posible fatiga al final · {dayLabelFor(signal.date, signal.day)}
               </h2>
               <p className="text-[var(--text-soft)]">
-                En las dos últimas sesiones comparables, la fuerza estimada de los dos ejercicios finales bajó más del 5 % ({signal.previous} % y {signal.late} %).
+                En las dos últimas sesiones comparables, la fuerza estimada de los dos ejercicios finales bajó
+                más del 5 % ({signal.previous} % y {signal.late} %).
               </p>
               <p className="text-[var(--muted)]">
-                Última sesión · {signal.date} · Los dos primeros variaron {signal.early} %. Revisa el descanso o considera dividir el turno.
+                Última sesión · {signal.date} · Los dos primeros variaron {signal.early} %. Revisa el descanso
+                o considera dividir el turno.
               </p>
             </Card>
           ))}
@@ -207,11 +251,13 @@ export default function ProgresoPage() {
               {analysis && (
                 <div className="space-y-1 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">
                   <p>
-                    <strong className="text-[var(--text)]">Confianza:</strong> {analysis.confidence} ({analysis.count} registros)
+                    <strong className="text-[var(--text)]">Confianza:</strong> {analysis.confidence} (
+                    {analysis.count} registros)
                   </p>
                   {analysis.mae !== null && (
                     <p>
-                      Error medio histórico · {analysis.mae} kg · {analysis.trend ? 'Tendencia activa' : 'Última marca'}
+                      Error medio histórico · {analysis.mae} kg ·{' '}
+                      {analysis.trend ? 'Tendencia activa' : 'Última marca'}
                     </p>
                   )}
                   {analysis.stable && <p>Fuerza estable en las últimas cuatro sesiones (variación ≤ 2 %).</p>}
@@ -238,7 +284,10 @@ export default function ProgresoPage() {
                     .slice()
                     .reverse()
                     .map((p, i) => (
-                      <div key={i} className="flex items-center justify-between py-0.5 text-[var(--text-soft)]">
+                      <div
+                        key={i}
+                        className="flex items-center justify-between py-0.5 text-[var(--text-soft)]"
+                      >
                         <span>{p.date}</span>
                         <span className="font-semibold text-[var(--accent)]">{p.e1rm} kg</span>
                       </div>
@@ -256,7 +305,11 @@ export default function ProgresoPage() {
 
       {tab === 'ritmo' && (
         <div className="space-y-4 animate-fade-up">
-          <NutritionCard nutrition={progress.nutrition} onLogWeight={(kg) => void handleLogWeight(kg)} />
+          <NutritionCard
+            lastKg={progress.profile.weight_kg}
+            nutrition={progress.nutrition}
+            onLogWeight={(kg) => void handleLogWeight(kg)}
+          />
 
           {insight && (
             <Card className="space-y-2.5 text-sm">
@@ -287,7 +340,9 @@ export default function ProgresoPage() {
               )}
               {insight.interval !== null && (
                 <p className="text-xs text-[var(--muted)]">
-                  Tiempo real entre series del mismo peso: mediana de <strong className="text-[var(--text)]">{insight.interval} s</strong> (incluye ejecución y descanso).
+                  Tiempo real entre series del mismo peso: mediana de{' '}
+                  <strong className="text-[var(--text)]">{insight.interval} s</strong> (incluye ejecución y
+                  descanso).
                 </p>
               )}
             </Card>

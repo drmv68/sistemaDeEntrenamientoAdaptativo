@@ -12,6 +12,7 @@ import { useHaptics } from '@/ui/hooks/useHaptics';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 import { NumberStepper } from '@/ui/primitives/NumberStepper';
+import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
 import { SwapSheet } from './SwapSheet';
 
@@ -80,8 +81,11 @@ export function ExerciseCard({
   const timer = useRestTimer();
   const unit = unitFor(item.ex_id);
   const [editing, setEditing] = useState<SetLog | null>(null);
-  const [kg, setKg] = useState(item.prediction.kg);
-  const [reps, setReps] = useState(item.prediction.reps);
+  const [manualKg, setKg] = useState<number | null>(null);
+  const [manualReps, setReps] = useState<number | null>(null);
+  // Al cambiar objetivo o medidas se actualiza la propuesta y se conserva cualquier ajuste manual.
+  const kg = manualKg ?? item.done.at(-1)?.kg ?? item.prediction.kg;
+  const reps = manualReps ?? item.prediction.reps;
   const [issueOpen, setIssueOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [pain, setPain] = useState<Pain>(SET_DEFAULTS.pain);
@@ -92,13 +96,21 @@ export function ExerciseCard({
   const doneCount = item.done.length;
   const completed = doneCount >= targetSets;
 
-  const logCurrentSet = () => {
+  const ask = useConfirm();
+  const logCurrentSet = async () => {
     if ((disabled && !(correctable && editing)) || (completed && !editing)) return;
     if (
       unit === 'reps' &&
       item.prediction.kg > 0 &&
       kg > 1.5 * item.prediction.kg &&
-      !confirm('La carga supera en más de 50 % la sugerida. ¿Registrar ' + kg + ' kg?')
+      !(await ask({
+        title: '¿Registrar ' + kg + ' kg?',
+        message:
+          'Superas en más del 50 % la carga sugerida de ' +
+          item.prediction.kg +
+          ' kg. Revisa el peso antes de guardar.',
+        accept: 'Registrar',
+      }))
     )
       return;
     vibrate('done');
@@ -213,8 +225,8 @@ export function ExerciseCard({
                 {item.prediction.evidence && (
                   <p className="text-xs text-[var(--muted)]">
                     {item.prediction.evidence.level} · {item.prediction.evidence.steps}{' '}
-                    {item.prediction.evidence.steps === 1 ? 'incremento' : 'incrementos'} de {item.step_kg}{' '}
-                    kg ({item.prediction.evidence.hits}/{item.prediction.evidence.total} marcas previas ≥{' '}
+                    {item.prediction.evidence.steps === 1 ? 'incremento' : 'incrementos'} de {item.step_kg} kg
+                    ({item.prediction.evidence.hits}/{item.prediction.evidence.total} marcas previas ≥{' '}
                     {item.prediction.evidence.required} kg e1RM).
                   </p>
                 )}

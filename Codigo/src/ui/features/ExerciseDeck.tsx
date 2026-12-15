@@ -1,82 +1,193 @@
 'use client';
-import { CheckCircle2, ChevronDown, ChevronUp, Layers } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MUSCLE_LABEL } from '@/config/muscles';
+import { unitFor } from '@/engines/units';
+import { deckMode, modes, openCard, revealCount, trackStep, type DeckMode } from '@/lib/deck';
 import type { SessionItemDTO } from '@/types/contracts';
+import { useAccount } from '@/ui/Account';
 
 export interface ExerciseDeckProps {
   items: SessionItemDTO[];
   renderCard: (item: SessionItemDTO) => ReactNode;
 }
 
-/**
- * Tarjetero estilo notificaciones de iOS:
- * - Arriba muestra el ejercicio actual enfocado y los siguientes apilados en abanico.
- * - Al bajar (scroll) o tocar el tarjetero, despliega suavemente toda la lista.
- * - Al volver arriba (o pulsar "Apilar"), vuelve a reunir las tarjetas pendientes.
- */
-export function ExerciseDeck({ items, renderCard }: ExerciseDeckProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [pinnedList, setPinnedList] = useState(false);
-  const [showCompleted, setShowCompleted] = useState(false);
+function Slot({
+  item,
+  open,
+  manual,
+  onToggle,
+  number,
+  renderCard,
+}: {
+  item: SessionItemDTO;
+  open: boolean;
+  manual: boolean;
+  onToggle: () => void;
+  number: number;
+  renderCard: ExerciseDeckProps['renderCard'];
+}) {
+  // Montar por demanda y conservar los ajustes de peso y repeticiones al recoger la ficha.
+  const [visited, setVisited] = useState(open);
+  if (open && !visited) setVisited(true);
+  const { prediction: p } = item;
+  const unit = unitFor(item.ex_id);
+  const last = item.done.at(-1);
+  const kg = last?.kg ?? p.kg;
+  return (
+    <div className="relative min-h-[76px]" data-exercise={item.ex_id} data-open={open}>
+      {!open && (
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={onToggle}
+          className="absolute inset-x-0 top-0 flex h-[76px] w-full items-center gap-2.5 rounded-2xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-left shadow-[var(--shadow-card)] transition-colors hover:border-[var(--accent-border)] active:bg-[var(--card-hi)]"
+        >
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[var(--accent-soft)] text-sm font-semibold tabular-nums text-[var(--accent)]">
+            {number}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[10px] font-medium uppercase tracking-wider text-[var(--muted)]">
+              {MUSCLE_LABEL[item.chip]}
+            </span>
+            <span className="block truncate text-sm font-semibold text-[var(--text)]">{item.name}</span>
+            <span className="block truncate text-xs tabular-nums text-[var(--muted)]">
+              {p.sets} × {last?.reps ?? p.reps} {unit}
+              {unit !== 'min' && kg > 0 ? ' · ' + kg + ' kg' : ''}
+            </span>
+          </span>
+          <span className="shrink-0 text-right text-xs font-medium tabular-nums text-[var(--accent)]">
+            {item.done.length}/{p.sets}
+            <span className="mt-1 block h-1 w-8 overflow-hidden rounded-full bg-[var(--surface-hi)]">
+              <span
+                className="block h-full bg-[var(--accent)]"
+                style={{ width: (100 * item.done.length) / p.sets + '%' }}
+              />
+            </span>
+          </span>
+          <ChevronDown size={14} className="shrink-0 text-[var(--muted)]" />
+        </button>
+      )}
+      <div
+        inert={!open}
+        className={
+          'grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ' +
+          (open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')
+        }
+      >
+        <div className="min-h-0 overflow-clip">
+          {manual && open && (
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded
+              className="ml-auto flex min-h-10 items-center gap-1.5 px-2 text-xs font-medium text-[var(--muted)]"
+            >
+              Recoger ficha <ChevronUp size={14} />
+            </button>
+          )}
+          {visited && renderCard(item)}
+        </div>
+      </div>
+    </div>
+  );
+}
 
-  const completed = items.filter((it) => it.done.length >= it.prediction.sets);
-  const pending = items.filter((it) => it.done.length < it.prediction.sets);
+export function ExerciseDeck({ items, renderCard }: ExerciseDeckProps) {
+  const { id } = useAccount();
+  const preference = 'gym.deck:' + id;
+  const [mode, setMode] = useState<DeckMode>(() => {
+    try {
+      return deckMode(localStorage.getItem(preference));
+    } catch {
+      return 'auto';
+    }
+  });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [count, setCount] = useState(0);
+  const deck = useRef<HTMLElement>(null);
+  const pending: { item: SessionItemDTO; number: number }[] = [];
+  const completed: SessionItemDTO[] = [];
+  items.forEach((item, index) => {
+    if (item.done.length >= item.prediction.sets) completed.push(item);
+    else pending.push({ item, number: index + 1 });
+  });
+  const size = pending.length;
 
   useEffect(() => {
-    const onScroll = () => {
-      if (pinnedList) return;
-      if (window.scrollY > 95) setExpanded(true);
-      else if (window.scrollY <= 18) setExpanded(false);
+    const el = deck.current;
+    if (!el || mode !== 'auto' || !size) return;
+    // Reservar recorrido solo si falta altura. El contenido desplegado ocupa la misma pista.
+    function measure() {
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.minHeight = 'max(0px, calc(100dvh + ' + (size * trackStep - top) + 'px))';
+    }
+    let frame = 0;
+    let previous = -1;
+    const update = () => {
+      frame = 0;
+      const next = revealCount(window.scrollY, size);
+      if (next !== previous) {
+        if (previous > 0 && next === 0) setSelected(null);
+        previous = next;
+        setCount(next);
+      }
     };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [pinnedList]);
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    measure();
+    schedule();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', measure);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.style.removeProperty('min-height');
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', measure);
+    };
+  }, [mode, size]);
 
-  if (items.length === 0) return null;
-
-  const isStacked = !expanded && !pinnedList && pending.length > 1;
-  const activeFirst = pending[0];
-  const tucked = pending.slice(1);
-
+  function choose(next: DeckMode) {
+    if (next === mode) return;
+    setMode(next);
+    setSelected(null);
+    setCount(revealCount(window.scrollY, size));
+    try {
+      localStorage.setItem(preference, next);
+    } catch {
+      /* Modo privado */
+    }
+  }
+  if (!items.length) return null;
   return (
-    <section className="space-y-3" aria-label="Ejercicios de hoy">
-      {/* Barra compacta de control del tarjetero */}
-      {pending.length > 1 && (
-        <div className="flex items-center justify-between px-1 text-xs text-[var(--muted)]">
-          <span className="inline-flex items-center gap-1.5">
-            <Layers size={13} className="text-[var(--accent)]" aria-hidden="true" />
-            {isStacked
-              ? `En foco · ${tucked.length} ${tucked.length === 1 ? 'pendiente' : 'pendientes'} en tarjetero`
-              : `${pending.length} ejercicios en lista`}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              if (isStacked) {
-                setPinnedList(true);
-                setExpanded(true);
-              } else {
-                setPinnedList(false);
-                setExpanded(false);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+    <section ref={deck} className="space-y-3 [overflow-anchor:none]" aria-label="Ejercicios de hoy">
+      {size > 0 && (
+        <div
+          role="group"
+          aria-label="Vista de ejercicios"
+          className="grid grid-cols-3 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1"
+        >
+          {(Object.keys(modes) as DeckMode[]).map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={mode === key}
+              onClick={() => choose(key)}
+              className={
+                'min-h-10 rounded-xl text-[11px] font-semibold transition-colors sm:text-xs ' +
+                (mode === key
+                  ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-sm'
+                  : 'text-[var(--muted)] hover:text-[var(--text)]')
               }
-            }}
-            className="inline-flex items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--surface-hi)] cursor-pointer transition-colors"
-          >
-            {isStacked ? (
-              <>
-                Desplegar todos <ChevronDown size={13} />
-              </>
-            ) : (
-              <>
-                Apilar <ChevronUp size={13} />
-              </>
-            )}
-          </button>
+            >
+              {modes[key]}
+            </button>
+          ))}
         </div>
       )}
-
       {/* Resumen agrupado de completados */}
       {completed.length > 0 && (
         <div className="space-y-2">
@@ -87,8 +198,7 @@ export function ExerciseDeck({ items, renderCard }: ExerciseDeckProps) {
           >
             <span className="inline-flex items-center gap-2">
               <CheckCircle2 size={15} />
-              {completed.length}{' '}
-              {completed.length === 1 ? 'ejercicio completado' : 'ejercicios completados'}
+              {completed.length} {completed.length === 1 ? 'ejercicio completado' : 'ejercicios completados'}
             </span>
             <span className="inline-flex items-center gap-1 text-[11px]">
               {showCompleted ? 'Ocultar' : 'Ver'}
@@ -99,66 +209,23 @@ export function ExerciseDeck({ items, renderCard }: ExerciseDeckProps) {
         </div>
       )}
 
-      {/* Tarjeta activa + pila iOS o lista completa desplegada */}
-      {isStacked && activeFirst ? (
-        <div className="space-y-2">
-          <div className="relative z-20">{renderCard(activeFirst)}</div>
-
-          {/* Tarjetero apilado estilo Apple Notifications */}
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label={`Desplegar ${tucked.length} ejercicios siguientes`}
-            onClick={() => {
-              setPinnedList(true);
-              setExpanded(true);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                setPinnedList(true);
-                setExpanded(true);
-              }
-            }}
-            className="relative cursor-pointer pt-1 select-none"
-          >
-            {tucked.slice(0, 3).map((it, idx) => {
-              const scale = 1 - idx * 0.035;
-              const opacity = 1 - idx * 0.22;
-              return (
-                <div
-                  key={it.ex_id}
-                  style={{
-                    transform: `scale(${scale})`,
-                    opacity,
-                    marginTop: idx === 0 ? 0 : -46,
-                    zIndex: 10 - idx,
-                    boxShadow: 'var(--shadow-card)',
-                  }}
-                  className="relative rounded-2xl border border-[var(--border-hi)] bg-[var(--card)] px-4 py-3.5 transition-all duration-200 hover:translate-y-0.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted)]">
-                        Siguiente · {MUSCLE_LABEL[it.chip]}
-                      </p>
-                      <p className="truncate text-sm font-semibold text-[var(--text)]">{it.name}</p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium tabular-nums text-[var(--muted)]">
-                      {it.prediction.sets}×{it.prediction.reps}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-            <p className="mt-2 text-center text-[11px] font-medium text-[var(--muted)]">
-              Toca el tarjetero o desliza hacia abajo para ver los {tucked.length} siguientes
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3 animate-fade-up">{pending.map(renderCard)}</div>
-      )}
+      <div className="space-y-2.5">
+        {pending.map(({ item: it, number }, index) => {
+          const key = it.original_ex_id + ':' + it.ex_id;
+          const manual = selected === key && (mode === 'stack' || (mode === 'auto' && index >= count));
+          return (
+            <Slot
+              key={key}
+              item={it}
+              number={number}
+              renderCard={renderCard}
+              open={openCard(mode, index, count, manual)}
+              manual={manual}
+              onToggle={() => setSelected(manual ? null : key)}
+            />
+          );
+        })}
+      </div>
     </section>
   );
 }

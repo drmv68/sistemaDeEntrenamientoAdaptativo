@@ -1,6 +1,6 @@
 'use client';
 import { ChevronDown, ChevronUp, Sliders } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
 import { api } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
@@ -11,32 +11,23 @@ import { ExcelImporter } from '@/ui/features/ExcelImporter';
 import { GoalPickerSheet } from '@/ui/features/GoalPickerSheet';
 import { PlanCard } from '@/ui/features/PlanCard';
 import { Week } from '@/ui/features/Week';
-import { clearAccountCache } from '@/ui/hooks/useApi';
+import { clearAccountCache, useApi } from '@/ui/hooks/useApi';
+import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { Button } from '@/ui/primitives/Button';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 
 export default function PlanesPage() {
+  const ask = useConfirm();
   const { admin } = useAccount();
-  const [plans, setPlans] = useState<PlanCardDTO[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data, loading, error, refetch: loadPlans } = useApi<PlanCardDTO[]>('/api/plans');
+  const plans = data ?? [];
   const [activating, setActivating] = useState<string | null>(null);
   const [pickGoalFor, setPickGoalFor] = useState<PlanCardDTO | null>(null);
   const [calOpen, setCalOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [msg, setMsg] = useState('');
 
-  const loadPlans = useCallback(async () => {
-    try {
-      const res = await api<PlanCardDTO[]>('/api/plans');
-      if (res.ok) setPlans(res.data);
-      else setMsg(res.error.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void loadPlans();
     const onGoal = () => void loadPlans();
     window.addEventListener(UI_EVENTS.goalUpdated, onGoal);
     return () => window.removeEventListener(UI_EVENTS.goalUpdated, onGoal);
@@ -46,7 +37,14 @@ export default function PlanesPage() {
   const archived = plans.filter((p) => p.archived && !p.active);
 
   async function archive(p: PlanCardDTO) {
-    if (!p.archived && !confirm('¿Archivar esta versión? Quienes ya la estén usando podrán terminarla.'))
+    if (
+      !p.archived &&
+      !(await ask({
+        title: '¿Archivar esta versión?',
+        message: p.title + ' · Quienes ya la estén usando podrán terminarla.',
+        accept: 'Archivar',
+      }))
+    )
       return;
     const res = await api('/api/plans', {
       method: 'PATCH',
@@ -116,6 +114,7 @@ export default function PlanesPage() {
 
   return (
     <main className="space-y-4 animate-fade-up">
+      {error && <p role="alert">{error}</p>}
       <header className="flex items-center justify-between gap-2">
         <div>
           <p className="text-xs text-[var(--muted)]">Banco común</p>
@@ -144,10 +143,13 @@ export default function PlanesPage() {
         <section className="space-y-3">
           {!visible.length && <p className="text-sm text-[var(--muted)]">Aún no hay planes publicados.</p>}
           {visible.map((p) => (
-            <div key={p.id}>
-              <PlanCard plan={p} loading={activating === p.id} onActivate={requestActivate} />
-              {manage(p)}
-            </div>
+            <PlanCard
+              key={p.id}
+              plan={p}
+              loading={activating === p.id}
+              onActivate={requestActivate}
+              footer={manage(p)}
+            />
           ))}
         </section>
       )}

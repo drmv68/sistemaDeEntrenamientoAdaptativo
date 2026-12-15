@@ -1,9 +1,11 @@
 import { NUTRITION } from '@/config/constants';
-import type { NutritionInsight } from '@/types/contracts';
+import type { PlanGoal, NutritionInsight } from '@/types/contracts';
 import { BaseEngine } from './BaseEngine';
 import { clamp, linearSlope, mean, roundTo, weeksBetween } from './math';
 
 export interface NutritionInput {
+  goal: PlanGoal;
+  weight_kg: number;
   body_weights: readonly { date: string; kg: number }[];
   start_date?: string | null;
 }
@@ -13,8 +15,8 @@ export class NutritionEngine extends BaseEngine<Record<string, never>, Nutrition
     super({});
   }
 
-  compute({ body_weights, start_date }: NutritionInput): NutritionInsight {
-    if (body_weights.length === 0) {
+  compute({ body_weights, start_date, goal, weight_kg }: NutritionInput): NutritionInsight {
+    if (!body_weights.some((w) => !start_date || w.date >= start_date) || !(weight_kg > 0)) {
       return { weekly_avg: [], rate_kg_week: null, kcal_adjust: 0, message: 'Anota tu peso para empezar.' };
     }
 
@@ -44,26 +46,26 @@ export class NutritionEngine extends BaseEngine<Record<string, never>, Nutrition
       };
     }
 
-    const rate = roundTo(linearSlope(weekly_avg.map((w) => ({ x: w.week, y: w.kg }))), 0.01);
-
-    if (rate >= NUTRITION.gain_min && rate <= NUTRITION.gain_max) {
-      return {
-        weekly_avg,
-        rate_kg_week: rate,
-        kcal_adjust: 0,
-        message: 'Subes al ritmo ideal. Mantén lo que comes.',
-      };
-    }
-
-    const targetMid = (NUTRITION.gain_min + NUTRITION.gain_max) / 2;
-    const rawAdjust = (targetMid - rate) * NUTRITION.kcal_per_kg_week;
-    const kcal_adjust = roundTo(clamp(rawAdjust, -NUTRITION.clamp, NUTRITION.clamp), NUTRITION.step);
-
+    const slope = linearSlope([...byWeek].map(([week, kgs]) => ({ x: week, y: mean(kgs) })));
+    const [min, max] = NUTRITION.rates[goal];
+    const pct = (100 * slope) / weight_kg;
+    const rate = roundTo(slope, 0.01);
+    const inRange = pct >= min - 1e-9 && pct <= max + 1e-9;
+    const targetKg = ((min + max) * weight_kg) / 200;
+    const raw = (targetKg - slope) * NUTRITION.kcal_per_kg_week;
+    const kcal_adjust = inRange ? 0 : roundTo(clamp(raw, -NUTRITION.clamp, NUTRITION.clamp), NUTRITION.step);
+    const trend = roundTo(pct, 0.01);
+    const summary = 'Tendencia de ' + trend + ' % por semana. ';
     const message =
-      kcal_adjust > 0
-        ? `Tu peso sube lento (${rate} kg/sem). Sube ~${kcal_adjust} kcal al día.`
-        : `Subes muy rápido (${rate} kg/sem). Baja ~${Math.abs(kcal_adjust)} kcal al día.`;
-
-    return { weekly_avg, rate_kg_week: rate, kcal_adjust, message };
+      summary +
+      (inRange
+        ? 'Dentro del rango de tu objetivo.'
+        : kcal_adjust === 0
+          ? 'Sigue registrando tu peso.'
+          : 'Ajuste orientativo para tu objetivo de ' +
+            (kcal_adjust > 0 ? '+' : '') +
+            kcal_adjust +
+            ' kcal al día.');
+    return { weekly_avg, rate_kg_week: rate, rate_pct_week: trend, kcal_adjust, message };
   }
 }
