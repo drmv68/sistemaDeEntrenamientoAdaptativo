@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { setAccount } from '@/lib/apiClient';
 import { matchLogin, namePattern } from '@/lib/login';
 import { calendarEventId } from '@/lib/googleCalendar';
-import { enqueue, flush, reviewCount, exportQueue } from '@/lib/offlineQueue';
+import { enqueue, flush, reviewCount, exportQueue, clearReviewed, pendingCount } from '@/lib/offlineQueue';
 import { AdaptiveEngine, epley } from '@/engines';
 import { prescribedEffort } from '@/engines/progression';
 import type { SetLog, PlanItem } from '@/types/contracts';
@@ -134,4 +134,35 @@ it('sube con RIR previsto, respeta nivel, muestras, técnica, series y dolor', (
     { last_reps: [11, 12] },
   ])
     expect(engine.predict(item, { ...mem, ...override }, 100, ctx).action).not.toBe('up');
+});
+
+it('limpieza manual preserva los pendientes, las demás cuentas y los cambios de otra pestaña', async () => {
+  queue(409);
+  await flush();
+  const storage = window.localStorage;
+  const [key] = Object.keys(storage).filter((k) => k.startsWith('gym.review:'));
+  const other = key!.replace(':A:', ':AB:');
+  storage.setItem(other, storage.getItem(key!)!);
+  enqueue({ id: 'pendiente', url: '/api/session', method: 'PATCH', body: {} });
+  expect(exportQueue(true)).toMatchObject([{ item: { id: 'a' } }]);
+  clearReviewed(() => false);
+  expect(reviewCount()).toBe(1);
+  clearReviewed((count) => {
+    expect(count).toBe(1);
+    storage.setItem(key! + '-nuevo', '{}');
+    return true;
+  });
+  expect(storage.getItem(key!)).toBeFalsy();
+  expect(reviewCount()).toBe(1);
+  clearReviewed(() => true);
+  expect(reviewCount()).toBe(0);
+  expect(pendingCount()).toBe(1);
+  setAccount('AB');
+  expect(reviewCount()).toBe(1);
+  clearReviewed(() => {
+    setAccount('A');
+    return true;
+  });
+  setAccount('AB');
+  expect(reviewCount()).toBe(1);
 });

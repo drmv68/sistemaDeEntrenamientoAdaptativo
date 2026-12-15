@@ -7,6 +7,8 @@ import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
 import {
   reviewCount,
+  clearReviewed,
+  downloadReviewed,
   downloadPending,
   enqueue,
   flush,
@@ -66,6 +68,10 @@ export default function HoyPage() {
       setQueued(pendingCount());
       setReviewed(reviewCount());
     }, 0);
+    const refreshReview = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(reviewCount());
+    };
+    window.addEventListener('storage', refreshReview);
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
       setReviewed(reviewCount());
@@ -73,6 +79,7 @@ export default function HoyPage() {
       if (!res.remaining) void refetch();
     });
     return () => {
+      window.removeEventListener('storage', refreshReview);
       window.clearTimeout(t);
       stop();
     };
@@ -200,6 +207,23 @@ export default function HoyPage() {
     setClosing(false);
   };
 
+  const clearReview = () => {
+    try {
+      clearReviewed((count) =>
+        window.confirm(
+          '¿Descartar ' +
+            count +
+            ' ' +
+            (count === 1 ? 'registro revisado' : 'registros revisados') +
+            ' de esta cuenta en este dispositivo? Si necesitas una copia, cancela y exporta el JSON primero. Los pendientes se conservan.',
+        ),
+      );
+    } catch {
+      setActionError('No se pudo limpiar la bandeja. Revisa el almacenamiento del dispositivo.');
+    } finally {
+      setReviewed(reviewCount());
+    }
+  };
   const pendingNotice = (
     <>
       {queued > 0 && (
@@ -225,8 +249,11 @@ export default function HoyPage() {
       {reviewed > 0 && (
         <p role="status" className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-200">
           {reviewed} {reviewed === 1 ? 'registro por revisar' : 'registros por revisar'} ·{' '}
-          <button className="underline" onClick={downloadPending}>
+          <button type="button" className="min-h-10 underline" onClick={downloadReviewed}>
             Exportar JSON
+          </button>
+          <button type="button" className="ml-3 min-h-10 underline" onClick={clearReview}>
+            Limpiar revisados
           </button>
         </p>
       )}
