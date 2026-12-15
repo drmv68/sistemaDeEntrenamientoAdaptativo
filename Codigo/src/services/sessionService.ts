@@ -4,17 +4,26 @@ import type { MuscleId } from '@/config/muscles';
 import {
   AdaptiveEngine,
   BaselineEngine,
+  EffortInferenceEngine,
   PlainLanguageAdapter,
   ReadinessEngine,
+  VolumeMatrixEngine,
   addDays,
   epley,
 } from '@/engines';
-import { optionalAfternoon } from '@/engines/recovery';
+import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { prescribedEffort } from '@/engines/progression';
+import { optionalAfternoon } from '@/engines/recovery';
 import { weeklySummary } from '@/engines/summary';
 import { isStrength } from '@/engines/units';
-import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
-import { dayKeysFor, dayLabelFor, todayBogota, weekOf } from '@/lib/calendar';
+import {
+  dayLabelFor,
+  mondayOfWeek,
+  resolvedTurnsFor,
+  todayBogota,
+  weekOf,
+  type ResolvedTurn,
+} from '@/lib/calendar';
 import { belongs, catalog } from '@/lib/cycle';
 import { AppError } from '@/lib/http';
 import { planService } from '@/services/planService';
@@ -24,11 +33,15 @@ import type {
   Exercise,
   ExerciseMemory,
   Plan,
+  PlanGoal,
+  PlanItem,
+  PlanOverrideEntry,
   Readiness,
   SessionDTO,
   SessionItemDTO,
   SessionLog,
   SetLog,
+  UserPlanOverrides,
   UserPublic,
 } from '@/types/contracts';
 
@@ -71,6 +84,73 @@ function emptySession(date: string, finished: boolean): SessionDTO {
   };
 }
 
+function mergePlanItemsForTurn(
+  plan: Plan,
+  week: number,
+  turn: ResolvedTurn,
+  exercises: Map<string, Exercise>,
+): PlanItem[] {
+  const weekDays = plan.plan_obj.weeks[String(week)] ?? {};
+  if (!turn.merged || turn.source_keys.length <= 1) {
+    return [...(weekDays[turn.key] ?? [])].sort((a, b) => a.order - b.order);
+  }
+  // Fusión deduplicada ordenando músculos de prioridad 1 primero
+  const byEx = new Map<string, PlanItem>();
+  for (const key of turn.source_keys) {
+    for (const it of weekDays[key] ?? []) {
+      const prev = byEx.get(it.ex_id);
+      if (!prev || it.sets > prev.sets) byEx.set(it.ex_id, it);
+    }
+  }
+  const prioMap = plan.plan_obj.priority ?? {};
+  return [...byEx.values()].sort((a, b) => {
+    const exA = exercises.get(a.ex_id);
+    const exB = exercises.get(b.ex_id);
+    const pA = exA ? (prioMap[primaryMuscle(exA)] ?? 2) : 2;
+    const pB = exB ? (prioMap[primaryMuscle(exB)] ?? 2) : 2;
+    if (pA !== pB) return pA - pB;
+    return a.order - b.order;
+  });
+}
+
+function applyOverride(
+  item: PlanItem,
+  dayKey: string,
+  overrides?: Record<string, PlanOverrideEntry>,
+): { effective: PlanItem; adapted?: SessionItemDTO['adapted'] } {
+  if (!overrides) return { effective: item };
+  const specificKey = `${dayKey}:${item.ex_id}`;
+  const key = overrides[specificKey] ? specificKey : overrides[item.ex_id] ? item.ex_id : null;
+  if (!key) return { effective: item };
+  const ov = overrides[key]!;
+  const effective: PlanItem = {
+    ...item,
+    ...(ov.sets !== undefined ? { sets: ov.sets } : {}),
+    ...(ov.rep_min !== undefined ? { rep_min: ov.rep_min } : {}),
+    ...(ov.rep_max !== undefined ? { rep_max: ov.rep_max } : {}),
+    ...(ov.rir !== undefined ? { rir: ov.rir } : {}),
+    ...(ov.rest_s !== undefined ? { rest_s: ov.rest_s } : {}),
+  };
+  const changed =
+    effective.sets !== item.sets ||
+    effective.rep_min !== item.rep_min ||
+    effective.rep_max !== item.rep_max;
+  return {
+    effective,
+    ...(changed
+      ? {
+          adapted: {
+            key,
+            reason: ov.reason ?? 'Ajustado automáticamente por tu historial.',
+            base_sets: item.sets,
+            base_rep_min: item.rep_min,
+            base_rep_max: item.rep_max,
+          },
+        }
+      : {}),
+  };
+}
+
 async function loadActiveContext(
   userId: string,
   date: string,
@@ -80,17 +160,23 @@ async function loadActiveContext(
   plan: Plan;
   week: number;
   siblingDays: string[];
+  turn: ResolvedTurn;
   dayKey: string;
+  overrides: UserPlanOverrides | null;
+  goal: PlanGoal;
 }> {
   const user = await userRepo.getPublic(userId);
   if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
 
-  const { active_plan_id, plan_start_date, day_moves } = user.state_obj;
+  const { active_plan_id, plan_start_date, day_moves, turn_moves } = user.state_obj;
   if (!active_plan_id || !plan_start_date) {
     throw new AppError('no_plan', 'Elige un plan antes de iniciar tu sesión.', 400);
   }
 
-  const plan = await planService.getPlan(active_plan_id);
+  const [plan, overrides] = await Promise.all([
+    planService.getPlan(active_plan_id),
+    userRepo.getPlanOverrides(userId, active_plan_id),
+  ]);
   if (!plan) throw new AppError('plan_not_found', 'Tu plan activo no existe en el banco.', 404);
 
   const rawWeek = weekOf(plan_start_date, date);
@@ -98,7 +184,8 @@ async function loadActiveContext(
     throw new AppError('plan_finished', 'Ya completaste todas las semanas de este plan.', 400);
   }
 
-  const siblingDays = dayKeysFor(plan, date, day_moves);
+  const resolved = resolvedTurnsFor(plan, date, day_moves, turn_moves ?? []);
+  const siblingDays = resolved.map((t) => t.key);
   if (siblingDays.length === 0) {
     throw new AppError('rest_day', 'Hoy toca descanso según tu calendario.', 400);
   }
@@ -108,25 +195,26 @@ async function loadActiveContext(
   }
   if (date < plan_start_date || date > todayBogota())
     throw new AppError('invalid_date', 'Fecha fuera del plan.');
-  const dayKey = preferredDayKey && siblingDays.includes(preferredDayKey) ? preferredDayKey : siblingDays[0]!;
+  const turn = (preferredDayKey ? resolved.find((t) => t.key === preferredDayKey) : resolved[0]) ?? resolved[0]!;
+  const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
 
-  return { user, plan, week: rawWeek, siblingDays, dayKey };
+  return { user, plan, week: rawWeek, siblingDays, turn, dayKey: turn.key, overrides, goal };
 }
 
 function buildSessionItems(
   user: UserPublic,
   plan: Plan,
   week: number,
-  dayKey: string,
+  turn: ResolvedTurn,
   date: string,
   isDeload: boolean,
   log: SessionLog | undefined,
   exercises: Map<string, Exercise>,
+  overrides: UserPlanOverrides | null,
+  goal: PlanGoal,
 ): SessionItemDTO[] {
   exercises = catalog(plan, exercises);
-  const planItems = [...(plan.plan_obj.weeks[String(week)]?.[dayKey] ?? [])].sort(
-    (a, b) => a.order - b.order,
-  );
+  const planItems = mergePlanItemsForTurn(plan, week, turn, exercises);
   if (planItems.length === 0) return [];
 
   const baseline = new BaselineEngine({
@@ -134,11 +222,12 @@ function buildSessionItems(
     weight_kg: user.weight_kg,
     level: user.level,
   });
-  const adaptive = new AdaptiveEngine({ today: date, level: user.level });
+  const adaptive = new AdaptiveEngine({ today: date, level: user.level, goal });
 
   try {
     const out: SessionItemDTO[] = [];
-    for (const item of planItems) {
+    for (const baseItem of planItems) {
+      const { effective: item, adapted } = applyOverride(baseItem, turn.key, overrides?.overrides_obj);
       const swappedId =
         log?.log_obj.swaps[item.ex_id] ??
         (user.state_obj.temporary?.date === date ? user.state_obj.temporary.swaps[item.ex_id] : undefined) ??
@@ -185,10 +274,12 @@ function buildSessionItems(
         },
         substitutes: [...new Set([item.ex_id, ...(exercises.get(item.ex_id)?.meta_obj.substitutes ?? [])])]
           .filter(
-            (id) => exercises.has(id) && !planItems.some((other) => other !== item && other.ex_id === id),
+            (id) => exercises.has(id) && !planItems.some((other) => other !== baseItem && other.ex_id === id),
           )
           .map((sid) => ({ id: sid, name: exercises.get(sid)?.name ?? sid }))
           .filter((s) => s.id !== ex.id),
+        ...(adapted ? { adapted } : {}),
+        ...(mem?.inferred_rir !== undefined ? { inferred_rir: mem.inferred_rir } : {}),
         done,
       });
     }
@@ -205,25 +296,34 @@ export const sessionService = {
     const user = await userRepo.getPublic(userId);
     if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
 
-    const { active_plan_id, plan_start_date, day_moves, deload_flag, deload_until } = user.state_obj;
+    const { active_plan_id, plan_start_date, day_moves, turn_moves, deload_flag, deload_until } =
+      user.state_obj;
     if (!active_plan_id || !plan_start_date) return emptySession(date, true);
 
-    const plan = await planService.getPlan(active_plan_id);
+    const [plan, overrides] = await Promise.all([
+      planService.getPlan(active_plan_id),
+      userRepo.getPlanOverrides(userId, active_plan_id),
+    ]);
     if (!plan) return emptySession(date, true);
 
     const week = weekOf(plan_start_date, date);
     if (week > plan.weeks_total) return emptySession(date, true);
 
-    const siblingDays = dayKeysFor(plan, date, day_moves);
+    const resolved = resolvedTurnsFor(plan, date, day_moves, turn_moves ?? []);
+    const siblingDays = resolved.map((t) => t.key);
     if (siblingDays.length === 0) {
       return {
         ...emptySession(date, false),
         week,
         weeks_total: plan.weeks_total,
+        goal: overrides?.goal ?? user.state_obj.active_goal ?? 'muscle',
       };
     }
 
-    const dayKey = opts?.dayKey && siblingDays.includes(opts.dayKey) ? opts.dayKey : siblingDays[0]!;
+    const turn =
+      (opts?.dayKey ? resolved.find((t) => t.key === opts.dayKey) : resolved[0]) ?? resolved[0]!;
+    const dayKey = turn.key;
+    const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
 
     const [logs, exercises] = await Promise.all([
       userRepo.getLogs(userId, { date }),
@@ -243,7 +343,7 @@ export const sessionService = {
     const autoDeload = Boolean(deload_flag && (!deload_until || date <= deload_until));
     const isDeload = plan.plan_obj.deload_weeks.includes(week) || autoDeload;
 
-    const items = buildSessionItems(user, plan, week, dayKey, date, isDeload, log, exercises);
+    const items = buildSessionItems(user, plan, week, turn, date, isDeload, log, exercises, overrides, goal);
     const optional_pm = optionalAfternoon(plan, siblingDays);
     const morning =
       optional_pm === dayKey
@@ -261,9 +361,12 @@ export const sessionService = {
       week,
       weeks_total: plan.weeks_total,
       day_key: dayKey,
-      day_label: dayLabelFor(date, dayKey),
+      day_label: dayLabelFor(date, dayKey, turn.slot, turn.merged),
       sibling_days: siblingDays,
       is_deload: isDeload,
+      goal,
+      merged: turn.merged,
+      retroactive: Boolean(log?.log_obj.retroactive),
       optional_pm,
       morning_checkin: morning?.log_obj.checkin,
       status: log?.status ?? null,
@@ -272,9 +375,9 @@ export const sessionService = {
       summary,
       correctable: Boolean(
         log?.log_obj.prior &&
-        summary &&
-        isLogEditable(log) &&
-        user.state_obj.receipts?.at(-1) === (log.log_obj.receipt ?? log.id),
+          summary &&
+          isLogEditable(log) &&
+          user.state_obj.receipts?.at(-1) === (log.log_obj.receipt ?? log.id),
       ),
       checkin: log?.log_obj.reported ? log.log_obj.checkin : undefined,
       run_id: user.state_obj.run_id ?? plan.id,
@@ -289,7 +392,7 @@ export const sessionService = {
     input: { date?: string; run_id?: string; day_key: string; set: SetLog },
   ): Promise<{ ok: true }> {
     const date = input.date ?? todayBogota();
-    const { user, plan, week } = await loadActiveContext(userId, date, input.day_key);
+    const { user, plan, week, turn, overrides, goal } = await loadActiveContext(userId, date, input.day_key);
     if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
       throw new AppError('changed_plan', 'El registro pertenece a otro ciclo.', 409);
     }
@@ -312,7 +415,7 @@ export const sessionService = {
       user,
       plan,
       week,
-      input.day_key,
+      turn,
       date,
       plan.plan_obj.deload_weeks.includes(week) ||
         Boolean(
@@ -320,6 +423,8 @@ export const sessionService = {
         ),
       existing,
       await userRepo.getExercises(),
+      overrides,
+      goal,
     );
     const item = allowed.find((it) => it.ex_id === input.set.ex_id);
     if (
@@ -345,6 +450,7 @@ export const sessionService = {
       status: existing?.status ?? null,
       log_obj: {
         ...existing?.log_obj,
+        ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
         run_id: user.state_obj.run_id,
         sets: nextSets,
         checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
@@ -443,13 +549,143 @@ export const sessionService = {
     return { ok: true };
   },
 
+  /**
+   * Flujo "Ya entrené (sin celular)":
+   * Registra la sesión con retroactive = true (1 toque o con cargas clave editadas).
+   * Suma 100 % al volumen semanal, racha y adherencia; protege los tiempos reales (sin done_at falso)
+   * y solo crea récords ★ si el usuario editó explícitamente un peso/reps mayor.
+   */
+  async completeRetroactive(
+    userId: string,
+    input: {
+      date?: string;
+      day_key: string;
+      adjustments?: { ex_id: string; kg: number; reps: number }[];
+    },
+  ): Promise<{ ok: true; status: Readiness }> {
+    const today = todayBogota();
+    const date = input.date ?? today;
+    if (mondayOfWeek(date) !== mondayOfWeek(today) || date > today) {
+      throw new AppError('invalid_date', 'Solo puedes registrar sesiones de hoy o días pasados de esta semana.', 400);
+    }
+
+    const { user, plan, week, turn, overrides, goal } = await loadActiveContext(userId, date, input.day_key);
+    const logs = await userRepo.getLogs(userId, { date });
+    const existing = logs.find(
+      (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
+    );
+    if (existing?.closed_at) {
+      throw new AppError('already_closed', 'Esa sesión ya fue completada.', 409);
+    }
+
+    const exercises = await userRepo.getExercises();
+    const isDeload =
+      plan.plan_obj.deload_weeks.includes(week) ||
+      Boolean(user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until));
+    const items = buildSessionItems(user, plan, week, turn, date, isDeload, existing, exercises, overrides, goal);
+    if (!items.length) throw new AppError('no_items', 'No hay ejercicios en este turno.', 400);
+
+    const adjMap = new Map((input.adjustments ?? []).map((a) => [a.ex_id, a]));
+    const nowIso = new Date().toISOString();
+    const sets: SetLog[] = [];
+    const swaps: Record<string, string> = { ...(existing?.log_obj.swaps ?? {}) };
+    const nextMap: Record<string, ExerciseMemory> = { ...user.state_obj.e1rm_map };
+    const records: string[] = [];
+
+    const adaptive = new AdaptiveEngine({ today: date, level: user.level, goal });
+    try {
+      for (const item of items) {
+        swaps[item.original_ex_id] = item.ex_id;
+        const adj = adjMap.get(item.ex_id);
+        const kg = adj ? adj.kg : item.prediction.kg;
+        const reps = adj ? adj.reps : item.prediction.reps;
+        const exSets: SetLog[] = [];
+        for (let idx = 1; idx <= item.prediction.sets; idx++) {
+          const s: SetLog = {
+            id: crypto.randomUUID(),
+            ex_id: item.ex_id,
+            set_idx: idx,
+            kg,
+            reps,
+            rir: item.prediction.rir,
+            effort_reported: false,
+            pain: 0,
+            tech: 4,
+            done_at: nowIso,
+          };
+          exSets.push(s);
+          sets.push(s);
+        }
+
+        if (isStrength(item.ex_id) && kg > 0) {
+          const prev = nextMap[item.ex_id];
+          const updated = adaptive.updateMemory(
+            prev ? { ...prev, samples: prev.samples.filter((s) => s.date !== date) } : undefined,
+            exSets,
+            date,
+            item.prediction.sets,
+            item.plan.technique,
+            item.plan,
+          );
+          if (updated) {
+            // Solo declarar récord ★ si el usuario editó explícitamente un peso/reps mayor
+            if (
+              adj &&
+              prev?.samples.length &&
+              updated.e1rm > Math.max(...prev.samples.map((s) => s.e1rm)) + 0.01
+            ) {
+              records.push(item.name);
+            }
+            nextMap[item.ex_id] = updated;
+          }
+        }
+      }
+    } finally {
+      adaptive.dispose();
+    }
+
+    const receipt = crypto.randomUUID();
+    const status: Readiness = 'solid';
+    await userRepo.upsertLog({
+      ...(existing?.id ? { id: existing.id } : {}),
+      user_id: userId,
+      plan_id: plan.id,
+      session_date: date,
+      week_num: week,
+      day_key: input.day_key,
+      status,
+      log_obj: {
+        ...existing?.log_obj,
+        retroactive: true,
+        ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
+        run_id: user.state_obj.run_id,
+        deload: isDeload,
+        records,
+        receipt,
+        pending_close: false,
+        sets,
+        checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
+        swaps,
+      },
+      closed_at: nowIso,
+    });
+
+    await userRepo.saveState(userId, {
+      ...user.state_obj,
+      receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
+      e1rm_map: nextMap,
+    });
+
+    return { ok: true, status };
+  },
+
   async close(
     userId: string,
     input: { date?: string; run_id?: string; day_key: string },
     correction?: SetLog,
   ): Promise<{ status: Readiness; next: { deload_triggered: boolean; message: string } }> {
     const date = input.date ?? todayBogota();
-    const { user, plan, week } = await loadActiveContext(userId, date, input.day_key);
+    const { user, plan, week, turn, overrides, goal } = await loadActiveContext(userId, date, input.day_key);
     if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
       throw new AppError('changed_plan', 'El registro pertenece a otro ciclo.', 409);
     }
@@ -512,25 +748,31 @@ export const sessionService = {
         deload_until: prior.until,
       };
     }
-    const adaptive = new AdaptiveEngine({ today: date, level: user.level });
+    const adaptive = new AdaptiveEngine({ today: date, level: user.level, goal });
     const readiness = new ReadinessEngine();
+    const effortEng = new EffortInferenceEngine();
 
     try {
+      const exercises = await userRepo.getExercises();
+      const exCatalog = catalog(plan, exercises);
+      const isDeloadSession =
+        plan.plan_obj.deload_weeks.includes(week) ||
+        Boolean(user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until));
       const targets = buildSessionItems(
         user,
         plan,
         week,
-        input.day_key,
+        turn,
         date,
-        plan.plan_obj.deload_weeks.includes(week) ||
-          Boolean(
-            user.state_obj.deload_flag &&
-            (!user.state_obj.deload_until || date <= user.state_obj.deload_until),
-          ),
+        isDeloadSession,
         existing,
-        await userRepo.getExercises(),
+        exercises,
+        overrides,
+        goal,
       );
-      // Recupera también operaciones de versiones antiguas y correcciones de un cierre.
+      const basePlanItems = mergePlanItemsForTurn(plan, week, turn, exCatalog);
+      const baseByOrigId = new Map(basePlanItems.map((it) => [it.ex_id, it]));
+
       const goals = new Map(targets.map((t) => [t.ex_id, t.prediction.rir]));
       byEx.clear();
       existing.log_obj.sets = existing.log_obj.sets.map((s) => {
@@ -543,25 +785,31 @@ export const sessionService = {
       let weekDrops = 0;
       const records: string[] = [];
 
+      // Calcular alertas de volumen de esta semana para no recomendar +1 serie en zona roja
+      const weekSetsByEx: Record<string, number> = {};
+      for (const l of logs) {
+        if (l.week_num === week && belongs(l, user.state_obj)) {
+          for (const s of l.log_obj.sets) {
+            if (isStrength(s.ex_id)) weekSetsByEx[s.ex_id] = (weekSetsByEx[s.ex_id] ?? 0) + 1;
+          }
+        }
+      }
+      const volEng = new VolumeMatrixEngine({
+        exercises: [...exCatalog.values()],
+        priority: plan.plan_obj.priority,
+      });
+      const volAlerts = new Map(volEng.compute(weekSetsByEx).map((v) => [v.muscle, v.alert]));
+      volEng.dispose();
+
+      const nextOverrides: Record<string, PlanOverrideEntry> = { ...(overrides?.overrides_obj ?? {}) };
+      let overridesChanged = false;
+
       for (const [exId, sets] of byEx.entries()) {
         if (!isStrength(exId)) continue;
         const rawPrev = nextMap[exId];
-        // Idempotencia ante re-cierre el mismo día: evita duplicar muestra en EWMA
         const prev = rawPrev
           ? { ...rawPrev, samples: rawPrev.samples.filter((s) => s.date !== date) }
           : undefined;
-
-        const sessionMax = Math.max(
-          ...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.rir)),
-          0,
-        );
-        if (rawPrev && sessionMax > 0) {
-          if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {
-            records.push(targets.find((it) => it.ex_id === exId)?.name ?? exId);
-          }
-          perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
-          if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) weekDrops += 1;
-        }
 
         const target = targets.find((it) => it.ex_id === exId);
         const updated = adaptive.updateMemory(
@@ -570,8 +818,41 @@ export const sessionService = {
           date,
           target?.prediction.sets ?? Infinity,
           target?.plan.technique,
+          target?.plan,
         );
-        if (updated) nextMap[exId] = updated;
+        const sessionMax = updated?.e1rm ?? Math.max(...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.rir)), 0);
+
+        if (rawPrev && sessionMax > 0) {
+          if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {
+            records.push(target?.name ?? exId);
+          }
+          perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
+          if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) weekDrops += 1;
+        }
+
+        if (updated) {
+          nextMap[exId] = updated;
+          // Auto-adaptar sparse diff en user_plan_overrides (solo fuera de descarga y si existe en el plan)
+          if (target && !isDeloadSession && !existing.log_obj.retroactive) {
+            const baseItem = baseByOrigId.get(target.original_ex_id) ?? target.plan;
+            const ovKey = target.original_ex_id;
+            const adapted = effortEng.adaptOverride({
+              goal,
+              baseItem,
+              effectiveItem: target.plan,
+              memory: updated,
+              sets,
+              checkin: existing.log_obj.reported ? existing.log_obj.checkin : undefined,
+              volumeAlert: volAlerts.get(target.chip),
+              existing: nextOverrides[ovKey],
+              date,
+            });
+            if (adapted && JSON.stringify(adapted) !== JSON.stringify(nextOverrides[ovKey])) {
+              nextOverrides[ovKey] = adapted;
+              overridesChanged = true;
+            }
+          }
+        }
       }
 
       // Contabiliza caídas de otras sesiones cerradas esta misma semana
@@ -609,7 +890,6 @@ export const sessionService = {
 
       const expiredDeload = Boolean(user.state_obj.deload_until && date > user.state_obj.deload_until);
 
-      // El cierre se puede reanudar tras una interrupción entre tabla de sesiones y perfil.
       const receipt = retry ? (existing.log_obj.receipt ?? existing.id) : crypto.randomUUID();
       const sealed = retry
         ? existing
@@ -619,6 +899,7 @@ export const sessionService = {
             closed_at: existing.closed_at ?? new Date().toISOString(),
             log_obj: {
               ...existing.log_obj,
+              ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
               deload:
                 plan.plan_obj.deload_weeks.includes(week) ||
                 Boolean(prior.flag && (!prior.until || date <= prior.until)),
@@ -638,6 +919,14 @@ export const sessionService = {
           deload_until: triggerDeload ? addDays(date, 7) : expiredDeload ? null : user.state_obj.deload_until,
         });
       }
+      if (overridesChanged) {
+        await userRepo.savePlanOverrides({
+          user_id: userId,
+          plan_id: plan.id,
+          goal,
+          overrides_obj: nextOverrides,
+        });
+      }
       await userRepo.upsertLog({ ...sealed, log_obj: { ...sealed.log_obj, pending_close: false } });
       return {
         status,
@@ -651,6 +940,7 @@ export const sessionService = {
     } finally {
       adaptive.dispose();
       readiness.dispose();
+      effortEng.dispose();
     }
   },
 };

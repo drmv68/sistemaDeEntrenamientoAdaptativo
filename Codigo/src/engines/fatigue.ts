@@ -26,7 +26,14 @@ function changes(previous: Map<string, number>, current: Map<string, number>) {
 export function fatigueSignals(logs: SessionLog[], weeks: number[]) {
   const groups = new Map<string, SessionLog[]>();
   for (const log of logs) {
-    if (!log.closed_at || log.log_obj.pending_close || wasDeload(log, weeks)) continue;
+    if (
+      !log.closed_at ||
+      log.log_obj.pending_close ||
+      log.log_obj.merged ||
+      log.log_obj.retroactive ||
+      wasDeload(log, weeks)
+    )
+      continue;
     const key = JSON.stringify([log.plan_id, log.log_obj.run_id, log.day_key]);
     const group = groups.get(key) ?? [];
     group.push(log);

@@ -33,7 +33,7 @@ export function weeklySummary(log: SessionLog, history: SessionLog[]) {
     return old ? [(value / old - 1) * 100] : [];
   });
   return {
-    minutes: span >= 1 && span < 1440 ? Math.round(span) : null,
+    minutes: !log.log_obj.retroactive && span >= 1 && span < 1440 ? Math.round(span) : null,
     sets: sets.length,
     exercises: new Set(sets.map((s) => s.ex_id)).size,
     reference,

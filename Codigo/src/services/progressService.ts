@@ -124,7 +124,7 @@ export const progressService = {
       for (let i = 0; i < 7 * plan.weeks_total; i++) {
         const date = addDays(since, i);
         if (date > today) break;
-        const keys = dayKeysFor(plan, date, user.state_obj.day_moves);
+        const keys = dayKeysFor(plan, date, user.state_obj.day_moves, user.state_obj.turn_moves ?? []);
         const planned = plan.plan_obj.weeks[String(Math.floor(i / 7) + 1)];
         scheduled += keys.filter((key) => planned?.[key]?.length).length;
       }

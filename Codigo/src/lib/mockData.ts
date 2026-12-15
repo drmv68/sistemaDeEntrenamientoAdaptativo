@@ -122,7 +122,7 @@ export function getMockSession(): SessionDTO {
     status: r.status,
     editable: true,
     items,
-    extras: { hot: true },
+    extras: {},
     plan_finished: false,
   };
 }

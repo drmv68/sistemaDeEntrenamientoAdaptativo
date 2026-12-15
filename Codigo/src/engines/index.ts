@@ -6,3 +6,5 @@ export * from './VolumeMatrixEngine';
 export * from './ReadinessEngine';
 export * from './NutritionEngine';
 export * from './PlainLanguageAdapter';
+export * from './ScheduleAdvisorEngine';
+export * from './EffortInferenceEngine';

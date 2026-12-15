@@ -10,7 +10,10 @@ import { getSupabase } from '@/lib/supabase';
 import {
   emptyUserState,
   type Exercise,
+  type PlanGoal,
+  type PlanOverrideEntry,
   type SessionLog,
+  type UserPlanOverrides,
   type UserPublic,
   type UserRow,
   type UserState,
@@ -159,5 +162,70 @@ export const userRepo = {
 
   invalidateExerciseCache(): void {
     exCache = null;
+  },
+
+  async getPlanOverrides(userId: string, planId: string): Promise<UserPlanOverrides | null> {
+    const db = getSupabase();
+    const { data, error } = await db
+      .from('user_plan_overrides')
+      .select('user_id,plan_id,goal,overrides_obj,updated_at')
+      .eq('user_id', userId)
+      .eq('plan_id', planId)
+      .maybeSingle();
+
+    if (error) {
+      // Si la tabla user_plan_overrides aún no se ha creado en Supabase, lee respaldo transparente en state_obj
+      if (error.code === '42P01' || error.code === 'PGRST205' || /user_plan_overrides/i.test(error.message)) {
+        const user = await this.getPublic(userId);
+        const fb = user?.state_obj.plan_overrides_fallback?.[planId];
+        if (!fb) return null;
+        return {
+          user_id: userId,
+          plan_id: planId,
+          goal: fb.goal,
+          overrides_obj: fb.overrides_obj,
+        };
+      }
+      throw error;
+    }
+
+    if (!data) return null;
+    return {
+      user_id: String(data.user_id),
+      plan_id: String(data.plan_id),
+      goal: (data.goal as PlanGoal) ?? 'muscle',
+      overrides_obj: (data.overrides_obj as Record<string, PlanOverrideEntry>) ?? {},
+      updated_at: data.updated_at ? String(data.updated_at) : undefined,
+    };
+  },
+
+  async savePlanOverrides(row: UserPlanOverrides): Promise<void> {
+    const db = getSupabase();
+    const { error } = await db.from('user_plan_overrides').upsert(
+      {
+        user_id: row.user_id,
+        plan_id: row.plan_id,
+        goal: row.goal,
+        overrides_obj: row.overrides_obj,
+      },
+      { onConflict: 'user_id,plan_id' },
+    );
+
+    if (error) {
+      if (error.code === '42P01' || error.code === 'PGRST205' || /user_plan_overrides/i.test(error.message)) {
+        const user = await this.getPublic(row.user_id);
+        if (!user) return;
+        await this.saveState(row.user_id, {
+          ...user.state_obj,
+          active_goal: row.goal,
+          plan_overrides_fallback: {
+            ...(user.state_obj.plan_overrides_fallback ?? {}),
+            [row.plan_id]: { goal: row.goal, overrides_obj: row.overrides_obj },
+          },
+        });
+        return;
+      }
+      throw error;
+    }
   },
 };

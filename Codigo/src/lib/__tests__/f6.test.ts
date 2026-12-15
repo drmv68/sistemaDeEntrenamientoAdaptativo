@@ -55,6 +55,8 @@ vi.mock('@/services/userRepo', () => ({
       return full;
     }),
     getExercises: vi.fn(async () => new Map(mergedExercises)),
+    getPlanOverrides: vi.fn(async () => null),
+    savePlanOverrides: vi.fn(async () => {}),
   },
 }));
 
@@ -67,7 +69,6 @@ vi.mock('@/services/planService', () => ({
 vi.mock('@/services/externalService', () => ({
   externalService: {
     getHolidayForDate: vi.fn(async () => null),
-    getWeather: vi.fn(async () => ({ temp_c: 31, hot: true })),
     getExerciseMedia: vi.fn(async () => null),
   },
 }));

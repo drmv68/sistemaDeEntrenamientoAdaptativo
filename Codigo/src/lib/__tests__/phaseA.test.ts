@@ -128,7 +128,8 @@ it('sube con RIR previsto, respeta nivel, muestras, técnica, series y dolor', (
   ).toBe(102.5);
   for (const override of [
     { last_rir: 0, effort_reported: true },
-    { last_pain: 1 },
+    { last_pain: 2 },
+    { last_pain: 3 },
     { last_tech: 3 },
     { last_complete: false },
     { last_reps: [11, 12] },

@@ -82,6 +82,10 @@ export async function syncWeek(days: Day[]) {
         description: turn.exercises.join('\n'),
         start: stamp(hour),
         end: stamp(hour + 1),
+        reminders: {
+          useDefault: false,
+          overrides: [{ method: 'popup', minutes: 15 }],
+        },
       };
       const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
       let result = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ ...event, id }) });
@@ -89,4 +93,62 @@ export async function syncWeek(days: Day[]) {
         result = await fetch(endpoint + '/' + id, { method: 'PATCH', headers, body: JSON.stringify(event) });
       if (!result.ok) throw Error('Sincronización incompleta');
     }
+}
+
+function escapeIcs(text: string): string {
+  return text.replaceAll('\\', '\\\\').replaceAll(';', '\\;').replaceAll(',', '\\,').replaceAll('\n', '\\n');
+}
+
+/**
+ * Genera un archivo .ics estándar (Google Calendar, Apple Calendar y Android)
+ * con alarma nativa exactamente 15 minutos antes de cada turno programado.
+ */
+export function buildWeekIcs(days: Day[], owner = 'gym'): string {
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//GYM Adaptativo//Recordatorios 15m//ES',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+  ];
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  for (const day of days) {
+    const compact = day.date.replaceAll('-', '');
+    for (const turn of day.turns) {
+      if (!turn.exercises.length) continue;
+      const h = turnHour(turn.key);
+      const start = `${compact}T${String(h).padStart(2, '0')}0000`;
+      const end = `${compact}T${String(h + 1).padStart(2, '0')}0000`;
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${owner}-${compact}-${turn.key}@gym-adaptativo`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART;TZID=America/Bogota:${start}`,
+        `DTEND;TZID=America/Bogota:${end}`,
+        `SUMMARY:${escapeIcs('Entrenamiento · ' + turn.label)}`,
+        `DESCRIPTION:${escapeIcs(turn.exercises.join('\n'))}`,
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        'TRIGGER:-PT15M',
+        'DESCRIPTION:Tu entrenamiento inicia en 15 minutos',
+        'END:VALARM',
+        'END:VEVENT',
+      );
+    }
+  }
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n');
+}
+
+export function downloadWeekIcs(days: Day[], owner = 'gym'): boolean {
+  const hasTurns = days.some((d) => d.turns.some((t) => t.exercises.length > 0));
+  if (!hasTurns || typeof document === 'undefined') return false;
+  const blob = new Blob([buildWeekIcs(days, owner)], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'entrenamientos-semana-15min.ics';
+  a.click();
+  URL.revokeObjectURL(url);
+  return true;
 }

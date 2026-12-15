@@ -5,11 +5,6 @@ import { externalService, wgerGuide } from '@/services/externalService';
 
 export const runtime = 'nodejs';
 
-const WeatherQuery = z.object({
-  lat: z.coerce.number().min(-90).max(90).optional(),
-  lon: z.coerce.number().min(-180).max(180).optional(),
-});
-
 const HolidaysQuery = z.object({
   country: z
     .string()
@@ -39,15 +34,6 @@ export const GET = withErrors(async (req: Request, ctx: { params: Promise<{ serv
       : await externalService.getHolidays(parsed.data.country, parsed.data.year);
     return ok(data ?? null, 200, {
       'Cache-Control': `public, s-maxage=${CACHE_TTL_S.holidays}`,
-    });
-  }
-
-  if (service === 'weather') {
-    const parsed = WeatherQuery.safeParse(sp);
-    if (!parsed.success) throw new AppError('bad_query', 'Coordenadas inválidas.', 400);
-    const data = await externalService.getWeather(parsed.data.lat, parsed.data.lon);
-    return ok(data, 200, {
-      'Cache-Control': `public, s-maxage=${CACHE_TTL_S.weather}`,
     });
   }
 

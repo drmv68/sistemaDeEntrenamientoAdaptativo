@@ -66,7 +66,17 @@ create table if not exists public.logs (
 create index if not exists idx_logs_user_date
   on public.logs (user_id, session_date desc);
 
--- Trigger automático para updated_at en users
+-- 5) Personalizaciones dispersas del plan por usuario (solo guarda diferencias respecto al plan original)
+create table if not exists public.user_plan_overrides (
+  user_id text not null references public.users(id) on delete cascade,
+  plan_id text not null references public.plans(id) on delete cascade,
+  goal text not null default 'muscle' check (goal in ('muscle', 'cut', 'strength', 'balance')),
+  overrides_obj jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, plan_id)
+);
+
+-- Trigger automático para updated_at en users y user_plan_overrides
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
@@ -82,13 +92,19 @@ create trigger trg_users_updated_at
   before update on public.users
   for each row execute function public.set_updated_at();
 
+drop trigger if exists trg_user_plan_overrides_updated_at on public.user_plan_overrides;
+create trigger trg_user_plan_overrides_updated_at
+  before update on public.user_plan_overrides
+  for each row execute function public.set_updated_at();
+
 -- Row Level Security: bloquea acceso anónimo directo desde navegador
 alter table public.users enable row level security;
 alter table public.exercises enable row level security;
 alter table public.plans enable row level security;
 alter table public.logs enable row level security;
+alter table public.user_plan_overrides enable row level security;
 
 -- Permisos explícitos únicamente para el servidor (service_role / sb_secret_...)
-revoke all on table public.users, public.exercises, public.plans, public.logs from anon, authenticated;
+revoke all on table public.users, public.exercises, public.plans, public.logs, public.user_plan_overrides from anon, authenticated;
 grant usage on schema public to service_role;
-grant all on table public.users, public.exercises, public.plans, public.logs to service_role;
+grant all on table public.users, public.exercises, public.plans, public.logs, public.user_plan_overrides to service_role;

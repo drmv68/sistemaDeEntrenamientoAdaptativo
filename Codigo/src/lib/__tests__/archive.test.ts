@@ -13,6 +13,8 @@ vi.mock('@/services/userRepo', () => ({
     getPublic: async (id: string) => ({
       state_obj: { active_plan_id: id === 'active' ? 'p' : null, plan_start_date: todayBogota() },
     }),
+    getPlanOverrides: async () => null,
+    savePlanOverrides: async () => {},
   },
 }));
 vi.mock('@/lib/supabase', () => ({

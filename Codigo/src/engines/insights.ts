@@ -53,6 +53,7 @@ export function trainingInsights(logs: SessionLog[], scheduled: number) {
   });
   const intervals: number[] = [];
   for (const log of done) {
+    if (log.log_obj.retroactive) continue;
     const series = log.log_obj.sets.slice().sort((a, b) => Date.parse(a.done_at) - Date.parse(b.done_at));
     series.forEach((s, i) => {
       const prev = series[i - 1];

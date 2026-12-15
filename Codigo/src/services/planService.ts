@@ -1,26 +1,58 @@
 import 'server-only';
-import { canPublish } from '@/lib/access';
 import { createHash } from 'node:crypto';
-import { belongs, catalog } from '@/lib/cycle';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { STEP_OPTIONS } from '@/config/constants';
 import { EXERCISE_CATALOG } from '@/config/exerciseCatalog';
-import { BaselineEngine } from '@/engines';
+import { BaselineEngine, ScheduleAdvisorEngine } from '@/engines';
+import { fatigueSignals } from '@/engines/fatigue';
+import { trainingInsights } from '@/engines/insights';
 import { addDays } from '@/engines/math';
-import { dayKeysFor, dayLabelFor, mondayOfWeek, todayBogota, weekOf } from '@/lib/calendar';
+import { canPublish } from '@/lib/access';
+import {
+  dayLabelFor,
+  mondayOfWeek,
+  resolvedTurnsFor,
+  resolveWeekTurns,
+  todayBogota,
+  weekOf,
+} from '@/lib/calendar';
+import { belongs, catalog } from '@/lib/cycle';
 import { parseAndValidateExcel } from '@/lib/excelPlanParser';
 import { AppError } from '@/lib/http';
 import { getSupabase } from '@/lib/supabase';
 import { userRepo } from '@/services/userRepo';
-import type { Plan, PlanCardDTO } from '@/types/contracts';
+import type { Plan, PlanCardDTO, PlanGoal, PlanItem, TurnMove, TurnMoveMode } from '@/types/contracts';
 
 export type LightEdit =
   | { type: 'swap'; permanent?: boolean; ex_id: string; to: string }
   | { type: 'step'; ex_id: string; step: number }
-  | { type: 'move_day'; from: string; to: string };
+  | { type: 'move_day'; from: string; to: string }
+  | {
+      type: 'move_turn';
+      from_date: string;
+      from_key: string;
+      to_date: string;
+      to_key?: string;
+      mode: TurnMoveMode;
+      slot?: 'am' | 'pm';
+    }
+  | { type: 'revert_override'; key: string };
 
 const cache = new Map<string, { plan: Plan; until: number }>();
+
+function combineTurnItems(plan: Plan, week: number, sourceKeys: readonly string[]): PlanItem[] {
+  const weekDays = plan.plan_obj.weeks[String(week)] ?? {};
+  const byEx = new Map<string, PlanItem>();
+  for (const key of sourceKeys) {
+    for (const item of weekDays[key] ?? []) {
+      const prev = byEx.get(item.ex_id);
+      if (!prev || item.sets > prev.sets) byEx.set(item.ex_id, item);
+    }
+  }
+  return [...byEx.values()].sort((a, b) => a.order - b.order);
+}
+
 export const planService = {
   async getPlan(planId: string, fresh = false): Promise<Plan | null> {
     const saved = cache.get(planId);
@@ -61,6 +93,8 @@ export const planService = {
     const user = await userRepo.getPublic(userId);
     const activeId = user?.state_obj.active_plan_id ?? null;
     const start = user?.state_obj.plan_start_date ?? null;
+    const overrides = activeId ? await userRepo.getPlanOverrides(userId, activeId) : null;
+    const activeGoal: PlanGoal = overrides?.goal ?? user?.state_obj.active_goal ?? 'muscle';
     const today = todayBogota();
 
     return (data ?? [])
@@ -76,6 +110,7 @@ export const planService = {
           finished,
           active,
           current_week: active && start ? Math.min(p.weeks_total, weekOf(start, today)) : null,
+          ...(active ? { goal: activeGoal } : {}),
         };
       })
       .filter((p) => !p.archived || p.active || canPublish(userId));
@@ -86,7 +121,6 @@ export const planService = {
       throw new AppError('forbidden', 'Solo administración puede archivar planes.', 403);
     const plan = await this.getPlan(id, true);
     if (!plan) throw new AppError('plan_not_found', 'Plan no encontrado.', 404);
-    // El contenido de una versión es inmutable. No modificar las inscripciones ni el historial.
     const { error } = await getSupabase()
       .from('plans')
       .update({ plan_obj: { ...plan.plan_obj, archived } })
@@ -110,7 +144,6 @@ export const planService = {
     }
 
     const db = getSupabase();
-    // Cada versión conserva su propia biblioteca e incrementos.
     const original = parsed.plan.id;
     const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 10);
     const version = original + '-' + hash;
@@ -131,7 +164,15 @@ export const planService = {
     return { plan_id: parsed.plan.id, warnings: parsed.warnings };
   },
 
-  async selectPlan(userId: string, planId: string): Promise<{ active_plan_id: string }> {
+  /**
+   * Activa o reinicia un plan desde cero (semana 1, limpia calendario y overrides del ciclo),
+   * PERO conserva e1rm_map y RIR aprendido globalmente para que la semana 1 arranque calibrada.
+   */
+  async selectPlan(
+    userId: string,
+    planId: string,
+    goal: PlanGoal = 'muscle',
+  ): Promise<{ active_plan_id: string; goal: PlanGoal }> {
     const [user, plan] = await Promise.all([userRepo.getPublic(userId), this.getPlan(planId, true)]);
     if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
     if (!plan) throw new AppError('plan_not_found', 'Plan no encontrado.', 404);
@@ -144,13 +185,14 @@ export const planService = {
     if (currentOpen && currentOpen.end === null) {
       currentOpen.end = today;
     }
-    history.push({ plan_id: plan.id, start, end: null });
+    history.push({ plan_id: plan.id, start, end: null, goal });
 
-    // Conserva e1rm_map y memoria aprendida al cambiar de plan
     await userRepo.saveState(userId, {
       ...user.state_obj,
       run_id: crypto.randomUUID(),
+      active_goal: goal,
       day_moves: {},
+      turn_moves: [],
       temporary: undefined,
       custom_swaps: {},
       active_plan_id: plan.id,
@@ -160,7 +202,95 @@ export const planService = {
       plan_history: history,
     });
 
-    return { active_plan_id: plan.id };
+    await userRepo.savePlanOverrides({
+      user_id: userId,
+      plan_id: plan.id,
+      goal,
+      overrides_obj: {},
+    });
+
+    return { active_plan_id: plan.id, goal };
+  },
+
+  /**
+   * Cambia el objetivo a mitad de camino SIN reiniciar semana ni perder progreso.
+   * Solo actualiza el motor adaptativo para los días y semanas restantes.
+   */
+  async updateGoal(userId: string, goal: PlanGoal): Promise<{ goal: PlanGoal }> {
+    const user = await userRepo.getPublic(userId);
+    if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
+    const planId = user.state_obj.active_plan_id;
+    if (!planId) throw new AppError('no_plan', 'Activa un plan primero para elegir un objetivo.', 400);
+
+    const current = await userRepo.getPlanOverrides(userId, planId);
+    await userRepo.savePlanOverrides({
+      user_id: userId,
+      plan_id: planId,
+      goal,
+      overrides_obj: current?.overrides_obj ?? {},
+    });
+
+    // Releer estado fresco por si savePlanOverrides usó respaldo en state_obj
+    const fresh = await userRepo.getPublic(userId);
+    if (fresh && fresh.state_obj.active_goal !== goal) {
+      await userRepo.saveState(userId, { ...fresh.state_obj, active_goal: goal });
+    }
+    return { goal };
+  },
+
+  async adviseMove(userId: string, fromDate: string, fromKey: string) {
+    const user = await userRepo.getPublic(userId);
+    if (!user?.state_obj.active_plan_id || !user.state_obj.plan_start_date) {
+      throw new AppError('no_plan', 'No tienes un plan activo.', 400);
+    }
+    const plan = await this.getPlan(user.state_obj.active_plan_id);
+    if (!plan) throw new AppError('plan_not_found', 'Plan no encontrado.', 404);
+
+    const today = todayBogota();
+    const monday = mondayOfWeek(fromDate);
+    if (monday !== mondayOfWeek(today)) {
+      throw new AppError('edit_locked', 'Solo puedes reorganizar turnos de la semana actual.', 400);
+    }
+    const week = weekOf(user.state_obj.plan_start_date, today);
+    const [logs, base] = await Promise.all([
+      userRepo.getLogs(userId, { from: addDays(today, -60) }),
+      userRepo.getExercises(),
+    ]);
+    const exMap = catalog(plan, base);
+    const weekMap = resolveWeekTurns(plan, monday, user.state_obj.day_moves, user.state_obj.turn_moves ?? []);
+
+    const weekDays = Array.from({ length: 7 }, (_, i) => {
+      const date = addDays(monday, i);
+      const turns = (weekMap.get(date) ?? []).map((t) => ({
+        key: t.key,
+        label: dayLabelFor(date, t.key, t.slot, t.merged),
+        slot: t.slot,
+        started: logs.some(
+          (log) =>
+            belongs(log, user.state_obj) &&
+            log.session_date === date &&
+            log.day_key === t.key &&
+            Boolean(log.closed_at || log.log_obj.sets.length),
+        ),
+        items: combineTurnItems(plan, week, t.source_keys),
+      }));
+      return { date, turns };
+    });
+
+    const planLogs = logs.filter((l) => belongs(l, user.state_obj));
+    const insights = trainingInsights(planLogs, 0);
+    const lateFatigue = fatigueSignals(planLogs, plan.plan_obj.deload_weeks).length > 0;
+
+    const advisor = new ScheduleAdvisorEngine({
+      exercises: exMap,
+      priority: plan.plan_obj.priority,
+      intervalSec: insights.interval,
+      shifts: insights.shifts,
+      hasLateFatigue: lateFatigue,
+    });
+    const advice = advisor.compute({ week: weekDays, from_date: fromDate, from_key: fromKey });
+    advisor.dispose();
+    return advice;
   },
 
   async lightEdit(userId: string, edit: LightEdit): Promise<{ ok: true }> {
@@ -202,6 +332,56 @@ export const planService = {
         throw new AppError('edit_locked', 'Ya tienes una sesión asignada en ese día.', 400);
       }
       state.day_moves = { ...state.day_moves, [edit.from]: edit.to };
+    } else if (edit.type === 'move_turn') {
+      const monday = mondayOfWeek(edit.from_date);
+      if (monday !== mondayOfWeek(edit.to_date)) {
+        throw new AppError('edit_locked', 'Solo puedes reorganizar turnos dentro de la misma semana.', 400);
+      }
+      const agenda = await this.agenda(userId);
+      const srcDay = agenda.find((d) => d.date === edit.from_date);
+      const srcTurn = srcDay?.turns.find((t) => t.key === edit.from_key);
+      if (!srcTurn || srcTurn.started) {
+        throw new AppError('edit_locked', 'Ese turno ya comenzó o no está disponible para mover.', 400);
+      }
+      const dstDay = agenda.find((d) => d.date === edit.to_date);
+      if (!dstDay) throw new AppError('edit_locked', 'Fecha destino fuera de esta semana.', 400);
+
+      if (edit.mode === 'move' && dstDay.turns.length > 0) {
+        throw new AppError('edit_locked', 'El destino está ocupado. Elige Intercambiar, Doble jornada o Unir.', 400);
+      }
+      if (edit.mode === 'double' && dstDay.turns.length >= 2) {
+        throw new AppError('edit_locked', 'Ese día ya tiene doble jornada completa.', 400);
+      }
+      if ((edit.mode === 'swap' || edit.mode === 'merge') && edit.to_key) {
+        const dstTurn = dstDay.turns.find((t) => t.key === edit.to_key);
+        if (dstTurn?.started) {
+          throw new AppError('edit_locked', 'El turno destino ya tiene series registradas.', 400);
+        }
+      }
+
+      const nextMove: TurnMove = {
+        id: crypto.randomUUID(),
+        week_monday: monday,
+        from_date: edit.from_date,
+        from_key: edit.from_key,
+        to_date: edit.to_date,
+        ...(edit.to_key ? { to_key: edit.to_key } : {}),
+        mode: edit.mode,
+        ...(edit.slot ? { slot: edit.slot } : {}),
+      };
+      // Mantener solo movimientos de las últimas 2 semanas para no engordar state_obj
+      const recent = (state.turn_moves ?? []).filter((m) => m.week_monday >= addDays(monday, -7));
+      state.turn_moves = [...recent, nextMove];
+    } else if (edit.type === 'revert_override') {
+      const planId = state.active_plan_id;
+      if (!planId) throw new AppError('no_plan', 'No hay plan activo.', 400);
+      const current = await userRepo.getPlanOverrides(userId, planId);
+      if (current && edit.key in current.overrides_obj) {
+        const nextObj = { ...current.overrides_obj };
+        delete nextObj[edit.key];
+        await userRepo.savePlanOverrides({ ...current, overrides_obj: nextObj });
+      }
+      return { ok: true };
     } else {
       throw new AppError('edit_locked', 'Edición no permitida por reglas del sistema.', 400);
     }
@@ -251,29 +431,41 @@ export const planService = {
     const week = weekOf(state.plan_start_date, today);
     if (!plan || week > plan.weeks_total) return [];
     const ex = catalog(plan, base);
+
     return Array.from({ length: 7 }, (_, i) => {
       const date = addDays(monday, i);
-      const turns = dayKeysFor(plan, date, state.day_moves).map((key) => ({
-        key,
-        label: dayLabelFor(date, key),
-        started: logs.some(
+      const resolved = resolvedTurnsFor(plan, date, state.day_moves, state.turn_moves ?? []);
+      const turns = resolved.map((t) => {
+        const started = logs.some(
           (log) =>
             belongs(log, state) &&
             log.session_date === date &&
-            log.day_key === key &&
+            log.day_key === t.key &&
             Boolean(log.closed_at || log.log_obj.sets.length),
-        ),
-        exercises: (plan.plan_obj.weeks[String(week)]?.[key] ?? []).map(
-          (it) => ex.get(it.ex_id)?.name ?? it.ex_id,
-        ),
-      }));
+        );
+        const items = combineTurnItems(plan, week, t.source_keys);
+        return {
+          key: t.key,
+          label: dayLabelFor(date, t.key, t.slot, t.merged),
+          slot: t.slot,
+          merged: t.merged,
+          started,
+          retroactive_eligible: date <= today && !started && items.length > 0,
+          exercises: items.map((it) => ex.get(it.ex_id)?.name ?? it.ex_id),
+        };
+      });
       const occupied = logs.some((log) => belongs(log, state) && log.session_date === date);
       const valid =
         date >= today &&
         !occupied &&
         !state.day_moves[date] &&
         !Object.values(state.day_moves).includes(date);
-      return { date, turns, free: valid && !turns.length, movable: valid && turns.length > 0 };
+      return {
+        date,
+        turns,
+        free: valid && !turns.length,
+        movable: turns.some((t) => !t.started) && date >= today,
+      };
     });
   },
 

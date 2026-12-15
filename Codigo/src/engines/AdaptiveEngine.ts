@@ -4,7 +4,9 @@ import {
   DROP_TOLERANCE,
   DROPS_FOR_DELOAD,
   EWMA_ALPHA,
+  GOAL_PROFILES,
   PAIN_LOAD_CUT,
+  PAIN_SHIFT_REPS,
   PAIN_STOP,
   PROJECTION_WEEKS,
   SAMPLES_MAX,
@@ -15,20 +17,23 @@ import {
 } from '@/config/constants';
 import { COPY } from '@/config/copy';
 import type {
-  Level,
   ExerciseMemory,
+  Level,
+  PlanGoal,
   PlanItem,
   Prediction,
   PredictionAction,
   SetLog,
 } from '@/types/contracts';
+import { BaseEngine } from './BaseEngine';
+import { EffortInferenceEngine } from './EffortInferenceEngine';
+import { addDays, epley, linearSlope, loadFor, roundTo, sd, weeksBetween } from './math';
 import { nextLoad } from './progression';
 import { isStrength } from './units';
-import { BaseEngine } from './BaseEngine';
-import { addDays, epley, linearSlope, roundTo, sd, weeksBetween } from './math';
 
 export interface AdaptiveConfig {
   level?: Level;
+  goal?: PlanGoal;
   today: string;
 }
 
@@ -56,13 +61,35 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     date = this.cfg.today,
     expectedSets?: number,
     technique: PlanItem['technique'] = 'normal',
+    planItem?: PlanItem,
   ): ExerciseMemory | undefined {
     const valid = sets
       .filter((s) => isStrength(s.ex_id) && s.reps > 0 && s.kg > 0)
       .sort((a, b) => a.set_idx - b.set_idx);
     if (valid.length === 0) return prev;
 
-    const sessionE1rm = Math.max(...valid.map((s) => epley(s.kg, s.reps, s.rir)));
+    const last = valid[valid.length - 1]!;
+
+    // Inferencia matemática automática de RIR cuando el usuario no declaró esfuerzo manual
+    const effortEng = new EffortInferenceEngine();
+    const syntheticItem: PlanItem = planItem ?? {
+      order: 1,
+      ex_id: last.ex_id,
+      sets: expectedSets ?? valid.length,
+      rep_min: 8,
+      rep_max: 12,
+      rir: last.rir,
+      rest_s: 120,
+      tempo: null,
+      technique,
+    };
+    const inferred = effortEng.compute({ sets: valid, prev, item: syntheticItem });
+    effortEng.dispose();
+
+    const effectiveRirFor = (s: SetLog) =>
+      s.effort_reported === true ? s.rir : inferred.inferred_rir;
+
+    const sessionE1rm = Math.max(...valid.map((s) => epley(s.kg, s.reps, effectiveRirFor(s))));
     const ewma = prev ? EWMA_ALPHA * sessionE1rm + (1 - EWMA_ALPHA) * prev.ewma : sessionE1rm;
 
     const samples = [...(prev?.samples ?? []), { date, e1rm: roundTo(sessionE1rm, 0.01) }].slice(
@@ -79,12 +106,23 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const dropped = prev ? sessionE1rm < prev.ewma * DROP_TOLERANCE : false;
     const dropsInRow = dropped ? (prev?.drops_in_row ?? 0) + 1 : 0;
 
-    const last = valid[valid.length - 1]!;
     const dropSet = technique === 'drop_set';
     const consistentLoad = valid.every((s, i) =>
       dropSet ? i === 0 || s.kg <= valid[i - 1]!.kg : s.kg === last.kg,
     );
-    const maxPain = Math.max(...valid.map((s) => s.pain));
+
+    // Dolor válido únicamente en 0..3 (valores > 3 se ignoran)
+    const validPains = valid.map((s) => s.pain).filter((p) => p >= 0 && p <= 3);
+    const maxPain = validPains.length ? Math.max(...validPains) : 0;
+    const minTech = Math.min(...valid.map((s) => s.tech));
+
+    const stagnant =
+      prev &&
+      maxPain <= 1 &&
+      minTech >= TECH_MIN_PROGRESS &&
+      Math.abs(sessionE1rm - prev.ewma) <= prev.ewma * 0.015
+        ? (prev.stagnant_sessions ?? 0) + 1
+        : 0;
 
     return {
       e1rm: roundTo(sessionE1rm, 0.01),
@@ -95,9 +133,12 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       last_kg: dropSet ? valid[0]!.kg : last.kg,
       last_complete: valid.length >= (expectedSets ?? 1) && consistentLoad,
       last_reps: valid.map((s) => s.reps),
-      last_rir: last.rir,
+      last_rir: last.effort_reported === true ? last.rir : inferred.inferred_rir,
+      inferred_rir: inferred.inferred_rir,
+      learned_rir: inferred.learned_rir,
+      stagnant_sessions: stagnant,
       last_pain: maxPain,
-      last_tech: Math.min(...valid.map((s) => s.tech)),
+      last_tech: minTech,
       drops_in_row: dropsInRow,
       samples,
       updated: date,
@@ -111,20 +152,25 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     ctx: { scheduled?: boolean; is_deload: boolean; step_kg: number; substitutes: string[] },
   ): Prediction {
     const { is_deload, step_kg, substitutes } = ctx;
+    const goal = this.cfg.goal ?? 'muscle';
+    const profile = GOAL_PROFILES[goal];
+    const targetRir = Math.max(item.rir, profile.rir_floor);
+
     const make = (
       action: PredictionAction,
       kg: number,
       reps: number,
       sets = item.sets,
-      rir = item.rir,
+      rir = targetRir,
       swap_to?: string,
+      reasonOverride?: string,
     ): Prediction => ({
       kg,
       reps,
       sets,
       rir,
       action,
-      reason_simple: COPY.reason[action],
+      reason_simple: reasonOverride ?? COPY.reason[action],
       ...(swap_to ? { swap_to } : {}),
     });
 
@@ -134,57 +180,91 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         rir: 0,
         reason_simple: 'Registra la distancia o el tiempo real.',
       };
+
+    // Dolor normalizado (0..3; >3 se ignora como dato anómalo)
+    const pain = mem && mem.last_pain >= 0 && mem.last_pain <= 3 ? mem.last_pain : 0;
+
     // El Excel ya prescribe el volumen y esfuerzo de la semana ligera.
-    if (ctx.scheduled && (!mem || mem.last_pain < PAIN_STOP))
+    if (ctx.scheduled && (!mem || pain < PAIN_STOP))
       return make(
         'deload',
         mem?.last_kg && mem.last_reps.length ? Math.min(mem.last_kg, baselineKg) : baselineKg,
         item.rep_min,
       );
-    // 1. Sin historial previo -> estimación inicial
+
+    // 1. Sin historial previo -> estimación inicial (usa memoria global e1RM si existe de otro plan)
     if (!mem || mem.last_reps.length === 0) {
       return make('new', baselineKg, item.rep_min);
     }
 
-    // 2. Dolor articular relevante -> bajar 10% y sugerir sustituto
-    if (mem.last_pain >= PAIN_STOP) {
+    // 2. Dolor nivel 3 -> bajar 10% y recomendar sustituto (cuidado articular fuerte)
+    if (pain >= PAIN_STOP) {
       const cutKg = Math.max(step_kg, roundTo(mem.last_kg * (1 - PAIN_LOAD_CUT), step_kg));
-      return make('cut_pain', cutKg, item.rep_min, item.sets, item.rir, substitutes[0]);
+      return make(
+        'cut_pain',
+        cutKg,
+        item.rep_min,
+        item.sets,
+        Math.max(targetRir, 2),
+        substitutes[0],
+        'Molestia fuerte (nivel 3): bajamos el peso 10 % y recomendamos cambiar al sustituto.',
+      );
     }
 
-    // 3. Semana de descarga -> mantener carga, recortar series y subir RIR
+    // 3. Dolor nivel 2 -> ajustar a rango más seguro (+2 reps con peso equivalente por Epley)
+    if (pain === PAIN_SHIFT_REPS) {
+      const saferReps = Math.min(20, item.rep_min + 2);
+      const eqKg =
+        mem.ewma > 0
+          ? Math.min(mem.last_kg, Math.max(step_kg, roundTo(loadFor(mem.ewma, saferReps, Math.max(targetRir, 2)), step_kg)))
+          : Math.max(step_kg, roundTo(mem.last_kg * 0.92, step_kg));
+      return make(
+        'consolidate',
+        eqKg,
+        saferReps,
+        item.sets,
+        Math.max(targetRir, 2),
+        undefined,
+        'Molestia moderada (nivel 2): subimos repeticiones con carga más suave para proteger la articulación.',
+      );
+    }
+
+    // 4. Semana de descarga -> mantener carga, recortar series y subir RIR
     if (is_deload) {
       const deloadSets = Math.max(1, Math.round(item.sets * DELOAD_SET_FACTOR));
-      return make('deload', mem.last_kg, item.rep_min, deloadSets, item.rir + DELOAD_RIR_PLUS);
+      return make('deload', mem.last_kg, item.rep_min, deloadSets, targetRir + DELOAD_RIR_PLUS);
     }
 
     // Técnicas de densidad: progresar solo con la serie de activación (S1)
     const evalReps = item.technique === 'normal' ? mem.last_reps : mem.last_reps.slice(0, 1);
+    const effectiveRir = mem.effort_reported === true ? mem.last_rir : (mem.inferred_rir ?? mem.last_rir);
 
     if (!(mem.last_complete ?? mem.last_reps.length >= item.sets)) {
       return make('hold', mem.last_kg, item.rep_min);
     }
-    // 4. Todas las series evaluables en el tope con RIR y técnica limpia -> subir peso
+
+    // 5. Todas las series evaluables en el tope con dolor <= 1, buen RIR (declarado o inferido) y técnica limpia -> subir peso
     if (
       evalReps.every((r) => r >= item.rep_max) &&
-      mem.last_pain === 0 &&
-      mem.last_rir >= item.rir &&
+      pain <= 1 &&
+      effectiveRir >= item.rir &&
       mem.last_tech >= TECH_MIN_PROGRESS
     ) {
       const { kg, evidence } = nextLoad(mem, item, step_kg, this.cfg.level ?? 'novato');
       return { ...make('up', kg, item.rep_min), evidence };
     }
 
-    // 5. No llegó al mínimo, se pasó de esfuerzo o técnica sucia -> consolidar
+    // 6. No llegó al mínimo, agotamiento severo o técnica sucia -> consolidar
     if (
       Math.min(...evalReps) < item.rep_min ||
       (mem.effort_reported !== false && mem.last_rir < item.rir - 1) ||
+      (mem.inferred_rir !== undefined && mem.inferred_rir === 0 && item.rir >= 2) ||
       mem.last_tech <= TECH_CONSOLIDATE
     ) {
       return make('consolidate', mem.last_kg, item.rep_min);
     }
 
-    // 6. En rango -> mantener peso e intentar +1 rep
+    // 7. En rango -> mantener peso e intentar +1 rep (dolor 1 se permite porque el cuerpo recupera solo)
     const nextReps = Math.min(Math.max(...evalReps) + 1, item.rep_max);
     return make('reps_up', mem.last_kg, nextReps);
   }

@@ -23,10 +23,54 @@ export const WEEK_DROPS_FOR_DELOAD = 3;
 export const DELOAD_SET_FACTOR = 0.6;
 export const DELOAD_RIR_PLUS = 1;
 
-export const PAIN_STOP = 2;
+export const PAIN_SHIFT_REPS = 2;
+export const PAIN_STOP = 3;
 export const PAIN_LOAD_CUT = 0.1;
 export const TECH_MIN_PROGRESS = 4;
 export const TECH_CONSOLIDATE = 2;
+
+export const YUYU_ACCOUNT_ID = '1002';
+
+export const GOAL_PROFILES = {
+  muscle: {
+    label: 'Ganar músculo',
+    short: 'Hipertrofia equilibrada · progresa reps, peso y volumen si te estancas.',
+    allow_volume_boost: true,
+    rep_bias: 0,
+    rir_floor: 0,
+    deload_cut_sets: false,
+  },
+  cut: {
+    label: 'Adelgazar / Definir',
+    short: 'Conserva tu fuerza y masa muscular · volumen controlado sin sobrecargarte.',
+    allow_volume_boost: false,
+    rep_bias: 0,
+    rir_floor: 1,
+    deload_cut_sets: true,
+  },
+  strength: {
+    label: 'Ganar fuerza',
+    short: 'Prioriza subir kilos con buena técnica · protege el sistema nervioso sin abusar del fallo.',
+    allow_volume_boost: false,
+    rep_bias: -2,
+    rir_floor: 1,
+    deload_cut_sets: false,
+  },
+  balance: {
+    label: 'Equilibrio y salud',
+    short: 'Progreso constante, seguro y sostenible · prioridad a articulaciones sanas.',
+    allow_volume_boost: false,
+    rep_bias: 1,
+    rir_floor: 2,
+    deload_cut_sets: false,
+  },
+} as const;
+
+export const DEFAULT_WARMUP_ITEMS = [
+  { id: 'w-dominadas', ex_id: 'dominadas_asistidas', name: 'Dominadas', sets: 2, note: 'Activación de espalda y escápulas' },
+  { id: 'w-fondos', ex_id: 'fondos_maquina', name: 'Fondos', sets: 2, note: 'Activación de empuje y hombros' },
+  { id: 'w-abdomen', ex_id: 'crunch_polea', name: 'Abdomen / Core', sets: 2, note: 'Estabilidad central antes de cargar' },
+] as const;
 
 export const CHECKIN_DEFAULTS = { sleep_h: 7, energy: 3, pain: 0 } as const;
 export const SET_DEFAULTS = { pain: 0, tech: 4 } as const;
@@ -60,9 +104,7 @@ export const PROJECTION_WEEKS = 4;
 export const STREAK_DAYS = 84;
 export const BODY_WEIGHTS_MAX = 90;
 
-export const CACHE_TTL_S = { holidays: 2592000, weather: 3600, media: 604800 } as const;
-export const HOT_TEMP_C = 30;
-export const DEFAULT_COORDS = { lat: 2.9273, lon: -75.2819 } as const; // Neiva
+export const CACHE_TTL_S = { holidays: 2592000, media: 604800 } as const;
 export const TIMEZONE = 'America/Bogota';
 
 export const COOKIE_NAME = 'gym_session';

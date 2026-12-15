@@ -4,12 +4,45 @@ export type { MuscleId } from '@/config/muscles';
 
 export type Sex = 'M' | 'F';
 export type Level = 'novato' | 'intermedio' | 'avanzado';
+export type PlanGoal = 'muscle' | 'cut' | 'strength' | 'balance';
 export type Readiness = 'fire' | 'solid' | 'tired';
 export type Technique = 'normal' | 'myo_reps' | 'rest_pause' | 'cluster' | 'drop_set' | 'stretched_partials';
 export type Priority = 1 | 2 | 3;
 export type Pain = 0 | 1 | 2 | 3;
 export type Tech = 1 | 2 | 3 | 4 | 5;
 export type Energy = 1 | 2 | 3 | 4 | 5;
+
+export type TurnMoveMode = 'move' | 'swap' | 'double' | 'merge';
+
+export interface TurnMove {
+  id: string;
+  week_monday: string;
+  from_date: string;
+  from_key: string;
+  to_date: string;
+  to_key?: string;
+  mode: TurnMoveMode;
+  slot?: 'am' | 'pm';
+}
+
+export interface PlanOverrideEntry {
+  sets?: number;
+  rep_min?: number;
+  rep_max?: number;
+  rir?: number;
+  rest_s?: number;
+  reason?: string;
+  source?: 'auto' | 'user';
+  updated_at: string;
+}
+
+export interface UserPlanOverrides {
+  user_id: string;
+  plan_id: string;
+  goal: PlanGoal;
+  overrides_obj: Record<string, PlanOverrideEntry>;
+  updated_at?: string;
+}
 
 // ---------- Usuario ----------
 export interface ExerciseMemory {
@@ -22,6 +55,9 @@ export interface ExerciseMemory {
   effort_reported?: boolean;
   last_reps: number[];
   last_rir: number;
+  inferred_rir?: number;
+  learned_rir?: number;
+  stagnant_sessions?: number;
   last_pain: number;
   last_tech: number;
   drops_in_row: number;
@@ -34,15 +70,18 @@ export interface UserState {
   run_id?: string;
   receipts?: string[];
   active_plan_id: string | null;
+  active_goal?: PlanGoal;
   plan_start_date: string | null;
   e1rm_map: Record<string, ExerciseMemory>;
   temporary?: { date: string; swaps: Record<string, string> };
   custom_swaps: Record<string, string>; // ex_id original -> sustituto
   step_overrides: Record<string, number>;
-  day_moves: Record<string, string>; // fecha original -> fecha nueva
+  day_moves: Record<string, string>; // fecha original -> fecha nueva (retrocompatible)
+  turn_moves?: TurnMove[]; // movimientos por turno: mover, intercambiar, doble jornada, unir
+  plan_overrides_fallback?: Record<string, { goal: PlanGoal; overrides_obj: Record<string, PlanOverrideEntry> }>;
   deload_flag: boolean;
   deload_until: string | null;
-  plan_history: { plan_id: string; start: string; end: string | null }[];
+  plan_history: { plan_id: string; start: string; end: string | null; goal?: PlanGoal }[];
   body_weights: { date: string; kg: number }[]; // máx 90
 }
 
@@ -130,6 +169,9 @@ export interface CheckIn {
 
 export interface LogObj {
   deload?: boolean;
+  retroactive?: boolean;
+  merged?: boolean;
+  source_day_keys?: string[];
   records?: string[];
   revision?: string;
   run_id?: string;
@@ -181,6 +223,14 @@ export interface SessionItemDTO {
   layer1: { tip: string; media_query?: string };
   layer2: { tech: string; science: string; e1rm: number | null };
   substitutes: { id: string; name: string }[];
+  adapted?: {
+    key: string;
+    reason: string;
+    base_sets: number;
+    base_rep_min: number;
+    base_rep_max: number;
+  };
+  inferred_rir?: number;
   done: SetLog[];
 }
 
@@ -189,6 +239,9 @@ export interface SessionDTO {
   morning_checkin?: CheckIn;
   summary?: ReturnType<typeof import('@/engines/summary').weeklySummary> & { records?: string[] };
   run_id?: string;
+  goal?: PlanGoal;
+  merged?: boolean;
+  retroactive?: boolean;
   closed?: boolean;
   correctable?: boolean;
   checkin?: CheckIn;
@@ -202,7 +255,7 @@ export interface SessionDTO {
   status: Readiness | null;
   editable: boolean;
   items: SessionItemDTO[];
-  extras: { holiday?: string; hot?: boolean };
+  extras: { holiday?: string };
   plan_finished: boolean;
 }
 
@@ -253,6 +306,7 @@ export interface PlanCardDTO {
   active: boolean;
   finished?: boolean;
   current_week: number | null;
+  goal?: PlanGoal;
 }
 
 export type ApiResult<T> =

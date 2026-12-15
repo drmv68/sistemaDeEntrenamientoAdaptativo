@@ -1,5 +1,5 @@
 import 'server-only';
-import { CACHE_TTL_S, DEFAULT_COORDS, HOT_TEMP_C } from '@/config/constants';
+import { CACHE_TTL_S } from '@/config/constants';
 
 const EXT_TIMEOUT_MS = 4000;
 
@@ -42,23 +42,6 @@ export async function getHolidayForDate(dateIso: string, country = 'CO'): Promis
   return found ? (found.localName ?? found.name ?? 'Festivo') : null;
 }
 
-interface OpenMeteoResp {
-  current?: { temperature_2m?: number };
-}
-
-export async function getWeather(
-  lat: number = DEFAULT_COORDS.lat,
-  lon: number = DEFAULT_COORDS.lon,
-): Promise<{ temp_c: number; hot: boolean } | null> {
-  const data = await fetchJson<OpenMeteoResp>(
-    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m`,
-    CACHE_TTL_S.weather,
-  );
-  const temp = data?.current?.temperature_2m;
-  if (typeof temp !== 'number' || !Number.isFinite(temp)) return null;
-  return { temp_c: Math.round(temp * 10) / 10, hot: temp >= HOT_TEMP_C };
-}
-
 export interface ExerciseMedia {
   name: string;
   gifUrl: string;
@@ -79,7 +62,6 @@ export async function getExerciseMedia(query: string): Promise<ExerciseMedia | n
 export const externalService = {
   getHolidays,
   getHolidayForDate,
-  getWeather,
   getExerciseMedia,
 };
 

@@ -1,15 +1,18 @@
-import { canPublish } from '@/lib/access';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { canPublish } from '@/lib/access';
 import { templateSpec, templateWorkbook } from '@/lib/excelPlanParser';
 import { fail, ok, requireUserId, withErrors } from '@/lib/http';
 import { planService } from '@/services/planService';
 
 export const runtime = 'nodejs';
 
+const GoalSchema = z.enum(['muscle', 'cut', 'strength', 'balance']);
+
 const PatchPlanSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('archive'), plan_id: z.string().min(1), archived: z.boolean() }),
-  z.object({ action: z.literal('select'), plan_id: z.string().min(1) }),
+  z.object({ action: z.literal('select'), plan_id: z.string().min(1), goal: GoalSchema.optional() }),
+  z.object({ action: z.literal('goal'), goal: GoalSchema }),
   z.object({
     action: z.literal('edit'),
     edit: z.discriminatedUnion('type', [
@@ -21,6 +24,16 @@ const PatchPlanSchema = z.discriminatedUnion('action', [
       }),
       z.object({ type: z.literal('step'), ex_id: z.string().min(1), step: z.number() }),
       z.object({ type: z.literal('move_day'), from: z.string().min(8), to: z.string().min(8) }),
+      z.object({
+        type: z.literal('move_turn'),
+        from_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        from_key: z.string().min(1),
+        to_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        to_key: z.string().min(1).optional(),
+        mode: z.enum(['move', 'swap', 'double', 'merge']),
+        slot: z.enum(['am', 'pm']).optional(),
+      }),
+      z.object({ type: z.literal('revert_override'), key: z.string().min(1) }),
     ]),
   }),
   z.object({
@@ -51,6 +64,12 @@ export const GET = withErrors(async (req: Request) => {
   }
 
   const userId = await requireUserId(req);
+  if (url.searchParams.has('advise')) {
+    const fromDate = url.searchParams.get('from_date') ?? '';
+    const fromKey = url.searchParams.get('from_key') ?? '';
+    if (!fromDate || !fromKey) return fail('bad_query', 'Faltan fecha y turno origen.', 400);
+    return ok(await planService.adviseMove(userId, fromDate, fromKey));
+  }
   if (url.searchParams.has('agenda')) return ok(await planService.agenda(userId));
   if (url.searchParams.has('exercises')) return ok(await planService.exercises(userId));
   const plans = await planService.list(userId);
@@ -85,7 +104,10 @@ export const PATCH = withErrors(async (req: Request) => {
 
   if (body.action === 'archive') return ok(await planService.archive(userId, body.plan_id, body.archived));
   if (body.action === 'select') {
-    return ok(await planService.selectPlan(userId, body.plan_id));
+    return ok(await planService.selectPlan(userId, body.plan_id, body.goal ?? 'muscle'));
+  }
+  if (body.action === 'goal') {
+    return ok(await planService.updateGoal(userId, body.goal));
   }
   if (body.action === 'edit') {
     return ok(await planService.lightEdit(userId, body.edit));

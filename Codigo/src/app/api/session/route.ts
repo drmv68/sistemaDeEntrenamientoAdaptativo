@@ -61,6 +61,23 @@ const PatchSchema = z.discriminatedUnion('action', [
     run_id: z.string().optional(),
     day_key: z.string().min(1),
   }),
+  z.object({
+    action: z.literal('retroactive'),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    day_key: z.string().min(1),
+    adjustments: z
+      .array(
+        z.object({
+          ex_id: z.string().min(1),
+          kg: z.number().min(0).max(1000),
+          reps: z.number().int().min(1).max(100),
+        }),
+      )
+      .optional(),
+  }),
 ]);
 
 export const GET = withErrors(async (req: Request) => {
@@ -84,5 +101,6 @@ export const PATCH = withErrors(async (req: Request) => {
   if (d.action === 'undo') return ok(await sessionService.undo(userId, d));
   if (d.action === 'set') return ok(await sessionService.saveSet(userId, d));
   if (d.action === 'checkin') return ok(await sessionService.saveCheckIn(userId, d));
+  if (d.action === 'retroactive') return ok(await sessionService.completeRetroactive(userId, d));
   return ok(await sessionService.close(userId, d));
 });

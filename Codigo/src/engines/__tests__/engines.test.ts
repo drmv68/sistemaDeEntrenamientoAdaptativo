@@ -97,11 +97,15 @@ describe('AdaptiveEngine', () => {
 
     // 1. new
     expect(eng.predict(item, undefined, 20, ctx).action).toBe('new');
-    // 2. pain >= 2
-    const painPred = eng.predict(item, { ...baseMem, last_pain: 2 }, 20, ctx);
-    expect(painPred.action).toBe('cut_pain');
-    expect(painPred.kg).toBe(22.5);
-    expect(painPred.swap_to).toBe('press_pecho_maquina');
+    // 2. pain === 2 -> sube reps con peso más suave; pain === 3 -> cut_pain + sustituto; pain > 3 -> ignorado
+    const pain2Pred = eng.predict(item, { ...baseMem, last_pain: 2 }, 20, ctx);
+    expect(pain2Pred.action).toBe('consolidate');
+    expect(pain2Pred.reps).toBe(10);
+    const pain3Pred = eng.predict(item, { ...baseMem, last_pain: 3 }, 20, ctx);
+    expect(pain3Pred.action).toBe('cut_pain');
+    expect(pain3Pred.kg).toBe(22.5);
+    expect(pain3Pred.swap_to).toBe('press_pecho_maquina');
+    expect(eng.predict(item, { ...baseMem, last_pain: 5 }, 20, ctx).action).toBe('reps_up');
     // 3. deload
     const deloadPred = eng.predict(item, baseMem, 20, { ...ctx, is_deload: true });
     expect(deloadPred.action).toBe('deload');
@@ -144,7 +148,8 @@ describe('AdaptiveEngine', () => {
       for (const patch of [
         { last_reps: [11, 12, 12] },
         { last_complete: false },
-        { last_pain: 1 },
+        { last_pain: 2 },
+        { last_pain: 3 },
         { last_rir: 0 },
         { last_tech: 3 },
       ])
