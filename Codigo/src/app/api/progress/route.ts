@@ -17,6 +17,12 @@ const WeightSchema = z
 
 export const GET = withErrors(async (req: Request) => {
   const userId = await requireUserId(req);
+  if (new URL(req.url).searchParams.has('profile')) {
+    const user = await userRepo.getPublic(userId);
+    if (!user) throw new AppError('not_found', 'No se encontró la cuenta.', 404);
+    const { weight_kg, height_cm, level } = user;
+    return ok({ weight_kg, height_cm, level }, 200, { 'Cache-Control': 'private, no-store' });
+  }
   if (new URL(req.url).searchParams.has('export')) {
     const escape = (v: unknown) =>
       '"' +

@@ -41,10 +41,10 @@ export function reviewCount() {
   }
 }
 // Limitar la acción a los registros visibles antes de confirmar, aunque otra pestaña escriba.
-export function clearReviewed(confirmRemoval: (count: number) => boolean) {
+export async function clearReviewed(confirmRemoval: (count: number) => boolean | Promise<boolean>) {
   const owner = account;
   const snapshot = reviewKeys().map((key) => [key, window.localStorage.getItem(key)] as const);
-  if (!snapshot.length || !confirmRemoval(snapshot.length) || owner !== account) return;
+  if (!snapshot.length || !(await confirmRemoval(snapshot.length)) || owner !== account) return;
   for (const [key, value] of snapshot) {
     if (value !== null && window.localStorage.getItem(key) === value) window.localStorage.removeItem(key);
   }

@@ -30,7 +30,7 @@ export default function PreviewPage() {
     <main className="mx-auto max-w-md space-y-5 px-4 py-6 pb-20">
       <header className="flex items-center justify-between">
         <div>
-          <p className="text-xs text-[#A1A1AA]">Laboratorio Visual · F2</p>
+          <p className="text-xs text-[var(--muted)]">Laboratorio Visual · F2</p>
           <h1 className="text-lg font-semibold">Estilo OLED + 3 Capas</h1>
         </div>
         <ProgressRing value={setsDone / sample.plan.sets} label={`${setsDone}/${sample.plan.sets}`} />
@@ -49,10 +49,10 @@ export default function PreviewPage() {
             title={sample.name}
             trigger={
               <div className="text-left">
-                <span className="inline-block rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-[#A1A1AA]">
+                <span className="inline-block rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
                   {MUSCLE_LABEL[sample.chip]}
                 </span>
-                <h2 className="mt-1 text-base font-semibold underline decoration-white/20 underline-offset-4">
+                <h2 className="mt-1 text-base font-semibold underline decoration-[var(--border-hi)] underline-offset-4">
                   {sample.name}
                 </h2>
               </div>
@@ -60,24 +60,22 @@ export default function PreviewPage() {
             simple={() => (
               <div className="space-y-1">
                 <p>{sample.layer1.tip}</p>
-                <p className="text-xs text-[#A1A1AA]">
-                  Toca (?) para ver el detalle técnico.
-                </p>
+                <p className="text-xs text-[var(--muted)]">Toca (?) para ver el detalle técnico.</p>
               </div>
             )}
             tech={() => (
               <div className="space-y-1">
                 <p>{sample.layer2.tech}</p>
-                <p className="text-[#F4F4F5]">{sample.layer2.science}</p>
+                <p className="text-[var(--text)]">{sample.layer2.science}</p>
               </div>
             )}
           />
-          <span className="text-xs tabular-nums text-[#A1A1AA]">
+          <span className="text-xs tabular-nums text-[var(--muted)]">
             {setsDone}/{sample.plan.sets} series
           </span>
         </div>
 
-        <p className="text-xs text-[#10B981]">{sample.prediction.reason_simple}</p>
+        <p className="text-xs text-[var(--accent)]">{sample.prediction.reason_simple}</p>
 
         <div className="flex items-center justify-between gap-2">
           <NumberStepper label="Peso" value={kg} step={sample.step_kg} unit="kg" onChange={setKg} />
@@ -101,15 +99,23 @@ export default function PreviewPage() {
         </div>
 
         {timer.running && (
-          <div className="flex items-center justify-between rounded-xl bg-black/40 px-3 py-2 text-xs">
-            <span className="tabular-nums font-semibold text-[#10B981]">
+          <div className="flex items-center justify-between rounded-xl bg-[var(--surface-inset)] px-3 py-2 text-xs">
+            <span className="tabular-nums font-semibold text-[var(--accent)]">
               Descanso: {Math.floor(timer.remaining / 60)}:{String(timer.remaining % 60).padStart(2, '0')}
             </span>
             <div className="flex gap-2">
-              <button type="button" onClick={() => timer.add(15)} className="text-[#F4F4F5] underline cursor-pointer">
+              <button
+                type="button"
+                onClick={() => timer.add(15)}
+                className="text-[var(--text)] underline cursor-pointer"
+              >
                 +15 s
               </button>
-              <button type="button" onClick={() => timer.skip()} className="text-[#A1A1AA] cursor-pointer">
+              <button
+                type="button"
+                onClick={() => timer.skip()}
+                className="text-[var(--muted)] cursor-pointer"
+              >
                 Saltar
               </button>
             </div>
@@ -118,7 +124,7 @@ export default function PreviewPage() {
       </Card>
 
       <section className="space-y-2">
-        <p className="text-xs text-[#A1A1AA]">Estados de carga (Skeleton)</p>
+        <p className="text-xs text-[var(--muted)]">Estados de carga (Skeleton)</p>
         <Skeleton className="h-14 w-full" />
       </section>
     </main>

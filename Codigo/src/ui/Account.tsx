@@ -6,10 +6,14 @@ import { account, subscribeAccount, setAccount } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
 import { clearAccountCache } from '@/ui/hooks/useApi';
 import type { Sex } from '@/types/contracts';
+import { PortalTheme } from '@/ui/disclosure/PortalTheme';
+import { ConfirmSheet, type Ask } from '@/ui/primitives/ConfirmSheet';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 
 export const UI_EVENTS = {
+  geoUpdated: 'gym:geo-updated',
   openWarmup: 'gym:open-warmup',
+  profileUpdated: 'gym:profile-updated',
   goalUpdated: 'gym:goal-updated',
 } as const;
 
@@ -164,7 +168,9 @@ export function Account({
       }}
     >
       {ready === id ? (
-        children
+        <PortalTheme.Provider value={sex}>
+          <ConfirmSheet key={id}>{children}</ConfirmSheet>
+        </PortalTheme.Provider>
       ) : (
         <div className="mx-auto max-w-md space-y-4 px-4 pt-5" role="status" aria-label="Cargando tu cuenta">
           <Skeleton className="h-14" />
@@ -176,8 +182,15 @@ export function Account({
   );
 }
 
-export async function logoutAccount(id: string): Promise<string | null> {
-  if (pendingCount() && !confirm('Hay datos pendientes. Se conservarán para esta cuenta. ¿Salir?')) {
+export async function logoutAccount(id: string, ask: Ask): Promise<string | null> {
+  if (
+    pendingCount() &&
+    !(await ask({
+      title: '¿Cerrar sesión?',
+      message: 'Hay datos por sincronizar. Se conservarán en este dispositivo para esta cuenta.',
+      accept: 'Salir',
+    }))
+  ) {
     return null;
   }
   try {

@@ -53,6 +53,10 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
   useEffect(() => {
     const t = window.setTimeout(() => {
       setItems(loadWarmupConfig(id, dayKey));
+      if (location.hash === '#calentamiento') {
+        setSheetOpen(true);
+        history.replaceState(history.state, '', location.pathname + location.search);
+      }
       setDismissedToday(warmupDay(id, date).doneKeys.includes(dayKey));
       setChecked({});
     }, 0);

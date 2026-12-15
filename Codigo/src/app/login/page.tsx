@@ -36,13 +36,13 @@ export default function LoginPage() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-5 py-10">
       <div className="mb-8 text-center space-y-2">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#121216]">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-hi)] bg-[var(--card)]">
           <svg
             width="24"
             height="24"
             viewBox="0 0 24 24"
             fill="none"
-            stroke="#F59E0B"
+            stroke="var(--fire)"
             strokeWidth="2"
             strokeLinecap="round"
           >
@@ -50,13 +50,13 @@ export default function LoginPage() {
           </svg>
         </div>
         <h1 className="text-xl font-semibold tracking-tight">{COPY.app.name}</h1>
-        <p className="text-xs text-[#A1A1AA]">{COPY.app.tagline}</p>
+        <p className="text-xs text-[var(--muted)]">{COPY.app.tagline}</p>
       </div>
 
       <Card>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="user-name" className="block text-xs text-[#A1A1AA]">
+            <label htmlFor="user-name" className="block text-xs text-[var(--muted)]">
               {COPY.login.name}
             </label>
             <input
@@ -67,12 +67,12 @@ export default function LoginPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ej. Yuyu"
-              className="w-full min-h-[46px] rounded-xl border border-white/10 bg-black/40 px-3.5 text-base text-[#F4F4F5] placeholder:text-[#52525B] focus:border-[#10B981] focus:outline-none"
+              className="w-full min-h-[46px] rounded-xl border border-[var(--border-hi)] bg-[var(--surface-inset)] px-3.5 text-base text-[var(--text)] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:outline-none"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="user-pass" className="block text-xs text-[#A1A1AA]">
+            <label htmlFor="user-pass" className="block text-xs text-[var(--muted)]">
               {COPY.login.password}
             </label>
             <input
@@ -83,12 +83,12 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••"
-              className="w-full min-h-[46px] rounded-xl border border-white/10 bg-black/40 px-3.5 text-base text-[#F4F4F5] placeholder:text-[#52525B] focus:border-[#10B981] focus:outline-none"
+              className="w-full min-h-[46px] rounded-xl border border-[var(--border-hi)] bg-[var(--surface-inset)] px-3.5 text-base text-[var(--text)] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:outline-none"
             />
           </div>
 
           {error && (
-            <p role="alert" className="text-xs text-[#FCA5A5]">
+            <p role="alert" className="text-xs text-[var(--danger)]">
               {error}
             </p>
           )}

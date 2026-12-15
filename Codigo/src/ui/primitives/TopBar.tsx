@@ -2,22 +2,18 @@
 import { MapPin, Menu, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { YUYU_ACCOUNT_ID } from '@/config/constants';
-import {
-  readGeoPref,
-  requestLocationGreeting,
-  resolveGreeting,
-  type GeoPref,
-} from '@/lib/greeting';
-import { useAccount } from '@/ui/Account';
+import { readGeoPref, requestLocationGreeting, resolveGreeting, type GeoPref } from '@/lib/greeting';
+import { UI_EVENTS, useAccount } from '@/ui/Account';
 
 export function TopBar() {
   const { id, rawId, name, sex, setDrawerOpen } = useAccount();
-  const [geo, setGeo] = useState<GeoPref>({ enabled: false });
+  const [geo, setGeo] = useState<GeoPref>(() => readGeoPref(id));
   const [asking, setAsking] = useState(false);
 
   useEffect(() => {
-    const t = window.setTimeout(() => setGeo(readGeoPref(id)), 0);
-    return () => window.clearTimeout(t);
+    const sync = () => setGeo(readGeoPref(id));
+    window.addEventListener(UI_EVENTS.geoUpdated, sync);
+    return () => window.removeEventListener(UI_EVENTS.geoUpdated, sync);
   }, [id]);
 
   const greeting = resolveGreeting(name, geo);

@@ -146,21 +146,21 @@ it('limpieza manual preserva los pendientes, las demás cuentas y los cambios de
   storage.setItem(other, storage.getItem(key!)!);
   enqueue({ id: 'pendiente', url: '/api/session', method: 'PATCH', body: {} });
   expect(exportQueue(true)).toMatchObject([{ item: { id: 'a' } }]);
-  clearReviewed(() => false);
+  await clearReviewed(() => false);
   expect(reviewCount()).toBe(1);
-  clearReviewed((count) => {
+  await clearReviewed((count) => {
     expect(count).toBe(1);
     storage.setItem(key! + '-nuevo', '{}');
     return true;
   });
   expect(storage.getItem(key!)).toBeFalsy();
   expect(reviewCount()).toBe(1);
-  clearReviewed(() => true);
+  await clearReviewed(() => true);
   expect(reviewCount()).toBe(0);
   expect(pendingCount()).toBe(1);
   setAccount('AB');
   expect(reviewCount()).toBe(1);
-  clearReviewed(() => {
+  await clearReviewed(() => {
     setAccount('A');
     return true;
   });

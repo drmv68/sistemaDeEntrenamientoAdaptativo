@@ -12,6 +12,7 @@ export interface SmartDisclosureProps {
   simple: () => ReactNode;
   tech?: () => ReactNode;
   className?: string;
+  hover?: boolean;
 }
 
 const DISCLOSURE_EVENT = 'gym:disclosure-open';
@@ -22,7 +23,9 @@ export function SmartDisclosure({
   simple,
   tech,
   className = '',
+  hover = false,
 }: SmartDisclosureProps) {
+  const anchor = useRef<HTMLDivElement>(null);
   const id = useId();
   const { canHover } = useDevice();
   const [open, setOpen] = useState(false);
@@ -39,6 +42,7 @@ export function SmartDisclosure({
   useEffect(() => {
     const onOtherOpen = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== id) {
+        clearTimer();
         setOpen(false);
         setTechOpen(false);
       }
@@ -83,9 +87,10 @@ export function SmartDisclosure({
 
   return (
     <div
+      ref={anchor}
       className={`relative inline-block ${className}`}
-      onMouseEnter={canHover ? scheduleOpen : undefined}
-      onMouseLeave={canHover ? scheduleClose : undefined}
+      onMouseEnter={canHover && hover ? scheduleOpen : undefined}
+      onMouseLeave={canHover && hover ? scheduleClose : undefined}
     >
       <div
         role="button"
@@ -93,7 +98,8 @@ export function SmartDisclosure({
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
-          if (open && !canHover) closeNow();
+          clearTimer();
+          if (open && !(hover && canHover)) closeNow();
           else openNow();
         }}
         onKeyDown={(e) => {
@@ -103,21 +109,20 @@ export function SmartDisclosure({
             else openNow();
           }
         }}
-        className="cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981] rounded-lg"
+        className="cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-lg"
       >
         {trigger}
       </div>
 
       {open && canHover && (
         <Popover
+          anchor={anchor}
           open={open}
           onClose={closeNow}
           onMouseEnter={clearTimer}
-          onMouseLeave={scheduleClose}
+          onMouseLeave={hover ? scheduleClose : undefined}
         >
-          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
-            {title}
-          </p>
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">{title}</p>
           {body()}
         </Popover>
       )}

@@ -12,10 +12,12 @@ import { GoalPickerSheet } from '@/ui/features/GoalPickerSheet';
 import { PlanCard } from '@/ui/features/PlanCard';
 import { Week } from '@/ui/features/Week';
 import { clearAccountCache, useApi } from '@/ui/hooks/useApi';
+import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { Button } from '@/ui/primitives/Button';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 
 export default function PlanesPage() {
+  const ask = useConfirm();
   const { admin } = useAccount();
   const { data, loading, error, refetch: loadPlans } = useApi<PlanCardDTO[]>('/api/plans');
   const plans = data ?? [];
@@ -35,7 +37,14 @@ export default function PlanesPage() {
   const archived = plans.filter((p) => p.archived && !p.active);
 
   async function archive(p: PlanCardDTO) {
-    if (!p.archived && !confirm('¿Archivar esta versión? Quienes ya la estén usando podrán terminarla.'))
+    if (
+      !p.archived &&
+      !(await ask({
+        title: '¿Archivar esta versión?',
+        message: p.title + ' · Quienes ya la estén usando podrán terminarla.',
+        accept: 'Archivar',
+      }))
+    )
       return;
     const res = await api('/api/plans', {
       method: 'PATCH',
@@ -134,10 +143,13 @@ export default function PlanesPage() {
         <section className="space-y-3">
           {!visible.length && <p className="text-sm text-[var(--muted)]">Aún no hay planes publicados.</p>}
           {visible.map((p) => (
-            <div key={p.id}>
-              <PlanCard plan={p} loading={activating === p.id} onActivate={requestActivate} />
-              {manage(p)}
-            </div>
+            <PlanCard
+              key={p.id}
+              plan={p}
+              loading={activating === p.id}
+              onActivate={requestActivate}
+              footer={manage(p)}
+            />
           ))}
         </section>
       )}

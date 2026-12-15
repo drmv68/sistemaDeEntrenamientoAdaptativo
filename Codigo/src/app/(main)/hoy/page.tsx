@@ -31,14 +31,25 @@ import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 import { Skeleton } from '@/ui/primitives/Skeleton';
+import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
 
 export default function HoyPage() {
-  const { sex } = useAccount();
+  const { sex, id } = useAccount();
+  const ask = useConfirm();
   const timer = useRestTimer();
   const [dayParam, setDayParam] = useState<string | null>(null);
   const path = dayParam ? `/api/session?day=${encodeURIComponent(dayParam)}` : '/api/session';
   const { data: session, loading, error, mutate, refetch } = useApi<SessionDTO>(path);
+
+  useEffect(() => {
+    if (!session?.day_key) return;
+    try {
+      sessionStorage.setItem('gym.activeDay:' + id, session.day_key);
+    } catch {
+      /* Privado */
+    }
+  }, [session?.day_key, id]);
 
   // Solo consultamos festivos de Colombia (el clima fue eliminado para reducir ruido y tráfico)
   const [extras, setExtras] = useState<{ date: string; holiday?: string }>();
@@ -76,6 +87,7 @@ export default function HoyPage() {
     const onGoalUpdated = () => void refetch();
     window.addEventListener('storage', refreshReview);
     window.addEventListener(UI_EVENTS.goalUpdated, onGoalUpdated);
+    window.addEventListener(UI_EVENTS.profileUpdated, onGoalUpdated);
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
       setReviewed(reviewCount());
@@ -85,6 +97,7 @@ export default function HoyPage() {
     return () => {
       window.removeEventListener('storage', refreshReview);
       window.removeEventListener(UI_EVENTS.goalUpdated, onGoalUpdated);
+      window.removeEventListener(UI_EVENTS.profileUpdated, onGoalUpdated);
       window.clearTimeout(t);
       stop();
     };
@@ -222,16 +235,15 @@ export default function HoyPage() {
     setClosing(false);
   };
 
-  const clearReview = () => {
+  const clearReview = async () => {
     try {
-      clearReviewed((count) =>
-        window.confirm(
-          '¿Descartar ' +
-            count +
-            ' ' +
-            (count === 1 ? 'registro revisado' : 'registros revisados') +
-            ' de esta cuenta en este dispositivo? Si necesitas una copia, cancela y exporta el JSON primero. Los pendientes se conservan.',
-        ),
+      await clearReviewed((count) =>
+        ask({
+          title: '¿Limpiar ' + count + (count === 1 ? ' registro?' : ' registros?'),
+          message:
+            'Solo se eliminarán los revisados de esta cuenta en este dispositivo. Para guardar una copia, cancela y exporta el JSON. Los pendientes se conservan.',
+          accept: 'Limpiar',
+        }),
       );
     } catch {
       setActionError('No se pudo limpiar la bandeja. Revisa el almacenamiento del dispositivo.');
@@ -353,12 +365,7 @@ export default function HoyPage() {
       )}
 
       {/* Calentamiento inicial único de hoy (se oculta al omitir o iniciar la rutina; regresa mañana) */}
-      <WarmupCard
-        date={session.date}
-        dayKey={session.day_key}
-        doneSets={doneSets}
-        disabled={closedInfo}
-      />
+      <WarmupCard date={session.date} dayKey={session.day_key} doneSets={doneSets} disabled={closedInfo} />
 
       {session.editable && (
         <DailyCheckIn
@@ -377,7 +384,9 @@ export default function HoyPage() {
         items={session.items}
         renderCard={(item) => (
           <ExerciseCard
-            key={[session.run_id, session.date, session.day_key, item.ex_id, item.adapted?.reason ?? ''].join(':')}
+            key={[session.run_id, session.date, session.day_key, item.ex_id, item.adapted?.reason ?? ''].join(
+              ':',
+            )}
             item={item}
             correctable={session.correctable}
             disabled={!session.editable || Boolean(closedInfo) || closing}

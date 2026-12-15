@@ -6,7 +6,9 @@ import { dayLabelFor, todayBogota } from '@/lib/calendar';
 import { enqueue, flush, initOfflineSync } from '@/lib/offlineQueue';
 import { shortChip } from '@/lib/workoutDisplay';
 import type { ProgressDTO } from '@/types/contracts';
-import { useAccount } from '@/ui/Account';
+import { ProfileEditor } from '@/ui/features/ProfileEditor';
+import { BottomSheet } from '@/ui/disclosure/BottomSheet';
+import { UI_EVENTS, useAccount } from '@/ui/Account';
 import { NutritionCard } from '@/ui/features/NutritionCard';
 import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
@@ -24,6 +26,16 @@ export default function ProgresoPage() {
   const [tab, setTab] = useState<Tab>('cuerpo');
   const [notice, setNotice] = useState('');
   const [selectedEx, setSelectedEx] = useState(0);
+  const [editingProfile, setEditingProfile] = useState(false);
+  useEffect(() => {
+    const refresh = () => void refetch();
+    window.addEventListener(UI_EVENTS.goalUpdated, refresh);
+    window.addEventListener(UI_EVENTS.profileUpdated, refresh);
+    return () => {
+      window.removeEventListener(UI_EVENTS.goalUpdated, refresh);
+      window.removeEventListener(UI_EVENTS.profileUpdated, refresh);
+    };
+  }, [refetch]);
   const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(
@@ -147,7 +159,36 @@ export default function ProgresoPage() {
         <div className="space-y-4 animate-fade-up">
           <Card className="space-y-3">
             <h2 className="text-sm font-semibold text-[var(--text)]">{COPY.progress.body}</h2>
-            <BodyMapSVG volume={progress.volume} sex={sex} />
+            <button
+              type="button"
+              className="min-h-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text-soft)]"
+              onClick={() => setEditingProfile(true)}
+            >
+              {progress.profile.weight_kg} kg ·{' '}
+              {progress.profile.height_cm === null ? 'Añadir altura' : progress.profile.height_cm + ' cm'} ·{' '}
+              <span className="font-semibold text-[var(--accent)]">Editar</span>
+            </button>
+            <BottomSheet open={editingProfile} onClose={() => setEditingProfile(false)} title="Mis medidas">
+              <ProfileEditor
+                profile={progress.profile}
+                onSaved={(profile) => {
+                  mutate((prev) => (prev ? { ...prev, profile } : null));
+                  setEditingProfile(false);
+                  setNotice('Medidas guardadas.');
+                }}
+              />
+            </BottomSheet>
+            <BodyMapSVG
+              volume={progress.volume}
+              sex={sex}
+              strength={progress.strength}
+              weightKg={progress.profile.weight_kg}
+              heightCm={progress.profile.height_cm}
+            />
+            <p className="text-[11px] text-[var(--muted)]">
+              Silueta ilustrativa según tus medidas y actividad. Los colores muestran las series de esta
+              semana.
+            </p>
           </Card>
 
           <Card className="space-y-3">

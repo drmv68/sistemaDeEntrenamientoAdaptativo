@@ -30,6 +30,7 @@ export function StreakCalendar({ streak }: StreakCalendarProps) {
 
         {selected && (
           <SmartDisclosure
+            hover
             title={selected.date}
             trigger={
               <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] text-[var(--text-soft)]">
