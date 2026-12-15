@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { fatigueSignals } from '../fatigue';
-import { warmup, recoveryLight, optionalAfternoon } from '../recovery';
-import type { Plan, SessionLog } from '@/types/contracts';
+import { trainedMuscles, warmup, recoveryLight, optionalAfternoon } from '../recovery';
+import type { Plan, SessionLog, SetLog } from '@/types/contracts';
 
 it('redondea al equipo sin duplicados, sin superar la carga ni añadir series', () => {
   expect(warmup(52.5, 2.5).map((w) => w.load)).toEqual([20, 32.5, 42.5]);
@@ -64,4 +64,16 @@ it('no mezcla ciclos, ejercicios sustituidos, turnos ni cierres incompletos', ()
     change(middle);
     expect(fatigueSignals([log(1, 100), middle, log(3, 81)], [])).toEqual([]);
   }
+});
+
+it('una serie oculta la rampa del mismo músculo hasta deshacerla o cambiar de turno', () => {
+  const first = { chip: 'dorsal' as const, done: [{ id: 'uno' } as SetLog] };
+  const second = { chip: 'dorsal' as const, done: [] };
+  const different = { chip: 'espalda_media' as const, done: [] };
+  const active = trainedMuscles([first, second, different]);
+  expect(active.has(second.chip)).toBe(true);
+  expect(active.has(different.chip)).toBe(false);
+  expect(trainedMuscles([second]).size).toBe(0);
+  first.done.pop();
+  expect(trainedMuscles([first, second, different]).size).toBe(0);
 });

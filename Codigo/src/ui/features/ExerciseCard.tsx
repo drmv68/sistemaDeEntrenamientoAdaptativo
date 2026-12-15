@@ -46,6 +46,7 @@ function MediaHint({ query }: { query?: string }) {
 
 export interface ExerciseCardProps {
   item: SessionItemDTO;
+  muscleTrained?: boolean;
   disabled?: boolean;
   correctable?: boolean;
   onSet: (set: SetLog) => void;
@@ -56,6 +57,7 @@ export interface ExerciseCardProps {
 
 export function ExerciseCard({
   item,
+  muscleTrained = false,
   correctable,
   disabled = false,
   onSet,
@@ -81,7 +83,7 @@ export function ExerciseCard({
   const doneCount = item.done.length;
   const completed = doneCount >= targetSets;
   const ramp =
-    !skipWarmup && !disabled && !doneCount && unit === 'reps' && item.is_compound
+    !muscleTrained && !skipWarmup && !disabled && !doneCount && unit === 'reps' && item.is_compound
       ? warmup(kg, item.step_kg)
       : [];
 

@@ -1,5 +1,12 @@
-import type { CheckIn, Plan, SessionLog } from '@/types/contracts';
+import type { CheckIn, Plan, SessionLog, SessionItemDTO, MuscleId } from '@/types/contracts';
 import { roundTo } from './math';
+
+// Se deriva de las series del turno actual, incluso al deshacer o recuperar el modo offline.
+export function trainedMuscles(items: readonly Pick<SessionItemDTO, 'chip' | 'done'>[]) {
+  const trained = new Set<MuscleId>();
+  for (const item of items) if (item.done.length > 0) trained.add(item.chip);
+  return trained;
+}
 
 export function warmup(kg: number, step: number) {
   if (!Number.isFinite(kg) || !Number.isFinite(step) || kg <= 0 || step <= 0) return [];

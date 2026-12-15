@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
+import { trainedMuscles } from '@/engines/recovery';
 import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
 import {
@@ -121,6 +122,7 @@ export default function HoyPage() {
     ? { status: session.status ?? 'solid', message: 'Sesión sincronizada.' }
     : null;
   const totalSets = session.items.reduce((acc, it) => acc + it.prediction.sets, 0);
+  const trained = trainedMuscles(session.items);
   const sled = session.items.some((i) => usesSled(i.name));
   const doneSets = session.items.reduce((acc, it) => acc + it.done.length, 0);
 
@@ -304,6 +306,7 @@ export default function HoyPage() {
           <ExerciseCard
             key={[session.run_id, session.date, session.day_key, item.ex_id].join(':')}
             item={item}
+            muscleTrained={trained.has(item.chip)}
             correctable={session.correctable}
             disabled={!session.editable || Boolean(closedInfo) || closing}
             onSet={(s) => handleSet(item.ex_id, s)}
