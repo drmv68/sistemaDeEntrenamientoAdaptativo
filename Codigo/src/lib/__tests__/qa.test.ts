@@ -1,10 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { CATALOG_BY_ID } from '@/config/exerciseCatalog';
 import { parseAndValidateExcel } from '@/lib/excelPlanParser';
 import { AdaptiveEngine } from '@/engines';
 import { catalog } from '@/lib/cycle';
+import { emptyUserState, type UserPublic } from '@/types/contracts';
+import { userRepo } from '@/services/userRepo';
+import { planService } from '@/services/planService';
 vi.mock('server-only', () => ({}));
+afterEach(() => vi.restoreAllMocks());
 
 describe('regresiones de la rutina original', () => {
   const parsed = parseAndValidateExcel(readFileSync('data/plans/vacacional_8s.xlsx'), CATALOG_BY_ID);
@@ -32,5 +36,39 @@ describe('regresiones de la rutina original', () => {
       0,
     );
     expect(count).toBe(90);
+  });
+});
+
+describe('planService.updateGoal', () => {
+  it('limpia adaptaciones automáticas del objetivo anterior sin borrar ajustes manuales ni de dolor', async () => {
+    const user: UserPublic = {
+      id: '1001',
+      name: 'Daniel',
+      sex: 'M',
+      weight_kg: 78,
+      height_cm: 180,
+      level: 'intermedio',
+      state_obj: { ...emptyUserState(), active_plan_id: 'plan-1', active_goal: 'strength' },
+    };
+    vi.spyOn(userRepo, 'getPublic').mockResolvedValue(user);
+    vi.spyOn(userRepo, 'getPlanOverrides').mockResolvedValue({
+      user_id: '1001',
+      plan_id: 'plan-1',
+      goal: 'strength',
+      overrides_obj: {
+        press_banca: { rep_min: 6, rep_max: 8, goal: 'strength', source: 'auto', updated_at: '2026-12-14' },
+        curl_biceps: { rep_min: 12, rep_max: 15, source: 'auto', reason: 'Molestia moderada', updated_at: '2026-12-14' },
+        remo_barra: { sets: 4, source: 'user', updated_at: '2026-12-14' },
+      },
+    });
+    const saveOv = vi.spyOn(userRepo, 'savePlanOverrides').mockResolvedValue();
+    vi.spyOn(userRepo, 'saveState').mockResolvedValue();
+
+    await planService.updateGoal('1001', 'muscle');
+    const saved = saveOv.mock.calls[0]?.[0];
+    expect(saved?.goal).toBe('muscle');
+    expect(saved?.overrides_obj).not.toHaveProperty('press_banca');
+    expect(saved?.overrides_obj).toHaveProperty('curl_biceps');
+    expect(saved?.overrides_obj).toHaveProperty('remo_barra');
   });
 });

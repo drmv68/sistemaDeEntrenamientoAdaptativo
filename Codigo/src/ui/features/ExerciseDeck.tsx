@@ -1,21 +1,24 @@
 'use client';
-import { CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CheckCircle2, ChevronDown, ChevronUp, Layers } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MUSCLE_LABEL } from '@/config/muscles';
 import { unitFor } from '@/engines/units';
-import { deckMode, modes, openCard, revealCount, trackStep, type DeckMode } from '@/lib/deck';
+import { deckMode, modes, openCard, revealCount, scrollStep, type DeckMode } from '@/lib/deck';
 import type { SessionItemDTO } from '@/types/contracts';
 import { useAccount } from '@/ui/Account';
 
 export interface ExerciseDeckProps {
   items: SessionItemDTO[];
   renderCard: (item: SessionItemDTO) => ReactNode;
+  footer?: ReactNode;
 }
 
 function Slot({
   item,
   open,
   manual,
+  grouped,
+  tailDepth,
   onToggle,
   number,
   renderCard,
@@ -23,6 +26,8 @@ function Slot({
   item: SessionItemDTO;
   open: boolean;
   manual: boolean;
+  grouped: boolean;
+  tailDepth: number;
   onToggle: () => void;
   number: number;
   renderCard: ExerciseDeckProps['renderCard'];
@@ -34,14 +39,24 @@ function Slot({
   const unit = unitFor(item.ex_id);
   const last = item.done.at(-1);
   const kg = last?.kg ?? p.kg;
+  const stackScale =
+    !open && grouped && tailDepth > 0
+      ? tailDepth === 1
+        ? 'scale-[0.988]'
+        : 'scale-[0.976]'
+      : '';
   return (
-    <div className="relative min-h-[76px]" data-exercise={item.ex_id} data-open={open}>
+    <div
+      className={'relative min-h-[72px] transition-transform duration-200 ' + stackScale}
+      data-exercise={item.ex_id}
+      data-open={open}
+    >
       {!open && (
         <button
           type="button"
           aria-expanded={false}
           onClick={onToggle}
-          className="absolute inset-x-0 top-0 flex h-[76px] w-full items-center gap-2.5 rounded-2xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-left shadow-[var(--shadow-card)] transition-colors hover:border-[var(--accent-border)] active:bg-[var(--card-hi)]"
+          className="absolute inset-x-0 top-0 flex h-[72px] w-full items-center gap-2.5 rounded-2xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-left shadow-[var(--shadow-card)] transition-all hover:border-[var(--accent-border)] active:scale-[0.985] active:bg-[var(--card-hi)] cursor-pointer"
         >
           <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[var(--accent-soft)] text-sm font-semibold tabular-nums text-[var(--accent)]">
             {number}
@@ -81,7 +96,7 @@ function Slot({
               type="button"
               onClick={onToggle}
               aria-expanded
-              className="ml-auto flex min-h-10 items-center gap-1.5 px-2 text-xs font-medium text-[var(--muted)]"
+              className="ml-auto flex min-h-10 items-center gap-1.5 px-2 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
             >
               Recoger ficha <ChevronUp size={14} />
             </button>
@@ -93,7 +108,7 @@ function Slot({
   );
 }
 
-export function ExerciseDeck({ items, renderCard }: ExerciseDeckProps) {
+export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
   const { id } = useAccount();
   const preference = 'gym.deck:' + id;
   const [mode, setMode] = useState<DeckMode>(() => {
@@ -106,7 +121,8 @@ export function ExerciseDeck({ items, renderCard }: ExerciseDeckProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
   const [count, setCount] = useState(0);
-  const deck = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const spacerRef = useRef<HTMLDivElement>(null);
   const pending: { item: SessionItemDTO; number: number }[] = [];
   const completed: SessionItemDTO[] = [];
   items.forEach((item, index) => {
@@ -114,16 +130,10 @@ export function ExerciseDeck({ items, renderCard }: ExerciseDeckProps) {
     else pending.push({ item, number: index + 1 });
   });
   const size = pending.length;
+  const revealed = mode === 'auto' && size > 0 ? Math.min(count, size) : 0;
 
   useEffect(() => {
-    const el = deck.current;
-    if (!el || mode !== 'auto' || !size) return;
-    // Reservar recorrido solo si falta altura. El contenido desplegado ocupa la misma pista.
-    function measure() {
-      if (!el) return;
-      const top = el.getBoundingClientRect().top + window.scrollY;
-      el.style.minHeight = 'max(0px, calc(100dvh + ' + (size * trackStep - top) + 'px))';
-    }
+    if (mode !== 'auto' || !size) return;
     let frame = 0;
     let previous = -1;
     const update = () => {
@@ -138,94 +148,135 @@ export function ExerciseDeck({ items, renderCard }: ExerciseDeckProps) {
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    measure();
     schedule();
     window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', measure);
     return () => {
       cancelAnimationFrame(frame);
-      el.style.removeProperty('min-height');
       window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', measure);
     };
   }, [mode, size]);
+
+  // Pista de scroll solo al final (debajo del botón de cierre), evitando huecos vacíos entre fichas y botones.
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    const spacer = spacerRef.current;
+    if (!spacer) return;
+    if (!content || mode !== 'auto' || !size) {
+      spacer.style.height = '0px';
+      return;
+    }
+    const measure = () => {
+      const contentBottom = content.getBoundingClientRect().bottom + window.scrollY;
+      const targetDocHeight = window.innerHeight + size * scrollStep + 24;
+      const needed = Math.max(0, Math.ceil(targetDocHeight - contentBottom));
+      spacer.style.height = needed + 'px';
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      spacer.style.height = '0px';
+    };
+  }, [mode, size, revealed, selected, showCompleted, completed.length]);
 
   function choose(next: DeckMode) {
     if (next === mode) return;
     setMode(next);
     setSelected(null);
-    setCount(revealCount(window.scrollY, size));
+    setCount(next === 'auto' ? revealCount(window.scrollY, size) : 0);
     try {
       localStorage.setItem(preference, next);
     } catch {
       /* Modo privado */
     }
   }
+
   if (!items.length) return null;
+  const stackedPile =
+    size > 0 && ((mode === 'auto' && revealed === 0 && !selected) || (mode === 'stack' && !selected));
+
   return (
-    <section ref={deck} className="space-y-3 [overflow-anchor:none]" aria-label="Ejercicios de hoy">
-      {size > 0 && (
-        <div
-          role="group"
-          aria-label="Vista de ejercicios"
-          className="grid grid-cols-3 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1"
-        >
-          {(Object.keys(modes) as DeckMode[]).map((key) => (
+    <section className="space-y-3 [overflow-anchor:none]" aria-label="Ejercicios de hoy">
+      <div ref={contentRef} className="space-y-3">
+        {size > 0 && (
+          <div
+            role="group"
+            aria-label="Vista de ejercicios"
+            className="grid grid-cols-3 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1"
+          >
+            {(Object.keys(modes) as DeckMode[]).map((key) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={mode === key}
+                onClick={() => choose(key)}
+                className={
+                  'min-h-10 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer sm:text-xs ' +
+                  (mode === key
+                    ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-sm'
+                    : 'text-[var(--muted)] hover:text-[var(--text)]')
+                }
+              >
+                {modes[key]}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Resumen agrupado de completados */}
+        {completed.length > 0 && (
+          <div className="space-y-2">
             <button
               type="button"
-              key={key}
-              aria-pressed={mode === key}
-              onClick={() => choose(key)}
-              className={
-                'min-h-10 rounded-xl text-[11px] font-semibold transition-colors sm:text-xs ' +
-                (mode === key
-                  ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-sm'
-                  : 'text-[var(--muted)] hover:text-[var(--text)]')
-              }
+              onClick={() => setShowCompleted((v) => !v)}
+              className="flex w-full items-center justify-between rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2.5 text-xs font-medium text-[var(--accent)] cursor-pointer"
             >
-              {modes[key]}
+              <span className="inline-flex items-center gap-2">
+                <CheckCircle2 size={15} />
+                {completed.length} {completed.length === 1 ? 'ejercicio completado' : 'ejercicios completados'}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[11px]">
+                {showCompleted ? 'Ocultar' : 'Ver'}
+                {showCompleted ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              </span>
             </button>
-          ))}
-        </div>
-      )}
-      {/* Resumen agrupado de completados */}
-      {completed.length > 0 && (
-        <div className="space-y-2">
-          <button
-            type="button"
-            onClick={() => setShowCompleted((v) => !v)}
-            className="flex w-full items-center justify-between rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2.5 text-xs font-medium text-[var(--accent)] cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-2">
-              <CheckCircle2 size={15} />
-              {completed.length} {completed.length === 1 ? 'ejercicio completado' : 'ejercicios completados'}
-            </span>
-            <span className="inline-flex items-center gap-1 text-[11px]">
-              {showCompleted ? 'Ocultar' : 'Ver'}
-              {showCompleted ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            </span>
-          </button>
-          {showCompleted && <div className="space-y-2.5 animate-fade-up">{completed.map(renderCard)}</div>}
-        </div>
-      )}
+            {showCompleted && <div className="space-y-2.5 animate-fade-up">{completed.map(renderCard)}</div>}
+          </div>
+        )}
 
-      <div className="space-y-2.5">
-        {pending.map(({ item: it, number }, index) => {
-          const key = it.original_ex_id + ':' + it.ex_id;
-          const manual = selected === key && (mode === 'stack' || (mode === 'auto' && index >= count));
-          return (
-            <Slot
-              key={key}
-              item={it}
-              number={number}
-              renderCard={renderCard}
-              open={openCard(mode, index, count, manual)}
-              manual={manual}
-              onToggle={() => setSelected(manual ? null : key)}
-            />
-          );
-        })}
+        {stackedPile && (
+          <p className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-[var(--muted)]">
+            <Layers size={12} className="text-[var(--accent)]" aria-hidden="true" />
+            {size} {size === 1 ? 'ficha agrupada' : 'fichas agrupadas'} ·{' '}
+            {mode === 'auto' ? 'desliza para desplegar o toca una' : 'toca una ficha para abrirla'}
+          </p>
+        )}
+
+        <div className={stackedPile ? 'space-y-1.5' : 'space-y-2.5'}>
+          {pending.map(({ item: it, number }, index) => {
+            const key = it.original_ex_id + ':' + it.ex_id;
+            const manual = selected === key && (mode === 'stack' || (mode === 'auto' && index >= revealed));
+            const open = openCard(mode, index, revealed, manual);
+            return (
+              <Slot
+                key={key}
+                item={it}
+                number={number}
+                renderCard={renderCard}
+                open={open}
+                manual={manual}
+                grouped={stackedPile}
+                tailDepth={Math.max(0, index - (mode === 'auto' ? revealed : 0))}
+                onToggle={() => setSelected(manual ? null : key)}
+              />
+            );
+          })}
+        </div>
+
+        {footer && <div className="pt-1">{footer}</div>}
       </div>
+
+      <div ref={spacerRef} aria-hidden="true" />
     </section>
   );
 }

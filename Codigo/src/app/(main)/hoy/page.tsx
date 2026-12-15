@@ -415,18 +415,19 @@ export default function HoyPage() {
             onSwap={handleSwap}
           />
         )}
+        footer={
+          !closedInfo ? (
+            <Button
+              full
+              size="lg"
+              disabled={doneSets === 0 || closing || !session.editable}
+              onClick={() => void handleClose()}
+            >
+              {closing ? 'Guardando...' : COPY.session.finish}
+            </Button>
+          ) : undefined
+        }
       />
-
-      {!closedInfo && (
-        <Button
-          full
-          size="lg"
-          disabled={doneSets === 0 || closing || !session.editable}
-          onClick={() => void handleClose()}
-        >
-          {closing ? 'Guardando...' : COPY.session.finish}
-        </Button>
-      )}
 
       <QuickSessionSheet
         open={quickOpen}

@@ -304,4 +304,57 @@ describe('Protección ML (retroactive / merged), saludo y recordatorios Google C
     expect(ics).toContain('TRIGGER:-PT15M');
     expect(ics).toContain('Prensa 45°');
   });
+
+  it('detecta caída intraserie en el bloque de trabajo incluso tras una S1 de aproximación y protege en definición', () => {
+    const eng = new EffortInferenceEngine();
+    const sets = [
+      makeSet({ set_idx: 1, kg: 35, reps: 12 }),
+      makeSet({ set_idx: 2, kg: 50, reps: 12 }),
+      makeSet({ set_idx: 3, kg: 50, reps: 9 }),
+    ];
+    const out = eng.compute({ sets, item: baseItem() });
+    expect(out.rep_drop_pct).toBe(25);
+    expect(out.near_failure).toBe(true);
+
+    // En objetivo Adelgazar (deload_cut_sets), cansancio + fatiga moderada recorta 1 serie etiquetada al objetivo
+    const mem: ExerciseMemory = {
+      e1rm: 65,
+      ewma: 65,
+      slope: 0,
+      sd: 0.2,
+      last_kg: 50,
+      last_reps: [12, 10, 9],
+      last_rir: 1,
+      last_pain: 0,
+      last_tech: 3,
+      drops_in_row: 0,
+      samples: [{ date: '2026-12-14', e1rm: 65 }],
+      updated: '2026-12-14',
+    };
+    const cutOv = eng.adaptOverride({
+      goal: 'cut',
+      baseItem: baseItem({ sets: 3 }),
+      effectiveItem: baseItem({ sets: 3 }),
+      memory: mem,
+      sets: [
+        makeSet({ set_idx: 1, kg: 50, reps: 11, tech: 3 }),
+        makeSet({ set_idx: 2, kg: 50, reps: 10, tech: 3 }),
+        makeSet({ set_idx: 3, kg: 50, reps: 9, tech: 3 }),
+      ],
+      checkin: { sleep_h: 5.5, energy: 2, pain: 0 },
+      date: '2026-12-14',
+    });
+    expect(cutOv).toMatchObject({ sets: 2, goal: 'cut', source: 'auto' });
+
+    // En objetivo Equilibrio (rir_floor = 2), exige RIR >= 2 para subir peso aunque el plan pida RIR 1
+    const balEng = new AdaptiveEngine({ today: '2026-12-14', goal: 'balance' });
+    const pred = balEng.predict(
+      baseItem({ rir: 1, rep_min: 10, rep_max: 12 }),
+      { ...mem, last_kg: 50, last_reps: [12, 12, 12], last_rir: 1, inferred_rir: 1, last_tech: 5 },
+      50,
+      { is_deload: false, step_kg: 2.5, substitutes: [] },
+    );
+    expect(pred.action).not.toBe('up');
+    expect(pred.rir).toBe(2);
+  });
 });

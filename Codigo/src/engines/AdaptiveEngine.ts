@@ -263,7 +263,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     if (
       evalReps.every((r) => r >= item.rep_max) &&
       pain <= 1 &&
-      effectiveRir >= item.rir &&
+      effectiveRir >= targetRir &&
       mem.last_tech >= TECH_MIN_PROGRESS
     ) {
       const { kg, evidence } = nextLoad(mem, item, step_kg, this.cfg.level ?? 'novato');
@@ -273,8 +273,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     // 6. No llegó al mínimo, agotamiento severo o técnica sucia -> consolidar
     if (
       Math.min(...evalReps) < item.rep_min ||
-      (mem.effort_reported !== false && mem.last_rir < item.rir - 1) ||
-      (mem.inferred_rir !== undefined && mem.inferred_rir === 0 && item.rir >= 2) ||
+      (mem.effort_reported !== false && mem.last_rir < targetRir - 1) ||
+      (mem.inferred_rir !== undefined && mem.inferred_rir === 0 && targetRir >= 2) ||
       mem.last_tech <= TECH_CONSOLIDATE
     ) {
       return make('consolidate', mem.last_kg, item.rep_min);

@@ -1,5 +1,5 @@
 import 'server-only';
-import { CHECKIN_DEFAULTS, DROP_TOLERANCE, EDIT_WINDOW_H } from '@/config/constants';
+import { CHECKIN_DEFAULTS, DROP_TOLERANCE, EDIT_WINDOW_H, GOAL_PROFILES } from '@/config/constants';
 import type { MuscleId } from '@/config/muscles';
 import {
   AdaptiveEngine,
@@ -50,7 +50,7 @@ function saveInferredEffort(sets: SetLog[], memory: ExerciseMemory) {
   const valid = sets.filter((s) => s.reps > 0 && s.kg > 0).sort((a, b) => a.set_idx - b.set_idx);
   const efforts = seriesEfforts(valid, memory.inferred_rir ?? memory.last_rir);
   valid.forEach((s, i) => {
-    if (s.effort_reported === false) s.inferred_rir = efforts[i];
+    if (s.effort_reported !== true) s.inferred_rir = efforts[i];
   });
 }
 
@@ -237,10 +237,11 @@ function buildSessionItems(
 
       const mem = user.state_obj.e1rm_map[ex.id];
       const stepKg = user.state_obj.step_overrides[ex.id] ?? ex.step_kg;
+      const goalRir = Math.max(item.rir, GOAL_PROFILES[goal].rir_floor);
       const baseRes = baseline.compute({
         exercise: ex,
         memory: mem,
-        target: { reps: item.rep_min, rir: item.rir },
+        target: { reps: item.rep_min, rir: goalRir },
         stepOverride: stepKg,
       });
       const prediction = adaptive.predict(item, mem, baseRes.kg, {

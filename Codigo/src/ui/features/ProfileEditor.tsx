@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { api } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
 import { UI_EVENTS } from '@/ui/Account';
-import { useApi } from '@/ui/hooks/useApi';
+import { cachedData, invalidateCachePaths, useApi } from '@/ui/hooks/useApi';
 import type { Profile } from '@/types/contracts';
 import { Button } from '@/ui/primitives/Button';
 
@@ -44,6 +44,7 @@ export function ProfileEditor({ profile, onSaved }: { profile: Profile; onSaved:
           setError(res.error.status ? res.error.message : 'No se guardaron las medidas. Revisa la conexión.');
           return;
         }
+        invalidateCachePaths(['/api/progress', '/api/session']);
         onSaved(res.data.profile);
         window.dispatchEvent(new CustomEvent(UI_EVENTS.profileUpdated, { detail: res.data.profile }));
       }}
@@ -92,19 +93,20 @@ export function ProfileEditor({ profile, onSaved }: { profile: Profile; onSaved:
 }
 
 export function DrawerProfile() {
-  const { data, error, mutate } = useApi<Profile>('/api/progress?profile');
+  const { data, error, mutate } = useApi<Profile>('/api/progress?profile', { staleTimeMs: 60_000 });
+  const profile = data ?? cachedData<{ profile?: Profile }>('/api/progress')?.profile ?? null;
   const [saved, setSaved] = useState(false);
-  if (!data)
+  if (!profile)
     return (
-      <p role="status" className="text-xs">
+      <p role="status" className="text-xs text-[var(--muted)]">
         {error ?? 'Cargando medidas…'}
       </p>
     );
   return (
     <div onChange={() => setSaved(false)}>
       <ProfileEditor
-        key={data.weight_kg + '-' + data.height_cm}
-        profile={data}
+        key={profile.weight_kg + '-' + profile.height_cm}
+        profile={profile}
         onSaved={(next) => {
           mutate(next);
           setSaved(true);

@@ -31,6 +31,7 @@ export interface PlanOverrideEntry {
   rep_max?: number;
   rir?: number;
   rest_s?: number;
+  goal?: PlanGoal;
   reason?: string;
   source?: 'auto' | 'user';
   updated_at: string;

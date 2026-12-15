@@ -60,14 +60,20 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     const first = valid[0]!;
     const last = valid[valid.length - 1]!;
 
-    // 1) Caída intraserie con peso constante (o técnica normal)
-    const sameWeight =
-      item.technique === 'normal' && valid.length >= 2 && valid.every((s) => s.kg === first.kg);
-    const repDropPct = sameWeight && first.reps > 0 ? Math.max(0, (first.reps - last.reps) / first.reps) : 0;
+    // 1) Caída intraserie en el bloque final al peso de trabajo (evita perderla si S1 fue de ajuste)
+    const workTail: SetLog[] = [];
+    for (let i = valid.length - 1; i >= 0; i--) {
+      if (valid[i]!.kg === last.kg) workTail.unshift(valid[i]!);
+      else break;
+    }
+    const sameWeight = item.technique === 'normal' && workTail.length >= 2;
+    const refFirst = workTail[0] ?? first;
+    const repDropPct =
+      sameWeight && refFirst.reps > 0 ? Math.max(0, (refFirst.reps - last.reps) / refFirst.reps) : 0;
 
     let dropRir: number;
-    if (!sameWeight || valid.length < 2) {
-      // Con una sola serie o peso variable, partimos del RIR aprendido o del objetivo del plan
+    if (!sameWeight) {
+      // Con una sola serie efectiva o peso variable, partimos del RIR aprendido o del objetivo del plan
       dropRir = prev?.learned_rir ?? item.rir;
     } else if (repDropPct >= 0.25) {
       dropRir = 0; // Caída >= 25 % -> fallo / al límite real
@@ -91,7 +97,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
 
     // 3) Fusión ponderada (prioriza caída real intraserie cuando existe)
     const blended =
-      sameWeight && valid.length >= 2
+      sameWeight
         ? epleyRir !== null
           ? 0.65 * dropRir + 0.35 * epleyRir
           : dropRir
@@ -141,14 +147,18 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
       };
     }
 
-    // Regla 2: Recorte preventivo (-1 serie) por fatiga severa + cansancio (protege calidad)
+    // Regla 2: Recorte preventivo (-1 serie) por fatiga severa o sobrecarga en definición
     const tiredCheckin = Boolean(checkin && (checkin.energy <= 2 || checkin.sleep_h < 6));
-    if (effort.rep_drop_pct >= 25 && tiredCheckin && effectiveItem.sets > Math.max(2, baseItem.sets - 1)) {
+    const cutStrain = profile.deload_cut_sets && tiredCheckin && (effort.rep_drop_pct >= 18 || minTech <= 3);
+    if ((effort.rep_drop_pct >= 25 || cutStrain) && tiredCheckin && effectiveItem.sets > Math.max(2, baseItem.sets - 1)) {
       const nextSets = Math.max(2, effectiveItem.sets - 1);
       return {
         ...existing,
         sets: nextSets,
-        reason: `Caída fuerte de repeticiones (${effort.rep_drop_pct} %) con fatiga: ajustamos a ${nextSets} series efectivas.`,
+        ...(profile.deload_cut_sets ? { goal } : {}),
+        reason: profile.deload_cut_sets
+          ? `Objetivo ${profile.label}: fatigado hoy, ajustamos a ${nextSets} series efectivas para proteger recuperación.`
+          : `Caída fuerte de repeticiones (${effort.rep_drop_pct} %) con fatiga: ajustamos a ${nextSets} series efectivas.`,
         source: 'auto',
         updated_at: date,
       };
@@ -170,6 +180,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
       return {
         ...existing,
         sets: nextSets,
+        goal,
         reason: `Estancamiento con técnica limpia y buena recuperación (${profile.label}): sumamos a ${nextSets} series.`,
         source: 'auto',
         updated_at: date,
@@ -185,6 +196,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
         rep_min: nextMin,
         rep_max: nextMax,
         rir: Math.max(baseItem.rir, profile.rir_floor),
+        goal,
         reason: `Objetivo Ganar fuerza: ajustado a ${nextMin}–${nextMax} reps para priorizar carga.`,
         source: 'auto',
         updated_at: date,

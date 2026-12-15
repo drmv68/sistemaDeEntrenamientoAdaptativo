@@ -225,11 +225,18 @@ export const planService = {
     if (!planId) throw new AppError('no_plan', 'Activa un plan primero para elegir un objetivo.', 400);
 
     const current = await userRepo.getPlanOverrides(userId, planId);
+    const cleaned = Object.fromEntries(
+      Object.entries(current?.overrides_obj ?? {}).filter(([, ov]) => {
+        if (ov.source !== 'auto') return true;
+        if (ov.goal) return ov.goal === goal;
+        return !ov.reason?.startsWith('Objetivo ');
+      }),
+    );
     await userRepo.savePlanOverrides({
       user_id: userId,
       plan_id: planId,
       goal,
-      overrides_obj: current?.overrides_obj ?? {},
+      overrides_obj: cleaned,
     });
 
     // Releer estado fresco por si savePlanOverrides usó respaldo en state_obj

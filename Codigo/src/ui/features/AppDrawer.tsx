@@ -64,7 +64,7 @@ function Section({
         type="button"
         aria-expanded={active}
         onClick={toggle}
-        className="flex w-full items-center gap-3 px-3.5 py-4 text-left"
+        className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-4 text-left transition-colors hover:bg-[var(--card-hi)] cursor-pointer"
       >
         <Icon size={17} className="shrink-0 text-[var(--accent)]" />
         <span className="min-w-0 flex-1 text-[13px] font-semibold leading-snug">

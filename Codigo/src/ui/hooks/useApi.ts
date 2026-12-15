@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { todayBogota } from '@/lib/calendar';
+import { mondayOfWeek, todayBogota } from '@/lib/calendar';
 import { pendingCount } from '@/lib/offlineQueue';
 import { CACHE_PREFIX } from '@/config/constants';
 import { api, account } from '@/lib/apiClient';
@@ -16,7 +16,7 @@ function remember<T>(key: string, entry: Entry<T>) {
   return entry;
 }
 
-function readCached<T>(path: string | null): Entry<T> | null {
+function readCached<T>(path: string | null, touch = false): Entry<T> | null {
   if (!path || !account || typeof window === 'undefined') return null;
   const key = account + ':' + path;
   try {
@@ -31,7 +31,15 @@ function readCached<T>(path: string | null): Entry<T> | null {
     if (path.startsWith('/api/session') && (entry.value as { date?: string } | null)?.date !== todayBogota())
       return null;
     if (path === '/api/progress' && !(entry.value as { profile?: unknown } | null)?.profile) return null;
-    return remember(key, entry);
+    if (
+      path === '/api/plans?agenda' &&
+      Array.isArray(entry.value) &&
+      (entry.value[0] as { date?: string } | undefined)?.date &&
+      mondayOfWeek((entry.value[0] as { date: string }).date) !== mondayOfWeek(todayBogota())
+    ) {
+      return null;
+    }
+    return touch ? remember(key, entry) : entry;
   } catch {
     return null;
   }
@@ -49,6 +57,27 @@ function writeCached<T>(path: string, value: T) {
     window.localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(entry));
   } catch {
     /* Solo memoria en modo privado. */
+  }
+}
+
+export function invalidateCachePaths(prefixes: readonly string[], id = account) {
+  const acctPrefix = id + ':';
+  const matches = (path: string) =>
+    prefixes.some((p) => path === p || (p === '/api/session' && path.startsWith('/api/session')));
+  for (const key of memCache.keys()) {
+    if (key.startsWith(acctPrefix) && matches(key.slice(acctPrefix.length))) memCache.delete(key);
+  }
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (
+        key.startsWith(CACHE_PREFIX + acctPrefix) &&
+        matches(key.slice(CACHE_PREFIX.length + acctPrefix.length))
+      ) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    /* Caché no disponible */
   }
 }
 
@@ -92,7 +121,7 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
   const load = useCallback(
     async (force = false) => {
       if (!path || owner !== account) return;
-      const cached = readCached<T>(path);
+      const cached = readCached<T>(path, true);
       const pending = () => path.startsWith('/api/session') && pendingCount() > 0;
       if (cached && (pending() || (!force && staleTimeMs > 0 && Date.now() - cached.savedAt < staleTimeMs)))
         return;

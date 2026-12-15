@@ -161,7 +161,7 @@ export default function ProgresoPage() {
             <h2 className="text-sm font-semibold text-[var(--text)]">{COPY.progress.body}</h2>
             <button
               type="button"
-              className="min-h-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text-soft)]"
+              className="min-h-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text-soft)] transition-colors hover:border-[var(--accent-border)] cursor-pointer"
               onClick={() => setEditingProfile(true)}
             >
               {progress.profile.weight_kg} kg ·{' '}

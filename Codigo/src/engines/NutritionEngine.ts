@@ -33,9 +33,10 @@ export class NutritionEngine extends BaseEngine<Record<string, never>, Nutrition
       byWeek.set(week, list);
     }
 
-    const weekly_avg = [...byWeek.entries()]
+    const points = [...byWeek.entries()]
       .sort((a, b) => a[0] - b[0])
-      .map(([week, kgs]) => ({ week, kg: roundTo(mean(kgs), 0.1) }));
+      .map(([week, kgs]) => ({ week, avg: mean(kgs) }));
+    const weekly_avg = points.map(({ week, avg }) => ({ week, kg: roundTo(avg, 0.1) }));
 
     if (weekly_avg.length < NUTRITION.min_weeks) {
       return {
@@ -46,7 +47,7 @@ export class NutritionEngine extends BaseEngine<Record<string, never>, Nutrition
       };
     }
 
-    const slope = linearSlope([...byWeek].map(([week, kgs]) => ({ x: week, y: mean(kgs) })));
+    const slope = linearSlope(points.map(({ week, avg }) => ({ x: week, y: avg })));
     const [min, max] = NUTRITION.rates[goal];
     const pct = (100 * slope) / weight_kg;
     const rate = roundTo(slope, 0.01);

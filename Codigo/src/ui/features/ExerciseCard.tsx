@@ -92,6 +92,14 @@ export function ExerciseCard({
   const [tech, setTech] = useState<Tech>(SET_DEFAULTS.tech);
   const [expandedDone, setExpandedDone] = useState(false);
 
+  const resetEdit = () => {
+    setEditing(null);
+    setKg(null);
+    setReps(null);
+    setPain(SET_DEFAULTS.pain);
+    setTech(SET_DEFAULTS.tech);
+  };
+
   const targetSets = item.prediction.sets;
   const doneCount = item.done.length;
   const completed = doneCount >= targetSets;
@@ -114,6 +122,7 @@ export function ExerciseCard({
     )
       return;
     vibrate('done');
+    const wasEditing = Boolean(editing);
     // RIR 100 % automático vía EffortInferenceEngine (el usuario no pierde tiempo tocando RIR)
     const setLog: SetLog = {
       id:
@@ -133,12 +142,15 @@ export function ExerciseCard({
     };
     onSet(setLog);
     setEditing(null);
-    if (!editing) {
+    if (wasEditing) {
+      setKg(null);
+      setReps(null);
+    } else {
       if (doneCount + 1 < targetSets) timer.start(item.plan.rest_s);
       else timer.skip();
     }
-    setPain(0);
-    setTech(4);
+    setPain(SET_DEFAULTS.pain);
+    setTech(SET_DEFAULTS.tech);
     setIssueOpen(false);
   };
 
@@ -286,7 +298,7 @@ export function ExerciseCard({
                 type="button"
                 className="text-xs font-medium text-[var(--gold)] hover:underline cursor-pointer"
                 onClick={() => {
-                  setEditing(null);
+                  resetEdit();
                   onUndo(item.done.at(-1)!);
                 }}
               >
@@ -322,7 +334,7 @@ export function ExerciseCard({
               : '✓ Serie ' + Math.min(doneCount + 1, targetSets) + ' de ' + targetSets}
           </Button>
           {editing && (
-            <Button variant="ghost" onClick={() => setEditing(null)}>
+            <Button variant="ghost" onClick={resetEdit}>
               Cancelar
             </Button>
           )}
