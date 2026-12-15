@@ -1,3 +1,4 @@
+import { StoryButton } from './StoryButton';
 import type { SessionDTO } from '@/types/contracts';
 import { Card } from '@/ui/primitives/Card';
 import { StatusPill } from '@/ui/primitives/StatusPill';
@@ -53,6 +54,10 @@ export function SessionSummary({ session, actions }: { session: SessionDTO; acti
         </p>
       </details>
       {actions}
+      <StoryButton
+        session={session}
+        key={JSON.stringify([session.date, session.day_key, session.status, data])}
+      />
     </Card>
   );
 }
