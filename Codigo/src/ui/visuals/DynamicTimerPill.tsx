@@ -2,7 +2,7 @@
 import { prepareTone, finishTone, releaseTone } from '@/lib/restSound';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { notify } from '@/lib/trainingAlerts';
-import { account } from '@/lib/apiClient';
+import { restAlertsEnabled } from '@/lib/restAlerts';
 import { COPY } from '@/config/copy';
 import { useHaptics } from '@/ui/hooks/useHaptics';
 import { useTimer } from '@/ui/hooks/useTimer';
@@ -27,12 +27,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   const timer = useTimer(() => {
     if (sound) finishTone();
     vibrate('timerEnd');
-    try {
-      if (!localStorage.getItem('gym.alerts:' + account) || Notification.permission !== 'granted') return;
-      void notify('Descanso terminado', 'descanso').catch(() => {});
-    } catch {
-      /* Los permisos son opcionales. */
-    }
+    if (restAlertsEnabled()) void notify('Descanso terminado', 'descanso').catch(() => {});
   });
 
   return (

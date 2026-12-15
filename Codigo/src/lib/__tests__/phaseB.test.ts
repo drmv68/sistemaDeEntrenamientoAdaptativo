@@ -1,3 +1,5 @@
+import { setAccount } from '@/lib/apiClient';
+import { restAlertsEnabled, setRestAlerts } from '@/lib/restAlerts';
 import { expect, it, vi, afterEach } from 'vitest';
 import { shortChip, usesPlates, showEffort } from '@/lib/workoutDisplay';
 import { prepareTone, finishTone, releaseTone } from '@/lib/restSound';
@@ -61,4 +63,30 @@ it('sin audio disponible no se interrumpe el descanso', () => {
     finishTone();
     releaseTone();
   }).not.toThrow();
+});
+
+it('solo marca avisos activos con permiso efectivo y preferencia de la cuenta', async () => {
+  const data = new Map<string, string>();
+  const permission = { permission: 'denied', requestPermission: async () => 'granted' };
+  vi.stubGlobal('Notification', permission);
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => data.get(k),
+    setItem: (k: string, v: string) => data.set(k, v),
+    removeItem: (k: string) => data.delete(k),
+  });
+  setAccount('A');
+  await expect(setRestAlerts(true)).rejects.toThrow();
+  expect(restAlertsEnabled()).toBe(false);
+  expect(data.size).toBe(0);
+  permission.permission = 'granted';
+  await setRestAlerts(true);
+  expect(restAlertsEnabled()).toBe(true);
+  setAccount('B');
+  expect(restAlertsEnabled()).toBe(false);
+  setAccount('A');
+  permission.permission = 'denied';
+  expect(restAlertsEnabled()).toBe(false);
+  await setRestAlerts(false);
+  expect(data.size).toBe(0);
+  setAccount('');
 });
