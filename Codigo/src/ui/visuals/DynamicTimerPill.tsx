@@ -46,11 +46,11 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-white/15 bg-[#18181D]/95 px-4 py-2 shadow-2xl backdrop-blur-md transition-transform duration-200 ease-out"
+          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-white/15 bg-[#18181D]/95 px-3 py-2 shadow-2xl backdrop-blur-md transition-transform duration-200 ease-out"
         >
           <button
             type="button"
-            className="min-h-10 px-1 text-xs text-zinc-300"
+            className="min-h-10 min-w-8 text-sm text-zinc-300"
             aria-pressed={sound}
             aria-label="Sonido de descanso"
             onClick={() => {
@@ -58,7 +58,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
               setSound(!sound);
             }}
           >
-            {sound ? '♪' : 'Silencio'}
+            {sound ? '♪' : <span className="line-through opacity-60">♪</span>}
           </button>
           <ProgressRing value={timer.total > 0 ? timer.remaining / timer.total : 0} size={32} stroke={3} />
           <div className="min-w-[54px]">

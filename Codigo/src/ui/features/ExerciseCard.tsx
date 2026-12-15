@@ -260,7 +260,7 @@ export function ExerciseCard({
             )}
           </div>
         )}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 max-[420px]:[&>div]:w-full max-[420px]:[&>div]:flex-row max-[420px]:[&>div]:justify-between">
           {unit !== 'min' && (
             <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />
           )}
