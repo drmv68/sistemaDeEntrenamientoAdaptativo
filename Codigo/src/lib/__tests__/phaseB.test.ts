@@ -1,7 +1,7 @@
 import { setAccount } from '@/lib/apiClient';
 import { restAlertsEnabled, setRestAlerts } from '@/lib/restAlerts';
 import { expect, it, vi, afterEach } from 'vitest';
-import { shortChip, usesPlates, showEffort } from '@/lib/workoutDisplay';
+import { shortChip, usesPlates, usesSled, showEffort } from '@/lib/workoutDisplay';
 import { prepareTone, finishTone, releaseTone } from '@/lib/restSound';
 afterEach(() => {
   releaseTone();
@@ -89,4 +89,19 @@ it('solo marca avisos activos con permiso efectivo y preferencia de la cuenta', 
   await setRestAlerts(false);
   expect(data.size).toBe(0);
   setAccount('');
+});
+
+it('detecta prensa y hack cargadas por lado sin asumir el peso de una barra', () => {
+  for (const machine of [
+    'Prensa 45°',
+    'Hack Squat',
+    'Sentadilla hack en máquina',
+    'Prensa de piernas',
+    'Gemelos en prensa',
+  ]) {
+    expect(usesPlates(machine)).toBe(true);
+    expect(usesSled(machine)).toBe(true);
+  }
+  expect(usesSled('Press de banca con barra')).toBe(false);
+  expect(usesPlates('Extensión en máquina')).toBe(false);
 });

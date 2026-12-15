@@ -96,6 +96,7 @@ export interface PlanObj {
   description: string;
   deload_weeks: number[];
   priority: Partial<Record<MuscleId, Priority>>;
+  optional_turns?: string[]; // Ausente en planes anteriores. [] indica que todos son obligatorios.
   schedule: Record<string, string[]>; // '1'..'7' -> day_keys
   weeks: Record<string, Record<string, PlanItem[]>>;
 }

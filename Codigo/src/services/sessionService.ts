@@ -563,11 +563,13 @@ export const sessionService = {
           if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) weekDrops += 1;
         }
 
+        const target = targets.find((it) => it.ex_id === exId);
         const updated = adaptive.updateMemory(
           prev,
           sets,
           date,
-          targets.find((it) => it.ex_id === exId)?.prediction.sets ?? Infinity,
+          target?.prediction.sets ?? Infinity,
+          target?.plan.technique,
         );
         if (updated) nextMap[exId] = updated;
       }

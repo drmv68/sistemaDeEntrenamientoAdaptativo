@@ -2,10 +2,13 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
+import { trainedMuscles } from '@/engines/recovery';
 import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
 import {
   reviewCount,
+  clearReviewed,
+  downloadReviewed,
   downloadPending,
   enqueue,
   flush,
@@ -24,7 +27,7 @@ import { Skeleton } from '@/ui/primitives/Skeleton';
 import { SessionSummary } from '@/ui/features/SessionSummary';
 import { Share, WorkoutTools } from '@/ui/features/WorkoutTools';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
-import { usesPlates } from '@/lib/workoutDisplay';
+import { usesPlates, usesSled } from '@/lib/workoutDisplay';
 import { Plates } from '@/ui/features/Plates';
 
 export default function HoyPage() {
@@ -65,6 +68,10 @@ export default function HoyPage() {
       setQueued(pendingCount());
       setReviewed(reviewCount());
     }, 0);
+    const refreshReview = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(reviewCount());
+    };
+    window.addEventListener('storage', refreshReview);
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
       setReviewed(reviewCount());
@@ -72,6 +79,7 @@ export default function HoyPage() {
       if (!res.remaining) void refetch();
     });
     return () => {
+      window.removeEventListener('storage', refreshReview);
       window.clearTimeout(t);
       stop();
     };
@@ -121,6 +129,8 @@ export default function HoyPage() {
     ? { status: session.status ?? 'solid', message: 'Sesión sincronizada.' }
     : null;
   const totalSets = session.items.reduce((acc, it) => acc + it.prediction.sets, 0);
+  const trained = trainedMuscles(session.items);
+  const sled = session.items.some((i) => usesSled(i.name));
   const doneSets = session.items.reduce((acc, it) => acc + it.done.length, 0);
 
   const handleSet = (exId: string, set: SetLog) => {
@@ -197,6 +207,23 @@ export default function HoyPage() {
     setClosing(false);
   };
 
+  const clearReview = () => {
+    try {
+      clearReviewed((count) =>
+        window.confirm(
+          '¿Descartar ' +
+            count +
+            ' ' +
+            (count === 1 ? 'registro revisado' : 'registros revisados') +
+            ' de esta cuenta en este dispositivo? Si necesitas una copia, cancela y exporta el JSON primero. Los pendientes se conservan.',
+        ),
+      );
+    } catch {
+      setActionError('No se pudo limpiar la bandeja. Revisa el almacenamiento del dispositivo.');
+    } finally {
+      setReviewed(reviewCount());
+    }
+  };
   const pendingNotice = (
     <>
       {queued > 0 && (
@@ -222,8 +249,11 @@ export default function HoyPage() {
       {reviewed > 0 && (
         <p role="status" className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-200">
           {reviewed} {reviewed === 1 ? 'registro por revisar' : 'registros por revisar'} ·{' '}
-          <button className="underline" onClick={downloadPending}>
+          <button type="button" className="min-h-10 underline" onClick={downloadReviewed}>
             Exportar JSON
+          </button>
+          <button type="button" className="ml-3 min-h-10 underline" onClick={clearReview}>
+            Limpiar revisados
           </button>
         </p>
       )}
@@ -303,6 +333,7 @@ export default function HoyPage() {
           <ExerciseCard
             key={[session.run_id, session.date, session.day_key, item.ex_id].join(':')}
             item={item}
+            muscleTrained={trained.has(item.chip)}
             correctable={session.correctable}
             disabled={!session.editable || Boolean(closedInfo) || closing}
             onSet={(s) => handleSet(item.ex_id, s)}
@@ -335,7 +366,9 @@ export default function HoyPage() {
         ))}
       </section>
 
-      {!closedInfo && session.items.some((i) => usesPlates(i.name)) && <Plates />}
+      {!closedInfo && session.items.some((i) => usesPlates(i.name)) && (
+        <Plates key={session.day_key + String(sled)} sled={sled} />
+      )}
       {!closedInfo && (
         <Button
           full

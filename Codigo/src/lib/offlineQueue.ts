@@ -29,11 +29,24 @@ function keys() {
 export function pendingCount() {
   return keys().length;
 }
+function reviewKeys() {
+  const scope = 'gym.review:' + prefix();
+  return account ? Object.keys(window.localStorage).filter((key) => key.startsWith(scope)) : [];
+}
 export function reviewCount() {
   try {
-    return Object.keys(window.localStorage).filter((k) => k.startsWith('gym.review:' + prefix())).length;
+    return reviewKeys().length;
   } catch {
     return 0;
+  }
+}
+// Limitar la acción a los registros visibles antes de confirmar, aunque otra pestaña escriba.
+export function clearReviewed(confirmRemoval: (count: number) => boolean) {
+  const owner = account;
+  const snapshot = reviewKeys().map((key) => [key, window.localStorage.getItem(key)] as const);
+  if (!snapshot.length || !confirmRemoval(snapshot.length) || owner !== account) return;
+  for (const [key, value] of snapshot) {
+    if (value !== null && window.localStorage.getItem(key) === value) window.localStorage.removeItem(key);
   }
 }
 function review(key: string, raw: string, reason: string) {
@@ -41,27 +54,31 @@ function review(key: string, raw: string, reason: string) {
   window.localStorage.setItem('gym.review:' + key, JSON.stringify({ raw, reason }));
   window.localStorage.removeItem(key);
 }
-export function exportQueue() {
-  return Object.keys(window.localStorage)
-    .filter((k) => k.startsWith(prefix()) || k.startsWith('gym.review:' + prefix()))
-    .sort()
-    .map((k) => {
-      const stored = window.localStorage.getItem(k)!;
-      try {
-        const value = JSON.parse(stored);
-        if (value?.raw) return { item: JSON.parse(value.raw), reason: value.reason };
-        return value;
-      } catch {
-        return { original: stored };
-      }
-    });
+export function exportQueue(onlyReview = false) {
+  const selected = onlyReview ? reviewKeys() : [...keys(), ...reviewKeys()];
+  return selected.sort().map((k) => {
+    const stored = window.localStorage.getItem(k)!;
+    try {
+      const value = JSON.parse(stored);
+      if (value?.raw) return { item: JSON.parse(value.raw), reason: value.reason };
+      return value;
+    } catch {
+      return { original: stored };
+    }
+  });
 }
 export function downloadPending() {
-  const body = exportQueue();
+  download(false);
+}
+export function downloadReviewed() {
+  download(true);
+}
+function download(onlyReview: boolean) {
+  const body = exportQueue(onlyReview);
   const url = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'pendientes.json';
+  link.download = onlyReview ? 'revisados.json' : 'pendientes.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -104,6 +104,11 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
       {spec && (
         <div className="space-y-2 rounded-xl border border-white/[0.06] bg-black/35 p-3 text-xs">
           <p className="font-medium text-[#E4E4E7]">Tu Excel debe tener estas 3 hojas:</p>
+          <p>
+            Para hacer opcional el jueves por la tarde, añade en META la clave <code>turnos_opcionales</code>{' '}
+            con valor <code>jue_pm</code> o escribe <code>4:jue_pm?</code> en horario. En RUTINA usa{' '}
+            <code>jue_pm</code> sin el signo.
+          </p>
           {spec.sheets.map((s) => (
             <div key={s.name} className="space-y-0.5">
               <p className="font-semibold text-[#10B981]">{s.name}</p>
