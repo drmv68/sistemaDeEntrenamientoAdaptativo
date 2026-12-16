@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest';
-import { deckMode, openCard, revealCount } from '../deck';
-it('abre desde la primera y recoge en sentido inverso por tramos de 95 px', () => {
-  expect([-50, 0, 94, 95, 189, 190, 400, 95, 0].map((y) => revealCount(y, 3))).toEqual([
-    0, 0, 0, 1, 1, 2, 3, 1, 0,
-  ]);
-  expect(revealCount(320, 0)).toBe(0);
+import { deckMode, openCard, nearTail } from '../deck';
+it('espera al final de la pila y evita desplegar debajo del pliegue', () => {
+  expect(nearTail(380, 780, 800, 500)).toBe(false);
+  expect(nearTail(320, 740, 800, 500)).toBe(false);
+  expect(nearTail(310, 730, 800, 500)).toBe(true);
+  expect(nearTail(90, 1150, 800, 500)).toBe(true);
+  expect(nearTail(500, 572, 800, 0)).toBe(true);
 });
 it('la selección manual abre una ficha y los modos fijos ignoran el desplazamiento', () => {
   const ids = [0, 1, 2];

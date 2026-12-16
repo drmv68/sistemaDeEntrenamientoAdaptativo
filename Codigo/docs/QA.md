@@ -35,7 +35,7 @@ La alerta de fatiga compara los dos primeros y los dos últimos ejercicios disti
 
 ## Verificación para retomar el proyecto
 
-- En Hoy, probar un turno con una sola ficha y otro con varias. Automático abre una ficha cada 95 px y recoge al subir. Apiladas abre una por toque. Desplegadas mantiene todas abiertas. La vista se recuerda por cuenta.
+- En Hoy, probar un turno con una sola ficha y otro con varias. Auto abre de una en una al acercarse al final de la pila, conserva las demás agrupadas y recoge al volver arriba. Apiladas abre una por toque. Desplegadas mantiene todas abiertas. La vista se recuerda por cuenta.
 - Probar ambas paletas. Editar peso y altura en el menú y sobre el mapa. Comprobar que cambiar solo la altura conserva el historial de peso y que registrar un peso anterior conserva el más reciente. La silueta es ilustrativa.
 - Revisar el resumen con 14 y 18 repeticiones al mismo peso. La fórmula amortigua la contribución a partir de 12. El CSV distingue el esfuerzo estimado y el tipo de sesión. Los turnos opcionales quedan fuera del porcentaje de adherencia.
 - Tras una nueva versión, cerrar todas las pestañas y volver a abrir con conexión. Cargar Hoy, desconectar la red y recargar. Comprobar tema, turno, registro y sincronización al recuperar la red. El servidor de desarrollo usa .next-dev y la compilación usa .next.
