@@ -38,7 +38,7 @@ export function diagnose(samples: Samples) {
           : 'Baja';
   const tail = s.slice(-4).map((p) => p.e1rm);
   const stable = tail.length === 4 && Math.max(...tail) <= Math.min(...tail) * 1.02;
-  const declining = tail.length >= 3 && tail.at(-1)! < tail.at(-2)! && tail.at(-2)! < tail.at(-3)!;
+  const declining = !stable && tail.length >= 3 && tail.at(-1)! < tail.at(-2)! && tail.at(-2)! < tail.at(-3)!;
   return { mae, confidence, stable, declining, trend, count: s.length };
 }
 

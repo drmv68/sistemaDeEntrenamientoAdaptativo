@@ -3,6 +3,7 @@ import { CalendarClock } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
+import { refreshDaily } from '@/engines/daily';
 import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
 import { celebrate } from '@/lib/confetti';
@@ -204,7 +205,9 @@ export default function HoyPage() {
     const r = new ReadinessEngine();
     const out = r.compute({ checkin, perf: [] });
     r.dispose();
-    mutate((prev) => (prev ? { ...prev, status: out.status, checkin } : prev));
+    mutate((prev) =>
+      prev ? { ...prev, items: refreshDaily(prev.items, checkin), status: out.status, checkin } : prev,
+    );
     void sendOrQueue(`checkin-${session.date}-${session.day_key}`, '/api/session', 'PATCH', {
       action: 'checkin',
       date: session.date,
@@ -362,7 +365,7 @@ export default function HoyPage() {
       {/* Calentamiento inicial único de hoy (se oculta al omitir o iniciar la rutina; regresa mañana) */}
       <WarmupCard date={session.date} dayKey={session.day_key} doneSets={doneSets} disabled={closedInfo} />
 
-      {session.editable && (
+      {session.editable && doneSets === 0 && (
         <DailyCheckIn
           key={session.date + session.day_key + JSON.stringify(session.checkin)}
           initial={session.checkin}

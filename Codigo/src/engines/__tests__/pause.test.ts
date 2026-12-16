@@ -193,3 +193,41 @@ it('exige la reserva real del objetivo también en el segundo salto', () => {
   );
   expect(result).toMatchObject({ kg: 102.5, rir: 2, evidence: { required: 143.5, steps: 1 } });
 });
+
+import { dailyAdjustment } from '../daily';
+import { diagnose } from '../insights';
+it('el chequeo pausa la subida sin acumular cambios ni crear series adicionales', () => {
+  const checkin = { sleep_h: 4, energy: 1 as const, pain: 0 as const };
+  const basis = {
+    base: { kg: 55, sets: 3, reps: 10, rir: 2, action: 'up' as const, reason_simple: '' },
+    lastKg: 50,
+    tech: 4,
+    limit: 12,
+  };
+  expect(dailyAdjustment(basis, checkin)).toMatchObject({ kg: 50, rir: 3, action: 'hold' });
+  expect(dailyAdjustment(basis, { sleep_h: 8, energy: 5, pain: 2 })).toMatchObject({ kg: 50, rir: 3 });
+  expect(dailyAdjustment(basis)).toEqual(basis.base);
+  expect(
+    dailyAdjustment(
+      { ...basis, base: { ...basis.base, action: 'reps_up' } },
+      { sleep_h: 8, energy: 5, pain: 0 },
+    ).reason_simple,
+  ).toContain('12');
+  expect(
+    new EffortInferenceEngine().adaptOverride({
+      checkin,
+      date,
+      goal: 'muscle',
+      memory: { ...memory, stagnant_sessions: 3 },
+      sets: [sets[0]!, sets[1]!, sets[1]!],
+      baseItem: item,
+      effectiveItem: item,
+    }),
+  ).toBeUndefined();
+});
+it('no marca declive cuando la fuerza es estable', () => {
+  expect(diagnose([100, 99.9, 99.8, 99.7].map((e1rm) => ({ date, e1rm })))).toMatchObject({
+    stable: true,
+    declining: false,
+  });
+});

@@ -1,3 +1,4 @@
+import { dailyState } from './daily';
 import { INFERENCE_MAX_REPS, BOOST_COOLDOWN_DAYS, GOAL_PROFILES, PAIN_SHIFT_REPS } from '@/config/constants';
 import { BaseEngine } from '@/engines/BaseEngine';
 import { clamp, roundTo, repsFor, weeksBetween } from '@/engines/math';
@@ -96,14 +97,13 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     }
 
     // 3) Fusión ponderada (prioriza caída real intraserie cuando existe)
-    const blended =
-      sameWeight
-        ? epleyRir !== null
-          ? 0.65 * dropRir + 0.35 * epleyRir
-          : dropRir
-        : epleyRir !== null
-          ? 0.55 * epleyRir + 0.45 * (prev?.learned_rir ?? item.rir)
-          : (prev?.learned_rir ?? item.rir);
+    const blended = sameWeight
+      ? epleyRir !== null
+        ? 0.65 * dropRir + 0.35 * epleyRir
+        : dropRir
+      : epleyRir !== null
+        ? 0.55 * epleyRir + 0.45 * (prev?.learned_rir ?? item.rir)
+        : (prev?.learned_rir ?? item.rir);
 
     const inferred = roundTo(clamp(blended, 0, 4), 0.5);
 
@@ -150,7 +150,11 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     // Regla 2: Recorte preventivo (-1 serie) por fatiga severa o sobrecarga en definición
     const tiredCheckin = Boolean(checkin && (checkin.energy <= 2 || checkin.sleep_h < 6));
     const cutStrain = profile.deload_cut_sets && tiredCheckin && (effort.rep_drop_pct >= 18 || minTech <= 3);
-    if ((effort.rep_drop_pct >= 25 || cutStrain) && tiredCheckin && effectiveItem.sets > Math.max(2, baseItem.sets - 1)) {
+    if (
+      (effort.rep_drop_pct >= 25 || cutStrain) &&
+      tiredCheckin &&
+      effectiveItem.sets > Math.max(2, baseItem.sets - 1)
+    ) {
       const nextSets = Math.max(2, effectiveItem.sets - 1);
       return {
         ...existing,
@@ -168,6 +172,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     // dolor <= 1, buena técnica, sin alerta de volumen alto, y estancamiento >= 2 sesiones
     if (
       profile.allow_volume_boost &&
+      dailyState(checkin) !== 'protect' &&
       (!existing?.updated_at || weeksBetween(existing.updated_at, date) * 7 >= BOOST_COOLDOWN_DAYS) &&
       memory.last_complete !== false &&
       maxPain <= 1 &&
@@ -181,7 +186,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
         ...existing,
         sets: nextSets,
         goal,
-        reason: `Estancamiento con técnica limpia y buena recuperación (${profile.label}): sumamos a ${nextSets} series.`,
+        reason: `Varias sesiones estables con buena técnica (${profile.label}): sumamos a ${nextSets} series.`,
         source: 'auto',
         updated_at: date,
       };

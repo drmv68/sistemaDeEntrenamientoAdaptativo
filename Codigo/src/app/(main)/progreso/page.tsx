@@ -115,6 +115,11 @@ export default function ProgresoPage() {
 
   return (
     <main className="space-y-4 animate-fade-up">
+      {progress.nutrition.performanceAlert && (
+        <p role="status" className="rounded-xl p-3 text-sm text-[var(--gold)] bg-[var(--gold-bg)]">
+          {progress.nutrition.performanceAlert}
+        </p>
+      )}
       <header className="space-y-3">
         <div>
           <p className="text-xs text-[var(--muted)]">Resumen y proyección</p>

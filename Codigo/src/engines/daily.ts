@@ -1,0 +1,48 @@
+import type { CheckIn, Prediction, SessionItemDTO } from '@/types/contracts';
+import { ReadinessEngine } from './ReadinessEngine';
+import { TECH_MIN_PROGRESS } from '@/config/constants';
+
+export function dailyState(check?: CheckIn) {
+  if (!check) return 'normal';
+  const { status } = new ReadinessEngine().compute({ checkin: check, perf: [] });
+  if (check.pain >= 2 || check.sleep_h < 6 || check.energy <= 2 || status === 'tired') return 'protect';
+  return status === 'fire' && check.pain === 0 ? 'push' : 'normal';
+}
+
+// Siempre partir de la propuesta original para que editar el chequeo no acumule ajustes.
+export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, check?: CheckIn): Prediction {
+  const { base, lastKg, tech, limit } = basis;
+  const mode = dailyState(check);
+  if (mode === 'protect' && base.action === 'up' && lastKg) {
+    return {
+      ...base,
+      kg: lastKg,
+      action: 'hold',
+      rir: base.rir + 1,
+      evidence: undefined,
+      reason_simple: check?.pain
+        ? 'Hoy evitamos subir. Si hay molestia, omite el ejercicio.'
+        : 'Hoy mantenemos el peso. Deja una repetición más en reserva.',
+    };
+  }
+  if (mode === 'push' && tech >= TECH_MIN_PROGRESS && base.action === 'reps_up') {
+    return {
+      ...base,
+      reason_simple: 'Si mantienes la técnica, intenta llegar a ' + limit + ' repeticiones sin forzar.',
+    };
+  }
+  return base;
+}
+
+export function refreshDaily(items: SessionItemDTO[], check: CheckIn) {
+  if (items.some((i) => i.done.length)) return items;
+  return items.map((i) => {
+    if (!i.basis) return i;
+    const prediction = dailyAdjustment(i.basis, check);
+    return {
+      ...i,
+      prediction,
+      layer2: { ...i.layer2, tech: i.layer2.tech.replace(/^RIR [\d.]+/, 'RIR ' + prediction.rir) },
+    };
+  });
+}

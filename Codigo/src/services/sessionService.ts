@@ -1,4 +1,5 @@
 import 'server-only';
+import { dailyAdjustment } from '@/engines/daily';
 import { CHECKIN_DEFAULTS, DROP_TOLERANCE, EDIT_WINDOW_H, GOAL_PROFILES } from '@/config/constants';
 import type { MuscleId } from '@/config/muscles';
 import {
@@ -247,7 +248,7 @@ function buildSessionItems(
         target: { reps: item.rep_min, rir: goalRir },
         stepOverride: stepKg,
       });
-      const prediction =
+      const basePrediction =
         frozen?.prediction ??
         adaptive.predict(item, mem, baseRes.kg, {
           scheduled,
@@ -256,9 +257,21 @@ function buildSessionItems(
           substitutes: ex.meta_obj.substitutes,
         });
 
-      if (!frozen && baseRes.source === 'transfer' && prediction.action === 'new')
-        prediction.reason_simple =
+      if (!frozen && baseRes.source === 'transfer' && basePrediction.action === 'new')
+        basePrediction.reason_simple =
           'Estimación basada en tus ejercicios similares. Ajusta el peso si hace falta.';
+      const basis =
+        !frozen && !isDeload && mem && (basePrediction.action === 'up' || basePrediction.action === 'reps_up')
+          ? {
+              base: basePrediction,
+              lastKg: mem.last_kg,
+              tech: mem.last_pain === 0 && mem.last_complete !== false ? mem.last_tech : 0,
+              limit: item.rep_max,
+            }
+          : undefined;
+      const prediction = basis
+        ? dailyAdjustment(basis, log?.log_obj.reported ? log.log_obj.checkin : undefined)
+        : basePrediction;
       const done = (log?.log_obj.sets ?? [])
         .filter((s) => s.ex_id === ex.id)
         .sort((a, b) => a.set_idx - b.set_idx);
@@ -271,6 +284,7 @@ function buildSessionItems(
         chip: primaryMuscle(ex),
         plan: item,
         prediction,
+        basis,
         step_kg: stepKg,
         layer1: {
           tip: PlainLanguageAdapter.layer1(item, ex),
@@ -492,7 +506,11 @@ export const sessionService = {
     }
     await userRepo.upsertLog({
       ...log,
-      log_obj: { ...log.log_obj, sets: log.log_obj.sets.filter((s) => s.id !== target.id) },
+      log_obj: {
+        ...log.log_obj,
+        targets: log.log_obj.sets.length === 1 ? undefined : log.log_obj.targets,
+        sets: log.log_obj.sets.filter((s) => s.id !== target.id),
+      },
     });
     return { ok: true };
   },
@@ -515,6 +533,8 @@ export const sessionService = {
       throw new AppError('edit_locked', 'La sesión ya está cerrada.', 403);
     }
 
+    if (existing?.log_obj.sets.length)
+      throw new AppError('started', 'Ya empezaste el turno. Se conserva tu evaluación inicial.', 409);
     const readiness = new ReadinessEngine();
     const { status } = readiness.compute({ checkin: input.checkin, perf: [] });
     readiness.dispose();
@@ -870,7 +890,7 @@ export const sessionService = {
           date,
           target?.prediction.sets ?? Infinity,
           target?.plan.technique,
-          target?.plan,
+          target ? { ...target.plan, rir: target.prediction.rir } : undefined,
         );
         const sessionMax =
           updated?.e1rm ??

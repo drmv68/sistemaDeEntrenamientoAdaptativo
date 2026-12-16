@@ -227,6 +227,7 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  basis?: { base: Prediction; lastKg: number; tech: number; limit: number };
   is_compound?: boolean;
   ex_id: string;
   original_ex_id: string;
@@ -295,6 +296,8 @@ export interface StrengthSeries {
 }
 
 export interface NutritionInsight {
+  rapidLoss?: boolean;
+  performanceAlert?: string;
   weekly_avg: { week: number; kg: number }[];
   rate_kg_week: number | null;
   rate_pct_week?: number;
