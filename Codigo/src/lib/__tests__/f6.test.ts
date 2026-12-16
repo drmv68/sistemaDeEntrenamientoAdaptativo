@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, afterEach, beforeEach } from 'vitest';
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/auth', () => ({ readSession: async () => ({ sub: 'dani' }) }));
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -77,6 +78,46 @@ import { sessionService } from '@/services/sessionService';
 import { progressService } from '@/services/progressService';
 
 describe('F6 — sessionService, progressService & apiClient', () => {
+  it('valida la cuenta y el ciclo del reloj y conserva una sola serie con la hora original', async () => {
+    const watch = await import('@/app/api/watch/route');
+    const ex = (await sessionService.getToday('dani')).items[0]!;
+    const set = {
+      id: 'w',
+      ex_id: ex.ex_id,
+      set_idx: 1,
+      kg: 30,
+      reps: 9,
+      tech: 4,
+      pain: 0,
+      rir: 0,
+      done_at: new Date().toISOString(),
+    };
+    const event = { action: 'set', run_id: vacPlan.id, date: '2026-12-14', day_key: 'lun_am', set };
+    const send = async (body: unknown, account = 'dani') =>
+      (
+        await watch.PATCH(
+          new Request('https://example.org/api/watch', {
+            method: 'PATCH',
+            headers: { 'x-gym-account': account },
+            body: JSON.stringify(body),
+          }),
+        )
+      ).status;
+    expect(await send(event, 'otra')).toBe(409);
+    expect(await send(event, '')).toBe(400);
+    expect(await send({ ...event, run_id: 'antiguo' })).toBe(409);
+    expect(await send({ ...event, action: 'close' })).toBe(400);
+    expect(storedLogs).toHaveLength(0);
+    expect(await send(event)).toBe(200);
+    expect(await send(event)).toBe(200);
+    expect(await send({ ...event, set: { ...set, kg: 32, done_at: '2026-12-14T17:00:00Z' } })).toBe(200);
+    expect(storedLogs[0]?.log_obj.sets).toMatchObject([
+      { kg: 32, done_at: set.done_at, rir: ex.prediction.rir },
+    ]);
+    const current = (await sessionService.getToday('dani')).items[0]!;
+    expect(current.done.at(-1)?.kg).toBe(32);
+    expect(current.prediction.kg).toBe(ex.prediction.kg);
+  });
   it('separa máquinas y pesos al cambiar después de iniciar, incluso al corregir la máquina anterior', async () => {
     const turn = { date: '2026-12-14', day_key: 'lun_am', run_id: vacPlan.id };
     const read = async () => (await sessionService.getToday('dani')).items;

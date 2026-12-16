@@ -145,8 +145,9 @@ export function ExerciseCard({
     };
     onSet(setLog);
     setEditing(null);
+    // Al guardar, la última serie es la referencia, incluso tras una corrección sincronizada.
+    setKg(null);
     if (wasEditing) {
-      setKg(null);
       setReps(null);
     } else {
       if (doneCount + 1 < targetSets) timer.start(restSeconds ?? item.plan.rest_s);
@@ -206,7 +207,9 @@ export function ExerciseCard({
               <div className="space-y-1.5">
                 <p>{item.layer1.tip}</p>
                 <p className="text-xs text-[var(--muted)]">
-                  Objetivo: {targetSets} series de {item.plan.rep_min}–{item.plan.rep_max} {unit}.
+                  {item.prediction.reps > item.plan.rep_max
+                    ? `Hoy sugerimos ${item.prediction.reps} ${unit} por serie. El rango habitual es de ${item.plan.rep_min} a ${item.plan.rep_max}.`
+                    : `${targetSets} ${targetSets === 1 ? 'serie' : 'series'} de ${item.plan.rep_min}–${item.plan.rep_max} ${unit}.`}
                 </p>
                 {item.adapted && (
                   <div className="rounded-xl bg-[var(--gold-bg)] p-2.5 text-xs text-[var(--gold)] space-y-1.5">

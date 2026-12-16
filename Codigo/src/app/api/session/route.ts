@@ -1,21 +1,9 @@
+import { SetSchema } from '@/lib/setSchema';
 import { z } from 'zod';
 import { AppError, ok, requireUserId, withErrors } from '@/lib/http';
 import { sessionService } from '@/services/sessionService';
 
 export const runtime = 'nodejs';
-
-const SetSchema = z.object({
-  id: z.string().min(1),
-  ex_id: z.string().min(1),
-  set_idx: z.number().int().min(1).max(20),
-  kg: z.number().min(0).max(1000),
-  effort_reported: z.boolean().optional(),
-  reps: z.number().int().min(1).max(100),
-  rir: z.number().int().min(0).max(10),
-  pain: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
-  tech: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
-  done_at: z.iso.datetime({ offset: true }),
-});
 
 const CheckInSchema = z.object({
   sleep_h: z.number().min(0).max(24),

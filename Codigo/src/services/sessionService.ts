@@ -569,7 +569,8 @@ export const sessionService = {
       throw new AppError('bad_slot', 'Revisa la serie. El ejercicio o la posición ya cambiaron.', 409);
     }
     const nextSets = prevSets.filter((s) => s.id !== input.set.id);
-    nextSets.push(prescribedEffort(input.set, item.prediction.rir));
+    const measured = original ? { ...input.set, done_at: original.done_at } : input.set;
+    nextSets.push(prescribedEffort(measured, item.prediction.rir));
     nextSets.sort((a, b) => a.set_idx - b.set_idx);
 
     await userRepo.upsertLog({

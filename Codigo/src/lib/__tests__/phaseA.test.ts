@@ -182,3 +182,14 @@ it('informa la causa y descarta solo el aviso seleccionado para la cuenta', asyn
   discardNotice(n);
   expect(reviewCount()).toBe(1);
 });
+
+it('reintenta PATCH del reloj sin habilitar rutas parecidas ni otros métodos', async () => {
+  const { request } = queue(503);
+  enqueue({ id: 'W', url: '/api/watch', method: 'PATCH', body: { action: 'set' } });
+  enqueue({ id: 'P', url: '/api/watch', method: 'POST', body: {} });
+  enqueue({ id: 'X', url: '/api/watch/abc', method: 'PATCH', body: {} });
+  expect(await flush()).toMatchObject({ sent: 0, retry: true });
+  expect(await flush()).toMatchObject({ sent: 3, reviewed: 2, remaining: 0 });
+  expect(request.mock.calls.at(-1)?.[0]).toBe('/api/watch');
+  expect(request.mock.calls.at(-1)?.[1].headers.get('x-gym-account')).toBe('A');
+});
