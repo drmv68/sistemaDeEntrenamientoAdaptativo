@@ -1,4 +1,6 @@
 'use client';
+import { writePref } from '@/lib/clientPrefs';
+
 import { CalendarClock } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -9,14 +11,14 @@ import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
 import { celebrate } from '@/lib/confetti';
 import {
-  clearReviewed,
+  discardNotice,
   downloadPending,
   downloadReviewed,
   enqueue,
   flush,
   initOfflineSync,
   pendingCount,
-  reviewCount,
+  nextNotice,
 } from '@/lib/offlineQueue';
 import type { CheckIn, SessionDTO, SetLog } from '@/types/contracts';
 import { UI_EVENTS, useAccount } from '@/ui/Account';
@@ -47,7 +49,7 @@ export default function HoyPage() {
   useEffect(() => {
     if (!session?.day_key) return;
     try {
-      sessionStorage.setItem('gym.activeDay:' + id, session.day_key);
+      writePref('gym.activeDay:' + id, session.day_key, true);
     } catch {
       /* Privado */
     }
@@ -75,12 +77,12 @@ export default function HoyPage() {
   const [closing, setClosing] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [reviewed, setReviewed] = useState(reviewCount);
+  const [reviewed, setReviewed] = useState(nextNotice);
   const [queued, setQueued] = useState(pendingCount);
 
   useEffect(() => {
     const refreshReview = (event: StorageEvent) => {
-      if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(reviewCount());
+      if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(nextNotice());
     };
     const onGoalUpdated = () => void refetch();
     window.addEventListener('storage', refreshReview);
@@ -88,7 +90,7 @@ export default function HoyPage() {
     window.addEventListener(UI_EVENTS.profileUpdated, onGoalUpdated);
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
-      setReviewed(reviewCount());
+      setReviewed(nextNotice());
       setActionError(res.reviewed && !res.remaining ? null : (res.error ?? null));
       if (!res.remaining) void refetch();
     });
@@ -112,7 +114,7 @@ export default function HoyPage() {
     }
     const result = await flush();
     setQueued(result.remaining);
-    setReviewed(reviewCount());
+    setReviewed(nextNotice());
     if (result.reviewed && !result.remaining) void refetch();
     setActionError(result.reviewed && !result.remaining ? null : (result.error ?? null));
     return result;
@@ -226,7 +228,7 @@ export default function HoyPage() {
       date: session.date,
       day_key: session.day_key,
     });
-    if (result && !result.remaining) {
+    if (result && !result.remaining && !result.reviewed) {
       await refetch();
       void celebrate(sex, 'session');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -236,18 +238,19 @@ export default function HoyPage() {
 
   const clearReview = async () => {
     try {
-      await clearReviewed((count) =>
-        ask({
-          title: '¿Limpiar ' + count + (count === 1 ? ' registro?' : ' registros?'),
-          message:
-            'Solo se eliminarán los revisados de esta cuenta en este dispositivo. Para guardar una copia, cancela y exporta el JSON. Los pendientes se conservan.',
-          accept: 'Limpiar',
-        }),
-      );
+      if (
+        reviewed &&
+        (await ask({
+          title: '¿Descartar este aviso?',
+          message: 'Se borrará solo esta copia local. Los demás registros se conservan.',
+          accept: 'Descartar aviso',
+        }))
+      )
+        discardNotice(reviewed);
     } catch {
       setActionError('No se pudo limpiar la bandeja. Revisa el almacenamiento del dispositivo.');
     } finally {
-      setReviewed(reviewCount());
+      setReviewed(nextNotice());
     }
   };
 
@@ -262,7 +265,7 @@ export default function HoyPage() {
             onClick={async () => {
               const res = await flush();
               setQueued(res.remaining);
-              setReviewed(reviewCount());
+              setReviewed(nextNotice());
               setActionError(res.reviewed && !res.remaining ? null : (res.error ?? null));
               if (!res.remaining) await refetch();
             }}
@@ -274,21 +277,21 @@ export default function HoyPage() {
           </button>
         </p>
       )}
-      {reviewed > 0 && (
-        <p
+      {reviewed && (
+        <div
           role="status"
           className="rounded-xl border border-[var(--gold-border)] bg-[var(--gold-bg)] p-3 text-xs text-[var(--gold)]"
         >
-          {reviewed} {reviewed === 1 ? 'registro por revisar' : 'registros por revisar'} ·{' '}
-          <button type="button" className="min-h-10 underline cursor-pointer" onClick={downloadReviewed}>
-            Exportar JSON
+          <p>{reviewed.message}</p>
+          {reviewed.count > 1 && <p>Quedan {reviewed.count - 1} avisos más.</p>}
+          <button type="button" className="min-h-10 underline" onClick={clearReview}>
+            Descartar aviso
           </button>
-          <button type="button" className="ml-3 min-h-10 underline cursor-pointer" onClick={clearReview}>
-            Limpiar revisados
+          <button type="button" className="ml-4 min-h-10 underline" onClick={downloadReviewed}>
+            Guardar copia
           </button>
-        </p>
+        </div>
       )}
-
       {actionError && (
         <p className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger)]">
           {actionError}
@@ -367,7 +370,24 @@ export default function HoyPage() {
       )}
 
       {/* Calentamiento inicial único de hoy (se oculta al omitir o iniciar la rutina; regresa mañana) */}
-      <WarmupCard date={session.date} dayKey={session.day_key} doneSets={doneSets} disabled={closedInfo} />
+      <WarmupCard
+        key={session.run_id + ':' + session.day_key}
+        run={session.run_id}
+        warmup={session.warmup}
+        onChange={(change) => {
+          mutate((prev) => (prev ? { ...prev, warmup: { ...prev.warmup, ...change } } : prev));
+          void sendOrQueue('warmup-' + session.day_key, '/api/session', 'PATCH', {
+            action: 'warmup',
+            day_key: session.day_key,
+            date: session.date,
+            change,
+          });
+        }}
+        date={session.date}
+        dayKey={session.day_key}
+        doneSets={doneSets}
+        disabled={closedInfo}
+      />
 
       {session.editable && doneSets === 0 && (
         <DailyCheckIn

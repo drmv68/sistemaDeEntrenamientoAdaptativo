@@ -1,4 +1,5 @@
 import 'server-only';
+import { warmupFor, mergeWarmup, type Warmup } from '@/lib/warmup';
 import { intervalsByExercise, medianInterval } from '@/engines/pacing';
 import { weeklySets } from '@/engines/VolumeMatrixEngine';
 import { dailyAdjustment } from '@/engines/daily';
@@ -392,6 +393,7 @@ export const sessionService = {
       merged: turn.merged,
       retroactive: Boolean(log?.log_obj.retroactive),
       optional_pm,
+      warmup: warmupFor(user.state_obj.warmup, dayKey, date, user.state_obj.run_id ?? plan.id),
       morning_checkin: morning?.log_obj.checkin,
       status: log?.status ?? null,
       editable: !log?.closed_at,
@@ -409,6 +411,18 @@ export const sessionService = {
       extras: {},
       plan_finished: false,
     };
+  },
+
+  async saveWarmup(userId: string, input: { date: string; day_key: string; run_id: string; change: Warmup }) {
+    const { user, plan } = await loadActiveContext(userId, input.date, input.day_key);
+    if ((user.state_obj.run_id ?? plan.id) !== input.run_id)
+      throw new AppError('changed_plan', 'El calentamiento era de otro ciclo.', 409);
+    const state = user.state_obj;
+    await userRepo.saveState(userId, {
+      ...state,
+      warmup: mergeWarmup(state, input.day_key, input.date, input.run_id, input.change),
+    });
+    return { saved: true };
   },
 
   async saveSet(

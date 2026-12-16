@@ -189,3 +189,39 @@ export function initOfflineSync(onFlushed: (res: SyncResult) => void) {
     document.removeEventListener('visibilitychange', onVisible);
   };
 }
+
+// Mostrar un único conflicto a la vez. La clave y el contenido identifican la copia confirmada.
+export function nextNotice() {
+  try {
+    const keys = reviewKeys().sort();
+    const key = keys[0];
+    if (!key) return null;
+    const raw = window.localStorage.getItem(key);
+    let reason = 'No se pudo leer el registro guardado en este dispositivo.';
+    let label = 'Registro';
+    try {
+      const stored = JSON.parse(raw ?? '{}');
+      const [code = '', ...parts] = String(stored.reason ?? '').split(' · ');
+      const message = parts.join(' · ');
+      if (message && !['validation_error', 'invalid_response', 'server_error'].includes(code))
+        reason = message;
+      else if (code === 'validation_error') reason = 'Falta un dato o está fuera del rango permitido.';
+      const body = JSON.parse(stored.raw).body;
+      if (body?.action === 'set') label = 'Serie ' + body.set?.set_idx;
+      if (body?.action === 'warmup') label = 'Calentamiento';
+      if (body?.action === 'close') label = 'Cierre del turno';
+      if (body?.action === 'checkin') label = 'Evaluación inicial';
+      if (body?.body_kg) label = 'Peso corporal';
+      if (body?.date) label += ' del ' + body.date;
+    } catch {
+      /* Mantener respaldo incluso si el formato es antiguo. */
+    }
+    return { key, raw, count: keys.length, message: label + ' sin guardar. ' + reason };
+  } catch {
+    return null;
+  }
+}
+export function discardNotice(notice: NonNullable<ReturnType<typeof nextNotice>>) {
+  if (reviewKeys().includes(notice.key) && window.localStorage.getItem(notice.key) === notice.raw)
+    window.localStorage.removeItem(notice.key);
+}

@@ -68,6 +68,7 @@ export interface ExerciseMemory {
 }
 
 export interface UserState {
+  warmup?: import('@/lib/warmup').WarmupPrefs;
   revision?: string;
   run_id?: string;
   receipts?: string[];
@@ -253,6 +254,7 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  warmup?: import('@/lib/warmup').Warmup;
   optional_pm?: string;
   morning_checkin?: CheckIn;
   summary?: ReturnType<typeof import('@/engines/summary').weeklySummary> & { records?: string[] };
