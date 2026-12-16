@@ -7,7 +7,7 @@ import {
   reconcileWatchEvents,
   toWatchSnapshot,
 } from '@/engines';
-import { planService } from '@/services/planService';
+import { sessionKey } from '@/engines/WatchSyncEngine';
 import { sessionService } from '@/services/sessionService';
 import { userRepo } from '@/services/userRepo';
 import type { WatchEvent, WatchImportSummary, WatchPrefs, WatchSessionSnapshot } from '@/types/contracts';
@@ -17,24 +17,14 @@ const DEFAULT_WATCH_PREFS: WatchPrefs = {
   auto_sync: true,
 };
 
-function computeRev(
-  snapshot: Pick<WatchSessionSnapshot, 'exercises' | 'warmup' | 'daily_mode' | 'closed'>,
-): number {
-  const doneCount = snapshot.exercises.reduce((n, ex) => n + ex.done.length, 0);
-  const swapSig = snapshot.exercises.filter((ex) => ex.ex_id !== ex.original_ex_id).length;
-  const warmupSig = snapshot.warmup.state === 'done' ? 2 : snapshot.warmup.state === 'skipped' ? 1 : 0;
-  const closedSig = snapshot.closed ? 1 : 0;
-  return 1 + doneCount * 10 + swapSig * 3 + warmupSig + closedSig;
-}
-
 export const watchService = {
   async getState(userId: string, opts?: { date?: string; dayKey?: string }) {
     const [session, user] = await Promise.all([
       sessionService.getToday(userId, opts),
       userRepo.getPublic(userId),
     ]);
-    const raw = toWatchSnapshot(session, 1);
-    const snapshot: WatchSessionSnapshot = { ...raw, rev: computeRev(raw) };
+    const snapshot: WatchSessionSnapshot = toWatchSnapshot(session);
+    snapshot.session_id = sessionKey(userId, snapshot);
     const prefs: WatchPrefs = user?.state_obj.watch ?? DEFAULT_WATCH_PREFS;
     return {
       snapshot,
@@ -66,62 +56,72 @@ export const watchService = {
     return next;
   },
 
-  async applyBatch(userId: string, events: readonly WatchEvent[], opts?: { date?: string; dayKey?: string }) {
-    const ordered = reconcileWatchEvents(events);
-    let lastDate = opts?.date;
-    let lastDayKey = opts?.dayKey;
-
-    for (const ev of ordered) {
-      if (ev.type === 'warmup') {
-        lastDate = ev.date;
-        lastDayKey = ev.day_key;
-        await sessionService.saveWarmup(userId, {
-          date: ev.date,
-          day_key: ev.day_key,
-          run_id: ev.run_id,
+  async applyEvent(userId: string, ev: WatchEvent) {
+    if (sessionKey(userId, ev) !== ev.session_id)
+      throw new AppError('wrong_session', 'El evento es de otra cuenta o turno.', 409);
+    const scope = { date: ev.date, run_id: ev.run_id, day_key: ev.day_key };
+    switch (ev.type) {
+      case 'warmup':
+        return sessionService.saveWarmup(userId, {
+          ...scope,
           change: { state: ev.state },
+          revision: ev.revision,
         });
-      } else if (ev.type === 'swap') {
-        await planService.lightEdit(userId, {
-          type: 'swap',
-          ex_id: ev.from_ex_id,
+      case 'swap':
+        return sessionService.switchEquipment(userId, {
+          ...scope,
+          from: ev.from_ex_id,
           to: ev.to_ex_id,
-          permanent: ev.permanent,
+          revision: ev.revision,
         });
-      } else if (ev.type === 'undo') {
-        lastDate = ev.date;
-        lastDayKey = ev.day_key;
-        await sessionService.undo(userId, {
-          date: ev.date,
-          day_key: ev.day_key,
-          run_id: ev.run_id,
-          id: ev.id,
-        });
-      } else if (ev.type === 'set') {
-        lastDate = ev.date;
-        lastDayKey = ev.day_key;
-        await sessionService.saveSet(userId, {
-          date: ev.date,
-          day_key: ev.day_key,
-          run_id: ev.run_id,
+      case 'undo':
+        return sessionService.undo(userId, { ...scope, id: ev.id, revision: ev.revision });
+      case 'close':
+        return sessionService.close(userId, { ...scope, revision: ev.revision });
+      case 'set':
+        if (
+          !ev.confirmed ||
+          (!ev.set.revision &&
+            new Date(Date.parse(ev.set.done_at) - 18000000).toISOString().slice(0, 10) !== ev.date)
+        )
+          throw new AppError('unverified', 'Confirma la serie y revisa la fecha del reloj.', 400);
+        return sessionService.saveSet(userId, {
+          ...scope,
           set: {
             ...ev.set,
+            source: 'watch',
+            event_id: ev.event_id,
+            device_id: ev.device_id,
             effort_reported: ev.set.effort_reported ?? false,
-            source: ev.set.source ?? 'watch',
           },
         });
-      } else if (ev.type === 'close') {
-        lastDate = ev.date;
-        lastDayKey = ev.day_key;
-        await sessionService.close(userId, {
-          date: ev.date,
-          day_key: ev.day_key,
-          run_id: ev.run_id,
+    }
+  },
+
+  async applyBatch(userId: string, events: readonly WatchEvent[]) {
+    const blocked = new Set<string>(),
+      receipts = [];
+    for (const ev of reconcileWatchEvents(events)) {
+      const ref = { event_id: ev.event_id, session_id: ev.session_id, device_id: ev.device_id };
+      try {
+        if (blocked.has(ev.session_id) && ev.type === 'close')
+          throw new AppError('incomplete', 'Resuelve las series pendientes antes del cierre.', 409);
+        await this.applyEvent(userId, ev);
+        receipts.push({ ...ref, ok: true });
+      } catch (error) {
+        blocked.add(ev.session_id);
+        const reason =
+          error instanceof AppError ? error : new AppError('retry', 'Reintenta la sincronización.', 503);
+        receipts.push({
+          ...ref,
+          ok: false,
+          status: reason.status,
+          code: reason.code,
+          message: reason.message,
         });
       }
     }
-
-    return this.getState(userId, { date: lastDate, dayKey: lastDayKey });
+    return { receipts };
   },
 
   async previewFitImport(

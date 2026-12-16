@@ -46,6 +46,7 @@ const PatchSchema = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('undo'),
+    revision: z.number().int().nonnegative(),
     date: z.iso.date(),
     run_id: z.string(),
     day_key: z.string(),
@@ -121,7 +122,8 @@ export const PATCH = withErrors(async (req: Request) => {
   if (d.action === 'switch_equipment') return ok(await sessionService.switchEquipment(userId, d));
   if (d.action === 'warmup') return ok(await sessionService.saveWarmup(userId, d));
   if (d.action === 'undo') return ok(await sessionService.undo(userId, d));
-  if (d.action === 'set') return ok(await sessionService.saveSet(userId, d));
+  if (d.action === 'set')
+    return ok(await sessionService.saveSet(userId, { ...d, set: { ...d.set, source: 'web' } }));
   if (d.action === 'checkin') return ok(await sessionService.saveCheckIn(userId, d));
   if (d.action === 'retroactive') return ok(await sessionService.completeRetroactive(userId, d));
   return ok(await sessionService.close(userId, d));

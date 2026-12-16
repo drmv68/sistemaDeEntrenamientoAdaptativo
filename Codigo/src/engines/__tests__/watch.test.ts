@@ -86,7 +86,7 @@ describe('WatchSyncEngine + FitWorkoutEngine + BLE HR', () => {
     // El reloj registra S1 localmente antes de que llegue rev=2 desde la web
     const localWithDone = {
       ...snapV1,
-      exercises: [{ ...card, done: [mockSet()] }],
+      exercises: [{ ...card, done: [mockSet({ confirmed: false })] }],
     };
 
     // Web cambia peso futuro (62.5 kg) y omite calentamiento (rev=2)
@@ -106,32 +106,26 @@ describe('WatchSyncEngine + FitWorkoutEngine + BLE HR', () => {
     expect(mergeWatchPatch(merged, snapV1).rev).toBe(2);
   });
 
-  it('reconcilia y deduplica eventos del reloj preservando la hora original', () => {
-    const events = reconcileWatchEvents([
-      {
-        type: 'set',
-        date: '2026-12-15',
-        day_key: 'lun_am',
-        run_id: 'run-1',
-        set: mockSet({ id: 'a', kg: 60, done_at: '2026-12-15T10:00:00Z' }),
-      },
-      {
-        type: 'set',
-        date: '2026-12-15',
-        day_key: 'lun_am',
-        run_id: 'run-1',
-        set: mockSet({ id: 'a', kg: 65, done_at: '2026-12-15T10:05:00Z' }),
-      },
-      { type: 'warmup', date: '2026-12-15', day_key: 'lun_am', run_id: 'run-1', state: 'skipped' },
-      { type: 'warmup', date: '2026-12-15', day_key: 'lun_am', run_id: 'run-1', state: 'done' },
-    ]);
-
-    expect(events).toHaveLength(2);
-    expect(events[0]).toMatchObject({ type: 'warmup', state: 'done' });
-    expect(events[1]).toMatchObject({
-      type: 'set',
-      set: { id: 'a', kg: 65, done_at: '2026-12-15T10:00:00Z' },
-    });
+  it('separa cierres AM y PM y conserva el orden de las correcciones', () => {
+    const am = {
+      type: 'close' as const,
+      revision: 3,
+      date: '2026-12-15',
+      day_key: 'lun_am',
+      run_id: 'run-1',
+      event_id: '1',
+      session_id: 'am',
+      device_id: 'watch',
+      recorded_at: mockSet().done_at,
+    };
+    const pm = { ...am, day_key: 'lun_pm', session_id: 'pm' };
+    expect(reconcileWatchEvents([am, pm, am])).toEqual([am, pm]);
+  });
+  it('una eliminación confirmada vence a una copia pendiente', () => {
+    const snap = toWatchSnapshot(mockSession());
+    const local = structuredClone(snap);
+    local.exercises[0]!.done = [mockSet({ confirmed: false })];
+    expect(mergeWatchPatch(local, { ...snap, rev: 3, deleted_ids: ['s-1'] }).exercises[0]!.done).toEqual([]);
   });
 
   it('codifica archivo binario .FIT válido, texto Intervals.icu y decodifica pulso BLE 8/16 bits', () => {

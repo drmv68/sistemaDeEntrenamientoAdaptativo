@@ -48,7 +48,11 @@ vi.mock('@/services/userRepo', () => ({
     }),
     getLogs: vi.fn(async () => storedLogs),
     upsertLog: vi.fn(async (log: Omit<SessionLog, 'id'> & { id?: string }) => {
-      const full: SessionLog = { ...log, id: log.id ?? 'log-1' };
+      const full: SessionLog = {
+        ...log,
+        log_obj: { ...log.log_obj, sync_rev: (log.log_obj.sync_rev ?? 0) + 1 },
+        id: log.id ?? 'log-1',
+      };
       storedLogs = [
         full,
         ...storedLogs.filter((l) => !(l.session_date === full.session_date && l.day_key === full.day_key)),
@@ -108,6 +112,45 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     await sessionService.close('dani', input);
     expect(Object.keys(savedState.e1rm_map)).toEqual([ex_id]);
   });
+  it('confirma por evento, aísla turnos y no cierra si hubo huecos', async () => {
+    const { watchService } = await import('@/services/watchService');
+    const { snapshot } = await watchService.getState('dani');
+    const scope = {
+      date: snapshot.date,
+      day_key: snapshot.day_key,
+      session_id: snapshot.session_id!,
+      run_id: snapshot.run_id,
+      device_id: 'w1',
+      recorded_at: '2026-12-14T13:01:00Z',
+    };
+    const first = {
+      ...scope,
+      event_id: '1',
+      type: 'set' as const,
+      confirmed: true as const,
+      set: {
+        id: 'a',
+        ex_id: snapshot.exercises[0]!.ex_id,
+        set_idx: 1,
+        kg: 30,
+        reps: 10,
+        pain: 0 as const,
+        tech: 4 as const,
+        rir: 1,
+        done_at: scope.recorded_at,
+      },
+    };
+    const { receipts } = await watchService.applyBatch('dani', [
+      first,
+      { ...first, event_id: '2', set: { ...first.set, set_idx: 3, id: 'b' } },
+      { ...scope, event_id: '3', revision: 2, type: 'close' },
+      { ...first, session_id: 'otra', event_id: '4' },
+    ]);
+    expect(receipts.map((r) => r.ok)).toEqual([true, false, false, false]);
+    expect(storedLogs[0]?.closed_at).toBeNull();
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(1);
+    expect(savedState.e1rm_map).toEqual({});
+  });
   it('valida la cuenta y el ciclo del reloj y conserva una sola serie con la hora original', async () => {
     const watch = await import('@/app/api/watch/route');
     const ex = (await sessionService.getToday('dani')).items[0]!;
@@ -140,10 +183,15 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(storedLogs).toHaveLength(0);
     expect(await send(event)).toBe(200);
     expect(await send(event)).toBe(200);
-    expect(await send({ ...event, set: { ...set, kg: 32, done_at: '2026-12-14T17:00:00Z' } })).toBe(200);
+    expect(
+      await send({ ...event, set: { ...set, revision: 1, kg: 32, done_at: '2026-12-14T17:00:00Z' } }),
+    ).toBe(200);
     expect(storedLogs[0]?.log_obj.sets).toMatchObject([
       { kg: 32, done_at: set.done_at, rir: ex.prediction.rir },
     ]);
+    expect(await send(event)).toBe(409);
+    expect(await send({ ...event, set: { ...set, id: 'gap', set_idx: 3 } })).toBe(409);
+    expect(storedLogs[0]?.log_obj.sync_rev).toBe(2);
     const current = (await sessionService.getToday('dani')).items[0]!;
     expect(current.done.at(-1)?.kg).toBe(32);
     expect(current.prediction.kg).toBe(ex.prediction.kg);
@@ -194,7 +242,7 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       { ex_id: to, done: [], prediction: { sets: orig.prediction.sets - 1, kg: 77 } },
     ]);
     await sessionService.saveSet('dani', { ...turn, set: { ...set, ex_id: to, kg: 77, id: 'b' } });
-    await sessionService.saveSet('dani', { ...turn, set: { ...set, kg: 22 } });
+    await sessionService.saveSet('dani', { ...turn, set: { ...set, revision: 1, kg: 22 } });
     expect(await parts()).toMatchObject([
       { ex_id: from, done: [{ kg: 22 }] },
       { ex_id: to, done: [{ kg: 77 }], prediction: { kg: 77 } },
@@ -203,7 +251,7 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       sessionService.saveSet('dani', { ...turn, set: { ...set, id: 'x', set_idx: 2 } }),
     ).rejects.toMatchObject({ code: 'bad_slot' });
     const before = structuredClone(storedLogs);
-    await sessionService.undo('dani', { ...turn, id: 'a' });
+    await sessionService.undo('dani', { ...turn, id: 'a', revision: 2 });
     expect(await parts()).toMatchObject([{ ex_id: to, prediction: { sets: orig.prediction.sets } }]);
     storedLogs = before;
     await sessionService.close('dani', turn);
@@ -339,7 +387,7 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(storedLogs[0]?.log_obj.sets[0]?.rir).toBe(item.prediction.rir);
     await sessionService.close('dani', shift);
     expect(savedState.e1rm_map[item.ex_id]?.last_rir).toBe(item.prediction.rir);
-    await sessionService.saveSet('dani', { ...shift, set: { ...set, effort_reported: true } });
+    await sessionService.saveSet('dani', { ...shift, set: { ...set, revision: 1, effort_reported: true } });
     expect(savedState.e1rm_map[item.ex_id]?.last_rir).toBe(0);
   });
 
@@ -357,10 +405,12 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       done_at: '2026-12-14T12:00:00Z',
     };
     await sessionService.saveSet('dani', { ...shift, set });
-    await sessionService.saveSet('dani', { ...shift, set: { ...set, kg: 20 } });
+    await sessionService.saveSet('dani', { ...shift, set: { ...set, revision: 1, kg: 20 } });
     expect(storedLogs[0]?.log_obj.sets.map((s) => s.kg)).toEqual([20]);
-    await sessionService.undo('dani', { ...shift, id: 'a' });
+    await sessionService.undo('dani', { ...shift, id: 'a', revision: 2 });
     expect(storedLogs[0]?.log_obj.sets).toEqual([]);
+    expect(storedLogs[0]?.log_obj.deleted_ids).toContain('a');
+    await expect(sessionService.saveSet('dani', { ...shift, set })).rejects.toMatchObject({ status: 409 });
     await expect(sessionService.close('dani', shift)).rejects.toMatchObject({ code: 'no_sets' });
   });
 
@@ -412,7 +462,7 @@ describe('memoria por sesión', () => {
     savedState.e1rm_map[ex_id] = m;
     await sessionService.saveSet('dani', { ...shift, set });
     await sessionService.close('dani', shift);
-    await sessionService.saveSet('dani', { ...shift, set: { ...set, kg: 30 } });
+    await sessionService.saveSet('dani', { ...shift, set: { ...set, revision: 1, kg: 30 } });
     expect(savedState.e1rm_map[ex_id]?.samples).toHaveLength(2);
   });
   it('no prolonga la descarga por levantar menos durante la misma', async () => {

@@ -149,7 +149,7 @@ export const userRepo = {
     const payload = {
       ...log,
       day_key: storageKey(log.day_key, log.log_obj.run_id),
-      log_obj: { ...log.log_obj, revision: crypto.randomUUID() },
+      log_obj: { ...log.log_obj, sync_rev: (log.log_obj.sync_rev ?? 0) + 1, revision: crypto.randomUUID() },
     };
     const update = db
       .from('logs')

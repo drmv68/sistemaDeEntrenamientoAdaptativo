@@ -137,11 +137,7 @@ export default function HoyPage() {
 
   const watchSnapshot = useMemo(() => {
     if (!session) return null;
-    const done = session.items.reduce((n, it) => n + it.done.length, 0);
-    const swaps = session.items.filter((it) => it.ex_id !== it.original_ex_id).length;
-    const wSig = session.warmup?.state === 'done' ? 2 : session.warmup?.state === 'skipped' ? 1 : 0;
-    const rev = 1 + done * 10 + swaps * 3 + wSig + (session.closed ? 1 : 0);
-    return toWatchSnapshot(session, rev);
+    return toWatchSnapshot(session);
   }, [session]);
 
   useEffect(() => {
@@ -212,9 +208,10 @@ export default function HoyPage() {
               it.ex_id === exId
                 ? {
                     ...it,
-                    done: [...it.done.filter((s) => s.id !== enrichedSet.id), enrichedSet].sort(
-                      (a, b) => a.set_idx - b.set_idx,
-                    ),
+                    done: [
+                      ...it.done.filter((s) => s.id !== enrichedSet.id),
+                      { ...enrichedSet, revision: (enrichedSet.revision ?? 0) + 1, confirmed: false },
+                    ].sort((a, b) => a.set_idx - b.set_idx),
                   }
                 : it,
             ),
@@ -227,7 +224,7 @@ export default function HoyPage() {
       day_key: session.day_key,
       set: enrichedSet,
     }).then((result) => {
-      if (session.closed && result && !result.remaining) void refetch();
+      if (result && !result.remaining) void refetch();
     });
   };
 
@@ -256,7 +253,12 @@ export default function HoyPage() {
       if (result.ok) {
         setActionError(null);
         await refetch();
-      } else setActionError(result.error.status ? result.error.message : 'No se confirmó el cambio. Actualiza el turno al recuperar la conexión.');
+      } else
+        setActionError(
+          result.error.status
+            ? result.error.message
+            : 'No se confirmó el cambio. Actualiza el turno al recuperar la conexión.',
+        );
       return;
     }
     const origId = target?.original_ex_id ?? fromId;
@@ -539,6 +541,7 @@ export default function HoyPage() {
               );
               void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
                 action: 'undo',
+                revision: s.revision ?? 0,
                 day_key: session.day_key,
                 date: session.date,
                 id: s.id,
@@ -581,9 +584,7 @@ export default function HoyPage() {
           hrAvg={hrLive?.avg ?? null}
           hrPeak={hrLive?.peak ?? null}
           transportLabel={transportLabel}
-          onPushNow={async () =>
-            (await bridgeRef.current?.publishSnapshot(watchSnapshot)) ?? 'local'
-          }
+          onPushNow={async () => (await bridgeRef.current?.publishSnapshot(watchSnapshot)) ?? 'local'}
           onConnectBle={async () => {
             if (!bridgeRef.current) throw new Error('Inicia tu turno primero.');
             return bridgeRef.current.connectHeartRateBle();
@@ -609,6 +610,7 @@ export default function HoyPage() {
             );
             void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
               action: 'undo',
+              revision: s.revision ?? 0,
               day_key: session.day_key,
               date: session.date,
               id: s.id,

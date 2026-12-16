@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 export const SetSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).max(160),
+  revision: z.number().int().nonnegative().optional(),
   ex_id: z.string().min(1),
   set_idx: z.number().int().min(1).max(20),
   kg: z.number().min(0).max(1000),

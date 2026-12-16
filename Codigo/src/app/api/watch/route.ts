@@ -18,40 +18,23 @@ const PatchSetSchema = z
   })
   .strict();
 
+const key = z.string().min(1).max(200);
+const scope = {
+  date: z.iso.date(),
+  day_key: key,
+  run_id: key,
+  device_id: key,
+  event_id: key,
+  session_id: z.string().min(1).max(1024),
+  recorded_at: z.iso.datetime({ offset: true }),
+};
+const revision = z.number().int().nonnegative();
 const WatchEventSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('set'),
-    date: z.iso.date(),
-    day_key: z.string().min(1).max(100),
-    run_id: z.string().min(1).max(200),
-    set: SetSchema,
-  }),
-  z.object({
-    type: z.literal('undo'),
-    date: z.iso.date(),
-    day_key: z.string().min(1).max(100),
-    run_id: z.string().min(1).max(200),
-    id: z.string().min(1),
-  }),
-  z.object({
-    type: z.literal('warmup'),
-    date: z.iso.date(),
-    day_key: z.string().min(1).max(100),
-    run_id: z.string().min(1).max(200),
-    state: z.enum(['done', 'skipped']),
-  }),
-  z.object({
-    type: z.literal('swap'),
-    from_ex_id: z.string().min(1),
-    to_ex_id: z.string().min(1),
-    permanent: z.boolean().optional(),
-  }),
-  z.object({
-    type: z.literal('close'),
-    date: z.iso.date(),
-    day_key: z.string().min(1).max(100),
-    run_id: z.string().min(1).max(200),
-  }),
+  z.object({ ...scope, type: z.literal('set'), confirmed: z.literal(true), set: SetSchema }),
+  z.object({ ...scope, type: z.literal('undo'), revision, id: key }),
+  z.object({ ...scope, type: z.literal('warmup'), revision, state: z.enum(['done', 'skipped']) }),
+  z.object({ ...scope, type: z.literal('swap'), revision, from_ex_id: key, to_ex_id: key }),
+  z.object({ ...scope, type: z.literal('close'), revision }),
 ]);
 
 const PostWatchSchema = z.discriminatedUnion('action', [
@@ -122,15 +105,25 @@ export const PATCH = withErrors(async (req: Request) => {
   const userId = await requireUserId(req);
   if (!req.headers.get('x-gym-account'))
     throw new AppError('missing_account', 'Abre el turno en tu cuenta antes de sincronizar.', 400);
-  const parsed = PatchSetSchema.safeParse(await req.json().catch(() => null));
+  const body = await req.json().catch(() => null);
+  if (body?.action === 'event') {
+    const event = WatchEventSchema.parse(body.event);
+    await watchService.applyEvent(userId, event);
+    return ok({ event_id: event.event_id, session_id: event.session_id, device_id: event.device_id });
+  }
+  const parsed = PatchSetSchema.safeParse(body);
   if (!parsed.success)
     throw new AppError('bad_watch_set', 'Revisa la fecha, el turno y los datos de la serie del reloj.', 400);
-  return ok(await sessionService.saveSet(userId, parsed.data));
+  return ok(
+    await sessionService.saveSet(userId, { ...parsed.data, set: { ...parsed.data.set, source: 'watch' } }),
+  );
 });
 
 export const POST = withErrors(async (req: Request) => {
   const userId = await requireUserId(req);
   const body = await req.json().catch(() => null);
+  if (!req.headers.get('x-gym-account'))
+    throw new AppError('missing_account', 'Inicia sesión antes de sincronizar.', 400);
   const parsed = PostWatchSchema.safeParse(body);
   if (!parsed.success) {
     throw new AppError(
@@ -145,7 +138,7 @@ export const POST = withErrors(async (req: Request) => {
     return ok({ prefs: await watchService.savePrefs(userId, d.prefs) });
   }
   if (d.action === 'events') {
-    return ok(await watchService.applyBatch(userId, d.events, { date: d.date, dayKey: d.day_key }));
+    return ok(await watchService.applyBatch(userId, d.events));
   }
   if (d.action === 'preview_fit') {
     const bytes = new Uint8Array(Buffer.from(d.bytes_base64, 'base64'));

@@ -52,9 +52,10 @@ function toWatchCard(item: SessionItemDTO, session: SessionDTO): WatchExerciseCa
 /**
  * Construye el snapshot compacto (< 8 KB) que consume el reloj o el modo muñeca en vivo.
  */
-export function toWatchSnapshot(session: SessionDTO, rev = 1): WatchSessionSnapshot {
+export function toWatchSnapshot(session: SessionDTO, rev = session.sync_rev ?? 1): WatchSessionSnapshot {
   return {
     rev,
+    deleted_ids: session.deleted_ids,
     updated_at: new Date().toISOString(),
     date: session.date,
     day_key: session.day_key,
@@ -83,65 +84,68 @@ export function mergeWatchPatch(
   local: WatchSessionSnapshot | null,
   incoming: WatchSessionSnapshot,
 ): WatchSessionSnapshot {
-  if (!local || local.date !== incoming.date || local.day_key !== incoming.day_key || local.run_id !== incoming.run_id) {
+  if (
+    !local ||
+    local.session_id !== incoming.session_id ||
+    local.date !== incoming.date ||
+    local.day_key !== incoming.day_key ||
+    local.run_id !== incoming.run_id
+  ) {
     return incoming;
   }
   if (incoming.rev < local.rev) return local;
 
-  const localDoneByEx = new Map<string, SetLog[]>();
-  for (const card of local.exercises) {
-    if (card.done.length) localDoneByEx.set(card.ex_id, card.done);
-  }
-
+  const deleted = new Set(incoming.deleted_ids);
   const exercises = incoming.exercises.map((card) => {
-    const mergedById = new Map<string, SetLog>();
-    for (const s of localDoneByEx.get(card.ex_id) ?? []) mergedById.set(s.id, s);
-    for (const s of card.done) mergedById.set(s.id, s);
-    const done = [...mergedById.values()].sort((a, b) => a.set_idx - b.set_idx);
-    return { ...card, done };
+    const slots = new Set(card.done.map((s) => s.set_idx));
+    const pending =
+      local.exercises
+        .find((c) => c.ex_id === card.ex_id)
+        ?.done.filter(
+          (s) =>
+            !incoming.closed &&
+            s.confirmed === false &&
+            !deleted.has(s.id) &&
+            !slots.has(s.set_idx) &&
+            !card.done.some((x) => x.id === s.id) &&
+            s.set_idx <= card.target_sets,
+        ) ?? [];
+    return { ...card, done: [...card.done, ...pending].sort((a, b) => a.set_idx - b.set_idx) };
   });
-
-  return {
-    ...incoming,
-    warmup: incoming.warmup.state ? incoming.warmup : local.warmup,
-    exercises,
-  };
+  return { ...incoming, exercises };
 }
 
-/**
- * Deduplica y ordena eventos pendientes emitidos por el reloj antes de enviarlos en lote.
- */
-export function reconcileWatchEvents(events: readonly WatchEvent[]): WatchEvent[] {
-  const undoneIds = new Set<string>();
-  const setById = new Map<string, Extract<WatchEvent, { type: 'set' }>>();
-  let warmupEvent: Extract<WatchEvent, { type: 'warmup' }> | null = null;
-  let closeEvent: Extract<WatchEvent, { type: 'close' }> | null = null;
-  const swaps = new Map<string, Extract<WatchEvent, { type: 'swap' }>>();
-  const undos: Extract<WatchEvent, { type: 'undo' }>[] = [];
+export function sessionKey(account: string, session: { date: string; day_key: string; run_id: string }) {
+  return JSON.stringify([account, session.run_id, session.date, session.day_key]);
+}
 
-  for (const ev of events) {
-    if (ev.type === 'set') {
-      undoneIds.delete(ev.set.id);
-      const prev = setById.get(ev.set.id);
-      setById.set(ev.set.id, prev ? { ...ev, set: { ...ev.set, done_at: prev.set.done_at } } : ev);
-    } else if (ev.type === 'undo') {
-      setById.delete(ev.id);
-      undoneIds.add(ev.id);
-      undos.push(ev);
-    } else if (ev.type === 'warmup') {
-      warmupEvent = ev;
-    } else if (ev.type === 'swap') {
-      swaps.set(ev.from_ex_id, ev);
-    } else if (ev.type === 'close') {
-      closeEvent = ev;
-    }
-  }
+// El orden de recepción nunca concede autoridad para modificar una medición anterior.
+export function resolveSyncConflict(
+  previous: SetLog | undefined,
+  incoming: SetLog,
+  deleted: readonly string[] = [],
+) {
+  if (deleted.includes(incoming.id)) return 'conflict';
+  if (!previous) return incoming.revision ? 'conflict' : 'insert';
+  if (previous.ex_id !== incoming.ex_id || previous.set_idx !== incoming.set_idx) return 'conflict';
+  if (
+    previous.kg === incoming.kg &&
+    previous.reps === incoming.reps &&
+    previous.tech === incoming.tech &&
+    previous.pain === incoming.pain &&
+    previous.effort_reported === incoming.effort_reported &&
+    (incoming.effort_reported === false || previous.rir === incoming.rir)
+  )
+    return 'replay';
+  return incoming.revision === (previous.revision ?? 0) ? 'update' : 'conflict';
+}
 
-  const out: WatchEvent[] = [];
-  if (warmupEvent) out.push(warmupEvent);
-  out.push(...swaps.values());
-  out.push(...undos.filter((u) => undoneIds.has(u.id)));
-  out.push(...setById.values());
-  if (closeEvent) out.push(closeEvent);
-  return out;
+export function reconcileWatchEvents(events: readonly WatchEvent[]) {
+  const seen = new Set<string>();
+  return events.filter((ev) => {
+    const key = JSON.stringify([ev.session_id, ev.device_id, ev.event_id, ev]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

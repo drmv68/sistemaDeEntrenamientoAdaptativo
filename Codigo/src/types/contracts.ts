@@ -79,6 +79,7 @@ export interface WatchPrefs {
 }
 
 export interface UserState {
+  warmup_rev?: number;
   warmup?: import('@/lib/warmup').WarmupPrefs;
   watch?: WatchPrefs;
   revision?: string;
@@ -195,6 +196,8 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  sync_rev?: number;
+  deleted_ids?: string[];
   fit_activity?: string;
   deload?: boolean;
   // Prescripción aplicada al comenzar. No recalcular tras un ajuste para la próxima visita.
@@ -278,6 +281,8 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  sync_rev?: number;
+  deleted_ids?: string[];
   warmup?: import('@/lib/warmup').Warmup;
   optional_pm?: string;
   morning_checkin?: CheckIn;
@@ -385,6 +390,8 @@ export interface WatchExerciseCard {
 }
 
 export interface WatchSessionSnapshot {
+  session_id?: string;
+  deleted_ids?: string[];
   rev: number;
   updated_at: string;
   date: string;
@@ -403,12 +410,21 @@ export interface WatchSessionSnapshot {
   exercises: WatchExerciseCard[];
 }
 
-export type WatchEvent =
-  | { type: 'set'; date: string; day_key: string; run_id: string; set: SetLog }
-  | { type: 'undo'; date: string; day_key: string; run_id: string; id: string }
-  | { type: 'warmup'; date: string; day_key: string; run_id: string; state: 'done' | 'skipped' }
-  | { type: 'swap'; from_ex_id: string; to_ex_id: string; permanent?: boolean }
-  | { type: 'close'; date: string; day_key: string; run_id: string };
+export type WatchEvent = {
+  date: string;
+  day_key: string;
+  run_id: string;
+  event_id: string;
+  device_id: string;
+  session_id: string;
+  recorded_at: string;
+} & (
+  | { type: 'set'; set: SetLog; confirmed: true }
+  | { type: 'undo'; id: string; revision: number }
+  | { type: 'warmup'; state: 'done' | 'skipped'; revision: number }
+  | { type: 'swap'; from_ex_id: string; to_ex_id: string; revision: number }
+  | { type: 'close'; revision: number }
+);
 
 export interface WatchImportSummary {
   sport: string;
