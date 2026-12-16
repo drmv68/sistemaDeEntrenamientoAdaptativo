@@ -1,0 +1,16 @@
+{
+  "name": "gym-companion",
+  "private": true,
+  "scripts": {
+    "android": "cap add android && node integrate.mjs android",
+    "ios": "cap add ios && node integrate.mjs ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/ios": "9.2.0",
+    "@capacitor/core": "9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0"
+  }
+}

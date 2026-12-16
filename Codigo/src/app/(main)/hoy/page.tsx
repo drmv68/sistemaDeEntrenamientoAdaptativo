@@ -138,6 +138,7 @@ export default function HoyPage() {
       if (cancelled) return;
       activate(true);
       const bridge = new WatchBridgeClient(id, {
+        onReady: () => readyBridge((n) => n + 1),
         onLink: setTransportLabel,
         onHeartRate: (hr) => setHrLive(hr),
         onEvents: (events) => {

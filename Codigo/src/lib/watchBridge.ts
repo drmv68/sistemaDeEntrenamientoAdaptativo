@@ -9,7 +9,7 @@ type NativeWatchPlugin = {
   sendMessage?: (opts: { payload: unknown }) => Promise<void>;
   addListener?: (
     event: 'watchEvent',
-    cb: (data: { events?: WatchEvent[]; snapshot?: WatchSessionSnapshot }) => void,
+    cb: (data: { ready?: boolean; events?: WatchEvent[]; snapshot?: WatchSessionSnapshot }) => void,
   ) => Promise<{ remove: () => void }>;
 };
 
@@ -37,6 +37,7 @@ export function parseBleHeartRate(value: DataView): number | null {
 }
 
 type BridgeListeners = {
+  onReady?: () => void;
   onLink?: (label: string) => void;
   onEvents?: (events: WatchEvent[]) => void;
   onHeartRate?: (hr: { bpm: number; avg: number; peak: number } | null) => void;
@@ -101,6 +102,10 @@ export class WatchBridgeClient {
     if (plugin?.addListener && !this.nativeSub) {
       const sub = await plugin.addListener('watchEvent', (data) => {
         if (this.disposed || (!this.automatic && Date.now() > this.manualUntil)) return;
+        if (data.ready && this.automatic) {
+          this.last = '';
+          this.listeners.onReady?.();
+        }
         if (Array.isArray(data.events) && data.events.length) this.listeners.onEvents?.(data.events);
       });
       if (this.disposed) sub.remove();
