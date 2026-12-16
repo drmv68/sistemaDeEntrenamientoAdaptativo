@@ -61,6 +61,7 @@ export interface ExerciseMemory {
   intervals?: number[];
   stagnant_sessions?: number;
   last_boost?: string;
+  ceiling?: { reps: number; sets: number; count: number };
   last_pain: number;
   last_tech: number;
   drops_in_row: number;
@@ -220,6 +221,7 @@ export interface SessionLog {
 export type PredictionAction = 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
 
 export interface Prediction {
+  bridge?: boolean;
   evidence?: ReturnType<typeof import('@/engines/progression').nextLoad>['evidence'];
   kg: number;
   reps: number;

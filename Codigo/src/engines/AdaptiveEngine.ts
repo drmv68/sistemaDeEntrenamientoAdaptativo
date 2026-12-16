@@ -4,6 +4,7 @@ import {
   DROP_TOLERANCE,
   DROPS_FOR_DELOAD,
   EWMA_ALPHA,
+  E1RM_REP_CAP,
   GOAL_PROFILES,
   PAIN_LOAD_CUT,
   PAIN_SHIFT_REPS,
@@ -141,6 +142,27 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const maxPain = validPains.length ? Math.max(...validPains) : 0;
     const minTech = Math.min(...valid.map((s) => s.tech));
 
+    // Solo cuentan cierres comparables. Una corrección parte de la memoria anterior al cierre.
+    const ceiling =
+      planItem &&
+      technique === 'normal' &&
+      consistentLoad &&
+      valid.length === expectedSets &&
+      maxPain <= 1 &&
+      minTech >= TECH_MIN_PROGRESS &&
+      valid.every((s) => s.reps >= planItem.rep_max)
+        ? {
+            reps: planItem.rep_max,
+            sets: valid.length,
+            count:
+              prev?.ceiling?.reps === planItem.rep_max &&
+              prev.ceiling.sets === valid.length &&
+              prev.last_kg === last.kg
+                ? 2
+                : 1,
+          }
+        : undefined;
+
     const stagnant =
       prev &&
       maxPain <= 1 &&
@@ -163,6 +185,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       learned_rir: inferred.learned_rir,
       stagnant_sessions: stagnant,
       last_boost: prev?.last_boost,
+      ceiling,
       intervals: prev?.intervals,
       last_pain: maxPain,
       last_tech: minTech,
@@ -284,20 +307,56 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       return make('hold', mem.last_kg, item.rep_min);
     }
 
-    // 5. Todas las series evaluables en el tope con dolor <= 1, buen RIR (declarado o inferido) y técnica limpia -> subir peso
-    if (
-      evalReps.every((r) => r >= item.rep_max) &&
-      pain <= 1 &&
-      effectiveRir >= targetRir &&
-      mem.last_tech >= TECH_MIN_PROGRESS
-    ) {
-      const { kg, evidence } = nextLoad(
-        mem,
-        { ...item, rir: targetRir },
-        step_kg,
-        this.cfg.level ?? 'novato',
-      );
-      return { ...make('up', kg, item.rep_min), evidence };
+    // Una estimación de esfuerzo puede infraestimar la reserva. Nunca sustituir un dato declarado.
+    const atTop = evalReps.every((r) => r >= item.rep_max);
+    if (atTop && pain <= 1 && mem.last_tech >= TECH_MIN_PROGRESS) {
+      const repeated =
+        mem.ceiling?.reps === item.rep_max && mem.ceiling.sets === item.sets && mem.ceiling.count >= 2;
+      const large = step_kg >= 5;
+      if (large && mem.drops_in_row > 0) return make('hold', mem.last_kg, item.rep_max);
+      const enough = effectiveRir >= targetRir;
+      const close = mem.effort_reported === false && effectiveRir > 0 && effectiveRir >= targetRir - 1;
+      const bridge =
+        item.technique === 'normal' &&
+        mem.last_reps.length === item.sets &&
+        (large || repeated) &&
+        (enough || close) &&
+        mem.drops_in_row === 0;
+      if (bridge && (large || !enough)) {
+        const { kg, evidence } = nextLoad(
+          mem,
+          { ...item, rir: targetRir },
+          step_kg,
+          this.cfg.level ?? 'novato',
+          true,
+        );
+        const completed = Math.min(...evalReps);
+        const supported = epley(mem.last_kg, completed, effectiveRir) >= epley(kg, item.rep_min, targetRir);
+        if (supported) return { ...make('up', kg, item.rep_min), evidence };
+        const limit = Math.min(item.rep_max + 2, E1RM_REP_CAP - targetRir);
+        if (completed < limit && pain === 0 && effectiveRir > 0) {
+          return {
+            ...make('reps_up', mem.last_kg, completed + 1),
+            bridge: true,
+            reason_simple:
+              'El siguiente peso aún es un salto grande. Prueba una repetición más con el mismo peso si mantienes la técnica.',
+          };
+        }
+        return {
+          ...make('hold', mem.last_kg, Math.max(item.rep_max, Math.min(completed, limit))),
+          reason_simple:
+            'El salto de peso sigue siendo grande. Mantén la carga o elige un incremento menor si está disponible.',
+        };
+      }
+      if (enough) {
+        const { kg, evidence } = nextLoad(
+          mem,
+          { ...item, rir: targetRir },
+          step_kg,
+          this.cfg.level ?? 'novato',
+        );
+        return { ...make('up', kg, item.rep_min), evidence };
+      }
     }
 
     // 6. No llegó al mínimo, agotamiento severo o técnica sucia -> consolidar
@@ -310,6 +369,11 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       return make('consolidate', mem.last_kg, item.rep_min);
     }
 
+    if (atTop)
+      return {
+        ...make('hold', mem.last_kg, item.rep_max),
+        reason_simple: 'Repite la meta con buena técnica y margen antes de subir el peso.',
+      };
     // 7. En rango -> mantener peso e intentar +1 rep (dolor 1 se permite porque el cuerpo recupera solo)
     const nextReps = Math.min(Math.max(...evalReps) + 1, item.rep_max);
     return make('reps_up', mem.last_kg, nextReps);

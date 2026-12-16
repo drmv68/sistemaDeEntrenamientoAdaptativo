@@ -65,7 +65,7 @@ it('una carga redondeada nunca aumenta ni se queda igual por dolor 2 si hay un e
   expect(predict(40).kg).toBe(35);
   expect(predict(5).kg).toBe(5);
 });
-it('espera 14 días desde el último ajuste para aumentar otra vez', () => {
+it('espera 14 días desde el último aumento de series para aumentar otra vez', () => {
   const engine = new EffortInferenceEngine();
   const effectiveItem = { ...item, sets: 4 };
   const adjust = (when: string) =>
@@ -73,10 +73,10 @@ it('espera 14 días desde el último ajuste para aumentar otra vez', () => {
       goal: 'muscle',
       baseItem: item,
       effectiveItem,
-      memory: { ...memory, stagnant_sessions: 5 },
+      memory: { ...memory, last_boost: date, stagnant_sessions: 5 },
       sets: [...sets, sets[2]!],
       date: when,
-      existing: { sets: 4, updated_at: date },
+      existing: { sets: 4, updated_at: '2026-12-23' },
     });
   expect(adjust('2026-12-27')?.sets).toBe(4);
   expect(adjust('2026-12-28')?.sets).toBe(5);
@@ -293,4 +293,38 @@ it('conserva la espera de 14 días aunque cambie el turno del ejercicio', () => 
     memory: { ...memory, last_boost: '2026-12-12', stagnant_sessions: 4 },
   });
   expect(result).toBeUndefined();
+});
+it('distingue dos topes limpios de una sola sesión y respeta el esfuerzo declarado', () => {
+  const full = sets.map((s) => ({ ...s, kg: 100, reps: 12 }));
+  const first = adaptive.updateMemory(undefined, full, date, 3, 'normal', item)!;
+  const second = adaptive.updateMemory(first, full, '2026-12-21', 3, 'normal', item)!;
+  const predict = (m: typeof first) =>
+    adaptive.predict(item, { ...m, inferred_rir: 1, last_rir: 1 }, 100, {
+      step_kg: 1,
+      is_deload: false,
+      substitutes: [],
+    });
+  expect(predict(first).action).toBe('hold');
+  expect(predict(second)).toMatchObject({ action: 'up', kg: 101, reps: 10 });
+  expect(predict({ ...second, effort_reported: true }).action).toBe('hold');
+  expect(predict({ ...second, last_tech: 3 }).action).toBe('hold');
+  expect(adaptive.updateMemory(first, sets, date, 3, 'normal', item)?.ceiling).toBeUndefined();
+});
+it('ante un salto grande propone 13, luego 14 y no supera el límite ni ignora el cansancio', () => {
+  const predict = (reps: number) =>
+    adaptive.predict(item, { ...memory, last_reps: [reps, reps, reps], inferred_rir: 1 }, 40, {
+      step_kg: 5,
+      is_deload: false,
+      substitutes: [],
+    });
+  const base = predict(12);
+  expect(base).toMatchObject({ action: 'reps_up', kg: 40, reps: 13, bridge: true });
+  expect(predict(13).reps).toBe(14);
+  expect(predict(14)).toMatchObject({ action: 'hold', kg: 40, reps: 14 });
+  expect(
+    dailyAdjustment({ base, tech: 4, lastKg: 40, limit: 12 }, { sleep_h: 5, energy: 2, pain: 0 }).reps,
+  ).toBe(12);
+  expect(
+    dailyAdjustment({ base, tech: 4, lastKg: 40, limit: 12 }, { sleep_h: 8, energy: 5, pain: 0 }),
+  ).toEqual(base);
 });
