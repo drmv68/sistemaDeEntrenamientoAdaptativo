@@ -76,7 +76,7 @@ export function buildFitWorkout(snapshot: WatchSessionSnapshot): Uint8Array {
     notes: string;
   }[] = [];
 
-  if (snapshot.warmup.state !== 'done' && snapshot.warmup.state !== 'skipped') {
+  if (!snapshot.closed && snapshot.warmup.state !== 'done' && snapshot.warmup.state !== 'skipped') {
     steps.push({
       name: 'Calentamiento',
       intensity: 2,
@@ -86,9 +86,9 @@ export function buildFitWorkout(snapshot: WatchSessionSnapshot): Uint8Array {
     });
   }
 
-  for (const ex of snapshot.exercises) {
+  for (const ex of snapshot.closed ? [] : snapshot.exercises) {
     const remaining = Math.max(0, ex.target_sets - ex.done.length);
-    const label = [ex.target_kg ? ex.target_kg + ' kg ×' : '', ex.target_reps, unitFor(ex.ex_id)]
+    const label = [ex.target_kg ? ex.target_kg + ' kg x' : '', ex.target_reps, unitFor(ex.ex_id)]
       .join(' ')
       .trim();
     for (let s = 0; s < remaining; s++) {
@@ -212,10 +212,10 @@ export function buildFitWorkout(snapshot: WatchSessionSnapshot): Uint8Array {
  */
 export function buildIntervalsText(snapshot: WatchSessionSnapshot): string {
   const lines: string[] = [`# ${snapshot.day_label} (${snapshot.date}) · Semana ${snapshot.week}`];
-  if (snapshot.warmup.state !== 'done' && snapshot.warmup.state !== 'skipped') {
+  if (!snapshot.closed && snapshot.warmup.state !== 'done' && snapshot.warmup.state !== 'skipped') {
     lines.push('', 'Calentamiento', '- 5m Z1 Activacion general');
   }
-  for (const ex of snapshot.exercises) {
+  for (const ex of snapshot.closed ? [] : snapshot.exercises) {
     const setsLeft = Math.max(0, ex.target_sets - ex.done.length);
     if (!setsLeft) continue;
     const unit = unitFor(ex.ex_id);

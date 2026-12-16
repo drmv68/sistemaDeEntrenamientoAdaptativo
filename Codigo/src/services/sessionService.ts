@@ -684,6 +684,7 @@ export const sessionService = {
   async saveSet(
     userId: string,
     input: { date?: string; run_id?: string; day_key: string; set: SetLog },
+    following: readonly SetLog[] = [],
   ): Promise<{ ok: true }> {
     const date = input.date ?? todayBogota();
     const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
@@ -710,6 +711,8 @@ export const sessionService = {
       )
     )
       throw new AppError('duplicate_event', 'Este registro del reloj ya corresponde a otra serie.', 409);
+    if (following.length && (original || existing?.closed_at))
+      throw new AppError('batch_changed', 'Revisa las series guardadas.', 409);
     const outcome = resolveSyncConflict(original, input.set, existing?.log_obj.deleted_ids);
     if (outcome === 'conflict')
       throw new AppError('stale_set', 'Ya hay una corrección o se deshizo esta serie. Revisa el turno.', 409);
@@ -760,6 +763,23 @@ export const sessionService = {
       source: original?.source ?? input.set.source ?? ('web' as const),
     };
     nextSets.push(prescribedEffort(measured, item.prediction.rir));
+    for (const [offset, entry] of following.entries()) {
+      if (
+        entry.ex_id !== item.ex_id ||
+        entry.set_idx !== input.set.set_idx + offset + 1 ||
+        entry.set_idx > item.prediction.sets ||
+        entry.revision ||
+        existing?.log_obj.deleted_ids?.includes(entry.id) ||
+        nextSets.some(
+          (old) =>
+            old.id === entry.id ||
+            (old.ex_id === item.ex_id && old.set_idx === entry.set_idx) ||
+            (old.event_id === entry.event_id && old.device_id === entry.device_id),
+        )
+      )
+        throw new AppError('batch_changed', 'Revisa las series guardadas.', 409);
+      nextSets.push(prescribedEffort({ ...entry, revision: 1, confirmed: true }, item.prediction.rir));
+    }
     nextSets.sort((a, b) => a.set_idx - b.set_idx);
 
     await userRepo.upsertLog({

@@ -152,7 +152,15 @@ function blocksClose(item: Mutation) {
 let sequence = 0;
 export function enqueue(item: Mutation) {
   if (!account) throw Error('Inicia sesión antes de guardar.');
-  const key = prefix() + Date.now() + '-' + String(sequence++).padStart(8, '0') + '-' + item.id;
+  const key =
+    prefix() +
+    Date.now() +
+    '-' +
+    String(sequence++).padStart(8, '0') +
+    '-' +
+    item.id +
+    '-' +
+    (crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-'));
   window.localStorage.setItem(key, JSON.stringify(item));
   return pendingCount();
 }
@@ -186,6 +194,57 @@ async function drain(owner: string): Promise<SyncResult> {
         notifyWatch(item, false);
         reviewed++;
         continue;
+      }
+      const first = eventOf(item);
+      if (first?.type === 'set' && first.set && !first.set.revision) {
+        const group = [{ key, item, event: first }];
+        for (const otherKey of keys().slice(1, 20)) {
+          let other: Mutation;
+          try {
+            other = JSON.parse(window.localStorage.getItem(otherKey) ?? 'null');
+          } catch {
+            break;
+          }
+          if (!other || other.method !== 'PATCH') break;
+          const ev = eventOf(other);
+          if (
+            ev?.type !== 'set' ||
+            ev.session_id !== first.session_id ||
+            ev.device_id !== first.device_id ||
+            !ev.set ||
+            group.some((row) => row.event.event_id === ev.event_id) ||
+            ev.set.revision ||
+            ev.set.ex_id !== first.set.ex_id ||
+            ev.set.set_idx !== first.set.set_idx + group.length
+          )
+            break;
+          group.push({ key: otherKey, item: other, event: ev });
+        }
+        if (group.length > 1) {
+          const batch = await api<{ receipts: Receipt[] }>('/api/watch', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'events', events: group.map((row) => row.event) }),
+          });
+          if (owner !== account) return result({ error: 'Cambió la cuenta.' });
+          if (!batch.ok && (!batch.error.status || batch.error.status >= 500))
+            return result({ retry: true, error: batch.error.message });
+          if (batch.ok && Array.isArray(batch.data?.receipts)) {
+            for (const row of group) {
+              const receipt = batch.data.receipts.find(
+                (r) =>
+                  r.event_id === row.event.event_id &&
+                  r.session_id === row.event.session_id &&
+                  r.device_id === row.event.device_id,
+              );
+              if (receipt?.ok) {
+                window.localStorage.removeItem(row.key);
+                notifyWatch(row.item, true);
+                sent++;
+              }
+            }
+            if (window.localStorage.getItem(key) === null) continue;
+          }
+        }
       }
       const res = await api<Receipt>(item.url, { method: item.method, body: JSON.stringify(item.body) });
       if (owner !== account) return result({ error: 'Cambió la cuenta.' });

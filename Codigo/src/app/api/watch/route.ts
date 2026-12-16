@@ -11,6 +11,7 @@ export const runtime = 'nodejs';
 const PatchSetSchema = z
   .object({
     action: z.literal('set'),
+    confirmed: z.literal(true).optional(),
     date: z.iso.date(),
     run_id: z.string().min(1).max(200),
     day_key: z.string().min(1).max(100),

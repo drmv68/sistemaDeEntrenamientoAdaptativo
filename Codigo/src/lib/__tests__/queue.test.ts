@@ -87,3 +87,64 @@ it('recupera el evento nativo tras desconexión, exige recibo exacto y bloquea u
   expect(request).toHaveBeenCalledTimes(4);
   stop();
 });
+
+it('retira del lote únicamente las series con recibos válidos', async () => {
+  const records: Record<string, string> = {};
+  vi.stubGlobal('window', {
+    localStorage: Object.assign(records, {
+      getItem: (k: string) => records[k] ?? null,
+      setItem: (k: string, v: string) => {
+        records[k] = v;
+      },
+      removeItem: (k: string) => {
+        delete records[k];
+      },
+    }),
+  });
+  const scope = {
+    device_id: 'd',
+    session_id: JSON.stringify(['A', 'run', '2026-12-14', 'am']),
+    date: '2026-12-14',
+    run_id: 'run',
+    day_key: 'am',
+    recorded_at: '2026-12-14T15:30:00Z',
+  };
+  const events = [1, 2].map((i) => ({
+    ...scope,
+    type: 'set' as const,
+    confirmed: true as const,
+    event_id: 'e' + i,
+    set: {
+      id: 's' + i,
+      ex_id: 'press',
+      set_idx: i,
+      kg: 40,
+      reps: 8,
+      tech: 4 as const,
+      pain: 0 as const,
+      rir: 1,
+      done_at: scope.recorded_at,
+    },
+  }));
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        data: {
+          receipts: [
+            { ...scope, event_id: 'e1', ok: true },
+            { ...scope, event_id: 'e2', ok: false },
+          ],
+        },
+      }),
+    )
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce(Response.json({ ok: true, data: events[1] }));
+  vi.stubGlobal('fetch', request);
+  setAccount('A');
+  enqueueWatch(events, 'A');
+  expect(await flush()).toMatchObject({ sent: 1, remaining: 1 });
+  expect(request.mock.calls[0]?.[1].method).toBe('POST');
+  expect((await flush()).sent).toBe(1);
+});

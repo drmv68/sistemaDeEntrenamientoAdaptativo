@@ -151,6 +151,40 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(storedLogs[0]?.log_obj.sets).toHaveLength(1);
     expect(savedState.e1rm_map).toEqual({});
   });
+  it('agrupa altas consecutivas del mismo ejercicio con un recibo por serie y una sola escritura', async () => {
+    const { watchService } = await import('@/services/watchService');
+    const { userRepo } = await import('@/services/userRepo');
+    const { snapshot } = await watchService.getState('dani');
+    const exercise = snapshot.exercises.find((e) => e.target_sets >= 2)!;
+    vi.mocked(userRepo.upsertLog).mockClear();
+    const events = [1, 2].map((i) => ({
+      type: 'set' as const,
+      event_id: String(i),
+      device_id: 'W',
+      confirmed: true as const,
+      recorded_at: '2026-12-14T14:00:00Z',
+      date: snapshot.date,
+      run_id: snapshot.run_id,
+      session_id: snapshot.session_id!,
+      day_key: snapshot.day_key,
+      set: {
+        id: String(i),
+        set_idx: i,
+        kg: 42.5,
+        reps: 8,
+        ex_id: exercise.ex_id,
+        done_at: '2026-12-14T14:0' + i + ':00Z',
+        rir: 1,
+        tech: 4 as const,
+        pain: 0 as const,
+      },
+    }));
+    expect((await watchService.applyBatch('dani', events)).receipts.map((r) => r.ok)).toEqual([true, true]);
+    expect(userRepo.upsertLog).toHaveBeenCalledTimes(1);
+    await watchService.applyBatch('dani', events);
+    expect(userRepo.upsertLog).toHaveBeenCalledTimes(1);
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(2);
+  });
   it('guarda recuperación sin reabrir la sesión ni recalcular fuerza', async () => {
     const session = await sessionService.getToday('dani');
     const scope = { date: session.date, day_key: session.day_key, run_id: session.run_id! };
@@ -177,7 +211,9 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(savedState).toEqual(before);
     expect((await progressService.get('dani')).cardio?.latest).toEqual(payload.value);
     const progressRoute = await import('@/app/api/progress/route');
-    const result = await progressRoute.GET(new Request('https://example.org/api/progress?audit_exercise=' + ex_id));
+    const result = await progressRoute.GET(
+      new Request('https://example.org/api/progress?audit_exercise=' + ex_id),
+    );
     expect((await result.json()).data).toMatchObject({ preview: true, delta: 0 });
     expect(savedState).toEqual(before);
   });
@@ -206,6 +242,9 @@ describe('F6 — sessionService, progressService & apiClient', () => {
           }),
         )
       ).status;
+    expect(await send({ ...event, confirmed: false })).toBe(400);
+    expect(await send({ ...event, set: { ...set, confirmed: false } })).toBe(400);
+    expect(await send({ ...event, set: { ...set, source: 'watch_import' } })).toBe(400);
     expect(await send(event, 'otra')).toBe(409);
     expect(await send(event, '')).toBe(400);
     expect(await send({ ...event, run_id: 'antiguo' })).toBe(409);

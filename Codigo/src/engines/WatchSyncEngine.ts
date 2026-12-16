@@ -50,7 +50,7 @@ function toWatchCard(item: SessionItemDTO, session: SessionDTO): WatchExerciseCa
 }
 
 /**
- * Construye el snapshot compacto (< 8 KB) que consume el reloj o el modo muñeca en vivo.
+ * Construye el estado del turno que consume el reloj o el modo muñeca en vivo.
  */
 export function toWatchSnapshot(session: SessionDTO, rev = session.sync_rev ?? 1): WatchSessionSnapshot {
   const exercises = session.items.map((it) => toWatchCard(it, session));

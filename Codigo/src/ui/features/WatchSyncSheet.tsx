@@ -56,6 +56,8 @@ export function WatchSyncSheet({
   onClose,
 }: WatchSyncSheetProps) {
   const [tab, setTab] = useState<'live' | 'export'>('live');
+  const canExport =
+    snapshot.editable && !snapshot.closed && snapshot.exercises.some((e) => e.done.length < e.target_sets);
   const intervalsText = buildIntervalsText(snapshot);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -284,28 +286,30 @@ export function WatchSyncSheet({
                 <Radio size={14} /> Sincronizar tarjeta con el reloj ahora
               </Button>
 
-              <div className="grid grid-cols-2 gap-2">
-                <a
-                  href={`/api/watch?format=fit&date=${encodeURIComponent(snapshot.date)}&day=${encodeURIComponent(snapshot.day_key)}`}
-                  download
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-border)]"
-                >
-                  <Download size={14} className="text-[var(--accent)]" /> Bajar .FIT
-                </a>
+              {canExport && (
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={`/api/watch?format=fit&date=${encodeURIComponent(snapshot.date)}&day=${encodeURIComponent(snapshot.day_key)}`}
+                    download
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-border)]"
+                  >
+                    <Download size={14} className="text-[var(--accent)]" /> Bajar .FIT
+                  </a>
 
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!intervalsText) return;
-                    await navigator.clipboard.writeText(intervalsText);
-                    setCopied(true);
-                  }}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-border)] cursor-pointer"
-                >
-                  {copied ? <Check size={14} className="text-[var(--accent)]" /> : <Copy size={14} />}
-                  {copied ? 'Copiado' : 'Intervals.icu'}
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!intervalsText) return;
+                      await navigator.clipboard.writeText(intervalsText);
+                      setCopied(true);
+                    }}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-border)] cursor-pointer"
+                  >
+                    {copied ? <Check size={14} className="text-[var(--accent)]" /> : <Copy size={14} />}
+                    {copied ? 'Copiado' : 'Intervals.icu'}
+                  </button>
+                </div>
+              )}
 
               {bleHeartRateSupported() && (
                 <Button full size="sm" variant="ghost" loading={bleBusy} onClick={() => void connectBle()}>

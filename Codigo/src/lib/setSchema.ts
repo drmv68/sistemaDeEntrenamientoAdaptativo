@@ -13,6 +13,7 @@ export const SetSchema = z.object({
   tech: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
   hr_avg: z.number().int().min(30).max(240).optional(),
   hr_peak: z.number().int().min(30).max(240).optional(),
-  source: z.enum(['web', 'watch', 'watch_import']).optional(),
+  confirmed: z.literal(true).optional(),
+  source: z.enum(['web', 'watch']).optional(),
   done_at: z.iso.datetime({ offset: true }),
 });

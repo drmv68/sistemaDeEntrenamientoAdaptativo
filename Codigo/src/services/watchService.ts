@@ -12,6 +12,25 @@ import { sessionService } from '@/services/sessionService';
 import { userRepo } from '@/services/userRepo';
 import type { WatchEvent, WatchImportSummary, WatchPrefs, WatchSessionSnapshot } from '@/types/contracts';
 
+type SetEvent = Extract<WatchEvent, { type: 'set' }>;
+function watchMeasurement(userId: string, ev: SetEvent) {
+  if (sessionKey(userId, ev) !== ev.session_id)
+    throw new AppError('wrong_session', 'Revisa el turno del reloj.', 409);
+  if (
+    !ev.confirmed ||
+    (!ev.set.revision &&
+      new Date(Date.parse(ev.set.done_at) - 18000000).toISOString().slice(0, 10) !== ev.date)
+  )
+    throw new AppError('unverified', 'Confirma la serie y revisa la fecha del reloj.', 400);
+  return {
+    ...ev.set,
+    source: 'watch' as const,
+    event_id: ev.event_id,
+    device_id: ev.device_id,
+    effort_reported: ev.set.effort_reported ?? false,
+  };
+}
+
 const DEFAULT_WATCH_PREFS: WatchPrefs = {
   platform: 'apple',
   auto_sync: true,
@@ -32,6 +51,12 @@ export const watchService = {
 
   async exportFit(userId: string, opts?: { date?: string; dayKey?: string }) {
     const { snapshot } = await this.getState(userId, opts);
+    if (
+      !snapshot.editable ||
+      snapshot.closed ||
+      !snapshot.exercises.some((e) => e.done.length < e.target_sets)
+    )
+      throw new AppError('finished', 'No quedan series pendientes para exportar.', 409);
     const bytes = buildFitWorkout(snapshot);
     return {
       filename: `gym-${snapshot.date}-${snapshot.day_key}.fit`,
@@ -75,29 +100,48 @@ export const watchService = {
       case 'close':
         return sessionService.close(userId, { ...scope, revision: ev.revision });
       case 'set':
-        if (
-          !ev.confirmed ||
-          (!ev.set.revision &&
-            new Date(Date.parse(ev.set.done_at) - 18000000).toISOString().slice(0, 10) !== ev.date)
-        )
-          throw new AppError('unverified', 'Confirma la serie y revisa la fecha del reloj.', 400);
-        return sessionService.saveSet(userId, {
-          ...scope,
-          set: {
-            ...ev.set,
-            source: 'watch',
-            event_id: ev.event_id,
-            device_id: ev.device_id,
-            effort_reported: ev.set.effort_reported ?? false,
-          },
-        });
+        return sessionService.saveSet(userId, { ...scope, set: watchMeasurement(userId, ev) });
     }
   },
 
   async applyBatch(userId: string, events: readonly WatchEvent[]) {
     const blocked = new Set<string>(),
       receipts = [];
-    for (const ev of reconcileWatchEvents(events)) {
+    const ordered = reconcileWatchEvents(events);
+    for (let i = 0; i < ordered.length; i++) {
+      const ev = ordered[i]!;
+      // Agrupar únicamente altas contiguas. Si cambió una posición, resolver cada una por separado.
+      if (ev.type === 'set' && !ev.set.revision) {
+        const group = [ev];
+        for (const next of ordered.slice(i + 1, i + 20)) {
+          if (
+            next.type !== 'set' ||
+            next.set.revision ||
+            next.session_id !== ev.session_id ||
+            next.device_id !== ev.device_id ||
+            next.set.ex_id !== ev.set.ex_id ||
+            next.set.set_idx !== ev.set.set_idx + group.length
+          )
+            break;
+          group.push(next);
+        }
+        if (group.length > 1) {
+          try {
+            const [head, ...following] = group.map((entry) => watchMeasurement(userId, entry));
+            await sessionService.saveSet(
+              userId,
+              { day_key: ev.day_key, date: ev.date, run_id: ev.run_id, set: head! },
+              following,
+            );
+            for (const { session_id, event_id, device_id } of group)
+              receipts.push({ session_id, event_id, device_id, ok: true });
+            i += group.length - 1;
+            continue;
+          } catch (error) {
+            if (!(error instanceof AppError) || error.status >= 500) throw error;
+          }
+        }
+      }
       const ref = { event_id: ev.event_id, session_id: ev.session_id, device_id: ev.device_id };
       try {
         if (blocked.has(ev.session_id) && ev.type === 'close')
