@@ -120,7 +120,7 @@ export const userRepo = {
 
   async getLogs(
     userId: string,
-    opts?: { offset?: number; from?: string; date?: string; limit?: number },
+    opts?: { offset?: number; dates?: string[]; from?: string; date?: string; limit?: number },
   ): Promise<SessionLog[]> {
     const db = getSupabase();
     let q = db
@@ -130,6 +130,7 @@ export const userRepo = {
       .order('session_date', { ascending: false })
       .order('id');
     if (opts?.offset !== undefined) q = q.range(opts.offset, opts.offset + 249);
+    if (opts?.dates) q = q.in('session_date', opts.dates);
     if (opts?.date) q = q.eq('session_date', opts.date);
     if (opts?.from) q = q.gte('session_date', opts.from);
     if (opts?.limit) q = q.limit(opts.limit);

@@ -1,4 +1,5 @@
 import 'server-only';
+import { SAMPLES_MAX } from '@/config/constants';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -421,6 +422,12 @@ export const planService = {
       level: user.level,
     });
     const mem = eng.fromTest(kg, reps, rir, todayBogota());
+    const previous = user.state_obj.e1rm_map[exId];
+    if (previous) {
+      mem.samples = [...previous.samples, ...mem.samples].slice(-SAMPLES_MAX);
+      mem.learned_rir = previous.learned_rir;
+      mem.last_pain = previous.last_pain;
+    }
     eng.dispose();
 
     await userRepo.saveState(userId, {

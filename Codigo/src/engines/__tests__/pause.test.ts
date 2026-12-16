@@ -53,7 +53,7 @@ it('distingue el esfuerzo de la primera y la última serie sin cambiar declaraci
   expect(seriesEfforts(sets, 0)).toEqual([1, 0.5, 0]);
   expect(memory.e1rm).toBeCloseTo(epley(40, 12, 1), 2);
   expect(seriesEfforts([{ ...sets[0]!, effort_reported: true }, ...sets.slice(1)], 0)).toEqual([2, 0.5, 0]);
-  expect(seriesEfforts([{ ...sets[0]!, kg: 45 }, ...sets.slice(1)], 0)).toEqual([0, 0, 0]);
+  expect(seriesEfforts([{ ...sets[0]!, kg: 45 }, ...sets.slice(1)], 0)).toEqual([0, 0.5, 0]); // Solo S2 y S3 comparten la carga final.
 });
 it('una carga redondeada nunca aumenta ni se queda igual por dolor 2 si hay un escalón inferior', () => {
   const predict = (kg: number) =>
@@ -173,4 +173,23 @@ it('usa la reserva calculada hasta 25 repeticiones y después prioriza el histor
     }).inferred_rir;
   expect(estimate(25)).toBeGreaterThan(0);
   expect(estimate(26)).toBe(0);
+});
+it('exige la reserva real del objetivo también en el segundo salto', () => {
+  const mem = {
+    ...memory,
+    last_kg: 100,
+    last_complete: true,
+    last_reps: [12, 12, 12],
+    last_rir: 2,
+    inferred_rir: 2,
+    e1rm: 145.95,
+    samples: Array.from({ length: 4 }, () => ({ date, e1rm: 145.95 })),
+  };
+  const result = new AdaptiveEngine({ today: date, goal: 'balance', level: 'avanzado' }).predict(
+    { ...item, rir: 0 },
+    mem,
+    100,
+    { step_kg: 2.5, is_deload: false, substitutes: [] },
+  );
+  expect(result).toMatchObject({ kg: 102.5, rir: 2, evidence: { required: 143.5, steps: 1 } });
 });

@@ -174,6 +174,10 @@ export interface CheckIn {
 
 export interface LogObj {
   deload?: boolean;
+  // Prescripción aplicada al comenzar. No recalcular tras un ajuste para la próxima visita.
+  targets?: Record<string, { plan: PlanItem; prediction: Prediction }>;
+  declined?: string[];
+  confirmed?: string[];
   retroactive?: boolean;
   merged?: boolean;
   source_day_keys?: string[];
@@ -183,7 +187,13 @@ export interface LogObj {
   reported?: boolean;
   pending_close?: boolean;
   receipt?: string;
-  prior?: { memory: Record<string, ExerciseMemory>; flag: boolean; until: string | null };
+  prior?: {
+    overrides?: Record<string, PlanOverrideEntry | null>;
+    goal?: PlanGoal;
+    memory: Record<string, ExerciseMemory>;
+    flag: boolean;
+    until: string | null;
+  };
   sets: SetLog[];
   checkin: CheckIn;
   body_kg?: number;

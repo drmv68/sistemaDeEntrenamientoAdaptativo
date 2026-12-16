@@ -186,3 +186,54 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(res.ok).toBe(false);
   });
 });
+
+describe('memoria por sesión', () => {
+  const date = '2026-12-14',
+    shift = { date, day_key: 'lun_am' },
+    ex_id = 'ext_triceps_overhead';
+  const set = {
+    id: 'a',
+    ex_id,
+    set_idx: 1,
+    kg: 25,
+    reps: 10,
+    rir: 2,
+    pain: 0 as const,
+    tech: 4 as const,
+    done_at: date + 'T15:00:00Z',
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T15:00Z'));
+    storedLogs = [];
+    savedState = structuredClone(mockUser.state_obj);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  it('un registro sin medición suma asistencia pero no aprende sus propias sugerencias', async () => {
+    await sessionService.completeRetroactive('dani', shift);
+    expect(savedState.e1rm_map).toEqual({});
+    expect(storedLogs[0]?.closed_at).toBeTruthy();
+  });
+  it('un segundo turno no elimina otras muestras del mismo día y corregir no duplica', async () => {
+    const { BaselineEngine } = await import('@/engines');
+    const m = new BaselineEngine(mockUser).fromTest(20, 10, 1, date);
+    savedState.e1rm_map[ex_id] = m;
+    await sessionService.saveSet('dani', { ...shift, set });
+    await sessionService.close('dani', shift);
+    await sessionService.saveSet('dani', { ...shift, set: { ...set, kg: 30 } });
+    expect(savedState.e1rm_map[ex_id]?.samples).toHaveLength(2);
+  });
+  it('no prolonga la descarga por levantar menos durante la misma', async () => {
+    const { BaselineEngine } = await import('@/engines');
+    const mem = new BaselineEngine(mockUser).fromTest(45, 12, 1, date);
+    savedState.e1rm_map[ex_id] = { ...mem, drops_in_row: 1 };
+    savedState.deload_flag = true;
+    savedState.deload_until = '2026-12-16';
+    await sessionService.saveSet('dani', { ...shift, set });
+    await sessionService.close('dani', shift);
+    expect(savedState.deload_until).toBe('2026-12-16');
+    expect(savedState.e1rm_map[ex_id]?.ewma).toBe(mem.ewma);
+  });
+});
