@@ -398,6 +398,7 @@ export const sessionService = {
       status: log?.status ?? null,
       editable: !log?.closed_at,
       closed: Boolean(summary),
+      closing_pending: Boolean(log?.log_obj.pending_close),
       summary,
       correctable: Boolean(
         log?.log_obj.prior &&
@@ -886,7 +887,7 @@ export const sessionService = {
       for (const [exId, sets] of byEx.entries()) {
         if (!isStrength(exId)) continue;
         const rawPrev = nextMap[exId];
-        const prev = rawPrev;
+        const prev = rawPrev ? { ...rawPrev } : undefined;
         if (isDeloadSession || (prev && prev.updated > date)) {
           // Conservar la señal de dolor sin aprender una caída por entrenar ligero.
           if (prev && isDeloadSession && prev.updated <= date)
@@ -918,7 +919,7 @@ export const sessionService = {
           if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) declined.add(exId);
         }
 
-        if (updated) {
+        if (updated && updated !== prev) {
           updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
           saveInferredEffort(sets, updated);
           nextMap[exId] = updated;
@@ -942,7 +943,10 @@ export const sessionService = {
               date,
             });
             if (adapted && JSON.stringify(adapted) !== JSON.stringify(original)) {
-              if ((adapted.sets ?? 0) > target.plan.sets) updated.stagnant_sessions = 0;
+              if ((adapted.sets ?? 0) > target.plan.sets) {
+                updated.stagnant_sessions = 0;
+                updated.last_boost = date;
+              }
               nextOverrides[ovKey] = adapted;
               overridesChanged = true;
             }

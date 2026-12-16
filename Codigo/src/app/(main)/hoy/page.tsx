@@ -448,10 +448,10 @@ export default function HoyPage() {
             <Button
               full
               size="lg"
-              disabled={doneSets === 0 || closing || !session.editable}
+              disabled={doneSets === 0 || closing || (!session.editable && !session.closing_pending)}
               onClick={() => void handleClose()}
             >
-              {closing ? 'Guardando...' : COPY.session.finish}
+              {closing ? 'Guardando...' : session.closing_pending ? 'Reintentar cierre' : COPY.session.finish}
             </Button>
           ) : undefined
         }

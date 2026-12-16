@@ -445,6 +445,7 @@ export const planService = {
       mem.samples = [...previous.samples, ...mem.samples].slice(-SAMPLES_MAX);
       mem.learned_rir = previous.learned_rir;
       mem.intervals = previous.intervals;
+      mem.last_boost = previous.last_boost;
       mem.last_pain = previous.last_pain;
     }
     eng.dispose();

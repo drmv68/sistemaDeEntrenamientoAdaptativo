@@ -162,6 +162,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       inferred_rir: inferred.inferred_rir,
       learned_rir: inferred.learned_rir,
       stagnant_sessions: stagnant,
+      last_boost: prev?.last_boost,
+      intervals: prev?.intervals,
       last_pain: maxPain,
       last_tech: minTech,
       drops_in_row: dropsInRow,
@@ -181,6 +183,9 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const profile = GOAL_PROFILES[goal];
     const targetRir = Math.max(item.rir, profile.rir_floor);
 
+    const lightSets =
+      is_deload && !ctx.scheduled ? Math.max(1, Math.round(item.sets * DELOAD_SET_FACTOR)) : item.sets;
+    const lightRir = targetRir + (is_deload && !ctx.scheduled ? DELOAD_RIR_PLUS : 0);
     const make = (
       action: PredictionAction,
       kg: number,
@@ -237,8 +242,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         'cut_pain',
         cutKg,
         item.rep_min,
-        item.sets,
-        Math.max(targetRir, 2),
+        lightSets,
+        Math.max(lightRir, 2),
         substitutes[0],
         'Molestia fuerte (nivel 3): bajamos el peso 10 % y recomendamos cambiar al sustituto.',
       );
@@ -256,8 +261,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         'consolidate',
         eqKg,
         lower > 0 ? saferReps : item.rep_min,
-        item.sets,
-        Math.max(targetRir, 2),
+        lightSets,
+        Math.max(lightRir, 2),
         undefined,
         lower > 0
           ? 'Molestia moderada. Se ha reducido la carga.'

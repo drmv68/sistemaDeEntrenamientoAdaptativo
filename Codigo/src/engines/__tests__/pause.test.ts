@@ -248,3 +248,49 @@ it('incluye las caídas y los cambios de peso, separa ejercicios y calcula la me
   expect(restStep(step).seconds).toBe(item.rest_s - 15);
   expect(restStep(step, { sleep_h: 4, energy: 1, pain: 0 }).seconds).toBe(item.rest_s + 20);
 });
+
+import { weeklySets } from '../VolumeMatrixEngine';
+import { ScheduleAdvisorEngine } from '../ScheduleAdvisorEngine';
+it('evita duplicar el volumen en un reintento y descarta cierres pendientes ajenos', () => {
+  const log = {
+    week_num: 1,
+    closed_at: date,
+    id: 'hoy',
+    log_obj: { sets, pending_close: true },
+  } as SessionLog;
+  expect(weeklySets([log, { ...log, id: 'otro' }], 1, 'hoy')).toEqual({ [item.ex_id]: 3 });
+  expect(weeklySets([log], 1)).toEqual({});
+});
+it('penaliza unir sobre un músculo saturado sin alterar las demás opciones', () => {
+  const plan = new ScheduleAdvisorEngine({
+    exercises: new Map(CATALOG_BY_ID),
+    high: ['triceps'],
+    intervalSec: 90,
+    shifts: [],
+    hasLateFatigue: false,
+  });
+  const day = (date: string, key: string, id: string) => ({
+    date,
+    turns: [{ key, label: key, started: false, items: [{ ...item, ex_id: id }] }],
+  });
+  const out = plan.compute({
+    week: [day(date, 'lun', 'prensa_45'), day('2026-12-18', 'vie', 'ext_triceps_overhead')],
+    from_date: date,
+    from_key: 'lun',
+  });
+  expect(out.candidates[0]?.modes.find((m) => m.mode === 'merge')).toMatchObject({
+    risk: 'high',
+    recommended: false,
+  });
+});
+it('conserva la espera de 14 días aunque cambie el turno del ejercicio', () => {
+  const result = new EffortInferenceEngine().adaptOverride({
+    goal: 'muscle',
+    date,
+    sets,
+    baseItem: item,
+    effectiveItem: item,
+    memory: { ...memory, last_boost: '2026-12-12', stagnant_sessions: 4 },
+  });
+  expect(result).toBeUndefined();
+});

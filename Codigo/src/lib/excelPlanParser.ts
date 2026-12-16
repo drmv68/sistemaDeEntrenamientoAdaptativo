@@ -41,7 +41,7 @@ export function explainExcel(e: ExcelError) {
     (field === '-' ? e.sheet : e.sheet + ' · fila ' + e.row + ' · columna ' + field) +
     ' — ' +
     e.msg +
-    (example ? ' Ejemplo válido de formato — ' + example + '.' : '')
+    (example ? ' Por ejemplo, escribe «' + example + '».' : '')
   );
 }
 

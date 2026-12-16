@@ -174,6 +174,6 @@ it('rechaza una reserva vacía sin confundirla con cero y respeta la fila físic
   };
   const err = parse('').errors[0]!;
   expect(err).toMatchObject({ row: 3, col: 'rir' });
-  expect(explainExcel(err)).toContain('Ejemplo');
+  expect(explainExcel(err)).toContain('«2»');
   expect(parse(0).ok).toBe(true);
 });

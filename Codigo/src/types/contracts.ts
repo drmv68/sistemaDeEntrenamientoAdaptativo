@@ -60,6 +60,7 @@ export interface ExerciseMemory {
   learned_rir?: number;
   intervals?: number[];
   stagnant_sessions?: number;
+  last_boost?: string;
   last_pain: number;
   last_tech: number;
   drops_in_row: number;
@@ -263,6 +264,7 @@ export interface SessionDTO {
   merged?: boolean;
   retroactive?: boolean;
   closed?: boolean;
+  closing_pending?: boolean;
   correctable?: boolean;
   checkin?: CheckIn;
   date: string;

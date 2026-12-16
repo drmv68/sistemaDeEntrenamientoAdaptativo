@@ -172,6 +172,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     // dolor <= 1, buena técnica, sin alerta de volumen alto, y estancamiento >= 2 sesiones
     if (
       profile.allow_volume_boost &&
+      (!memory.last_boost || weeksBetween(memory.last_boost, date) * 7 >= BOOST_COOLDOWN_DAYS) &&
       dailyState(checkin) !== 'protect' &&
       (!existing?.updated_at || weeksBetween(existing.updated_at, date) * 7 >= BOOST_COOLDOWN_DAYS) &&
       memory.last_complete !== false &&

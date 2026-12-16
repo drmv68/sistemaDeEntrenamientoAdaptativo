@@ -237,3 +237,41 @@ describe('memoria por sesión', () => {
     expect(savedState.e1rm_map[ex_id]?.ewma).toBe(mem.ewma);
   });
 });
+
+it('avisa solo si coinciden pérdida rápida y descenso repetido reciente del plan activo', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-30T16:00:00Z'));
+  try {
+    const date = '2026-12-30',
+      id = 'press_inclinado_30';
+    const { BaselineEngine } = await import('@/engines');
+    const m = new BaselineEngine(mockUser).fromTest(30, 10, 1, date);
+    m.samples = ['2026-12-14', '2026-12-21', date].map((date, i) => ({ date, e1rm: 60 - i * 4 }));
+    savedState = {
+      ...mockUser.state_obj,
+      active_goal: 'cut',
+      body_weights: m.samples.map(({ date }, i) => ({ date, kg: 82 - i * 2 })),
+      e1rm_map: { [id]: m },
+    };
+    storedLogs = m.samples.map(({ date }, i) => ({
+      id: String(i),
+      user_id: 'dani',
+      day_key: 'lun_am',
+      plan_id: vacPlan.id,
+      session_date: date,
+      week_num: i + 1,
+      closed_at: date,
+      status: 'solid',
+      log_obj: {
+        sets: [{ id: 's', ex_id: id, set_idx: 1, kg: 40, reps: 10, rir: 2, pain: 0, tech: 4, done_at: date }],
+        checkin: { sleep_h: 7, energy: 3, pain: 0 },
+        swaps: {},
+      },
+    }));
+    expect((await progressService.get('dani')).nutrition.performanceAlert).toContain('rendimiento');
+    storedLogs[1]!.log_obj.deload = true;
+    expect((await progressService.get('dani')).nutrition.performanceAlert).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
