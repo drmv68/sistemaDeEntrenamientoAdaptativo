@@ -2,9 +2,12 @@ import type { CheckIn, Prediction, SessionItemDTO } from '@/types/contracts';
 import { ReadinessEngine } from './ReadinessEngine';
 import { TECH_MIN_PROGRESS } from '@/config/constants';
 
+// El motor de recuperación es puro y no guarda datos entre usuarios.
+const readiness = new ReadinessEngine();
+
 export function dailyState(check?: CheckIn) {
   if (!check) return 'normal';
-  const { status } = new ReadinessEngine().compute({ checkin: check, perf: [] });
+  const { status } = readiness.compute({ checkin: check, perf: [] });
   if (check.pain >= 2 || check.sleep_h < 6 || check.energy <= 2 || status === 'tired') return 'protect';
   return status === 'fire' && check.pain === 0 ? 'push' : 'normal';
 }
@@ -26,6 +29,14 @@ export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, che
     };
   }
   if (mode === 'push' && tech >= TECH_MIN_PROGRESS && base.action === 'reps_up') {
+    if (basis.extraRep && base.reps < limit) {
+      return {
+        ...base,
+        reps: base.reps + 1,
+        reason_simple:
+          'Vienes en racha y superaste la meta con este peso. Prueba una repetición extra si mantienes la técnica.',
+      };
+    }
     return {
       ...base,
       reason_simple: 'Si mantienes la técnica, intenta llegar a ' + limit + ' repeticiones sin forzar.',

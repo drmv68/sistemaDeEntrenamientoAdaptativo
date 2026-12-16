@@ -1,7 +1,7 @@
 import 'server-only';
 import * as XLSX from 'xlsx';
 import { z } from 'zod';
-import { REST_MIN } from '@/config/constants';
+import { REST_DEFAULT, REST_MIN } from '@/config/constants';
 import { MUSCLE_IDS, MUSCLE_LABEL, isMuscleId } from '@/config/muscles';
 import { VolumeMatrixEngine } from '@/engines';
 import type { Exercise, MuscleId, Plan, PlanItem, Priority, Technique } from '@/types/contracts';
@@ -365,7 +365,7 @@ export function parseAndValidateExcel(
     const techRaw = (str(raw.tecnica) || 'normal') as Technique;
 
     if (!Number.isInteger(sets) || sets < 1 || sets > 8) {
-      errors.push({ sheet: 'RUTINA', row: rowNum, col: 'series', msg: 'series debe ser entre 1 y 8.' });
+      errors.push({ sheet: 'RUTINA', row: rowNum, col: 'series', msg: 'Escribe de 1 a 8 series. Por ejemplo, 3.' });
     }
     if (
       !Number.isInteger(repMin) ||
@@ -394,7 +394,7 @@ export function parseAndValidateExcel(
         sheet: 'RUTINA',
         row: rowNum,
         col: 'descanso_seg',
-        msg: 'descanso_seg debe ser >= 45 s.',
+        msg: 'Indica al menos 45 segundos de descanso. Por ejemplo, ' + (localExMap.get(exId)?.is_compound ? REST_DEFAULT.compound : REST_DEFAULT.isolation) + '.',
       });
     } else if (restS < REST_MIN) {
       warnings.push(`RUTINA fila ${rowNum}: descanso < ${REST_MIN} s puede reducir hipertrofia.`);
@@ -410,7 +410,7 @@ export function parseAndValidateExcel(
       rep_min: Number.isFinite(repMin) ? repMin : 8,
       rep_max: Number.isFinite(repMax) ? repMax : 12,
       rir: Number.isFinite(rir) ? rir : 2,
-      rest_s: Number.isFinite(restS) ? restS : 75,
+      rest_s: restS,
       tempo: str(raw.tempo) || null,
       technique: TECHNIQUES.has(techRaw) ? techRaw : 'normal',
     };

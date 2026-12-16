@@ -1,11 +1,11 @@
 'use client';
 import { readPref, writePref } from '@/lib/clientPrefs';
 
-import { CheckCircle2, ChevronDown, ChevronUp, Layers } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { CheckCircle2, ChevronDown, ChevronUp, ChevronRight, Layers } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MUSCLE_LABEL } from '@/config/muscles';
 import { unitFor } from '@/engines/units';
-import { deckMode, modes, openCard, revealCount, scrollStep, type DeckMode } from '@/lib/deck';
+import { deckMode, modes, openCard, nearTail, type DeckMode } from '@/lib/deck';
 import type { SessionItemDTO } from '@/types/contracts';
 import { useAccount } from '@/ui/Account';
 
@@ -119,8 +119,10 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
   const [count, setCount] = useState(0);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const spacerRef = useRef<HTMLDivElement>(null);
+  const lastChange = useRef(-Infinity);
+  const pile = useRef<HTMLDivElement>(null);
+  const [choosing, setChoosing] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const pending: { item: SessionItemDTO; number: number }[] = [];
   const completed: SessionItemDTO[] = [];
   items.forEach((item, index) => {
@@ -128,60 +130,87 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
     else pending.push({ item, number: index + 1 });
   });
   const size = pending.length;
+  const order = pending.map(({ item }) => item.original_ex_id + ':' + item.ex_id);
+  const [previousOrder, setPreviousOrder] = useState<string[]>(order);
+  if (order.length !== previousOrder.length || order.some((key, i) => previousOrder[i] !== key)) {
+    setPreviousOrder(order);
+    setCount(previousOrder.slice(0, count).filter((key) => order.includes(key)).length);
+    if (selected && !order.includes(selected)) setSelected(null);
+  }
   const revealed = mode === 'auto' && size > 0 ? Math.min(count, size) : 0;
 
   useEffect(() => {
-    if (mode !== 'auto' || !size) return;
+    if (mode !== 'auto' || !size || selected) return;
     let frame = 0;
-    let previous = -1;
-    const update = () => {
+    let previous = window.scrollY;
+    let anchor = previous;
+
+    const update = (now: number) => {
       frame = 0;
-      const next = revealCount(window.scrollY, size);
-      if (next !== previous) {
-        if (previous > 0 && next === 0) setSelected(null);
-        previous = next;
-        setCount(next);
-      }
+      const y = Math.max(0, window.scrollY);
+      const down = y > previous;
+      previous = y;
+      const group = pile.current;
+      if (!group || (now - lastChange.current < 215 && y > 0)) return;
+      const remaining = document.documentElement.scrollHeight - window.innerHeight - y;
+      if (!down) anchor = Math.min(anchor, y);
+      if (down && (y - anchor >= 24 || remaining <= 1)) {
+        const next = group.children[revealed];
+        if (!next || group.querySelector('input:focus,textarea:focus,select:focus')) return;
+        if (
+          !nearTail(
+            next.getBoundingClientRect().top,
+            group.getBoundingClientRect().bottom,
+            window.innerHeight,
+            remaining,
+          )
+        )
+          return;
+        setCount(revealed + 1);
+      } else if (!down && revealed) {
+        let keep = revealed;
+        while (keep > 0) {
+          const card = group.children[keep - 1];
+          if (
+            !card ||
+            card.querySelector(':focus-visible') ||
+            (y > 0 && card.getBoundingClientRect().top < window.innerHeight * 0.64)
+          )
+            break;
+          keep--;
+        }
+        if (keep === revealed) return;
+        setCount(keep);
+      } else return;
+      anchor = y;
+      lastChange.current = now;
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    schedule();
     window.addEventListener('scroll', schedule, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('scroll', schedule);
     };
-  }, [mode, size]);
+  }, [mode, size, revealed, selected]);
 
-  // Pista de scroll solo al final (debajo del botón de cierre), evitando huecos vacíos entre fichas y botones.
-  useLayoutEffect(() => {
-    const content = contentRef.current;
-    const spacer = spacerRef.current;
-    if (!spacer) return;
-    if (!content || mode !== 'auto' || !size) {
-      spacer.style.height = '0px';
-      return;
-    }
-    const measure = () => {
-      const contentBottom = content.getBoundingClientRect().bottom + window.scrollY;
-      const targetDocHeight = window.innerHeight + size * scrollStep + 24;
-      const needed = Math.max(0, Math.ceil(targetDocHeight - contentBottom));
-      spacer.style.height = needed + 'px';
+  useEffect(() => {
+    if (!choosing) return;
+    const dismiss = (e: PointerEvent) => {
+      if (!toggle.current?.parentElement?.contains(e.target as Node)) setChoosing(false);
     };
-    measure();
-    window.addEventListener('resize', measure);
-    return () => {
-      window.removeEventListener('resize', measure);
-      spacer.style.height = '0px';
-    };
-  }, [mode, size, revealed, selected, showCompleted, completed.length]);
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [choosing]);
 
   function choose(next: DeckMode) {
+    setChoosing(false);
+    toggle.current?.focus({ preventScroll: true });
     if (next === mode) return;
     setMode(next);
     setSelected(null);
-    setCount(next === 'auto' ? revealCount(window.scrollY, size) : 0);
+    setCount(0);
     try {
       writePref(preference, next);
     } catch {
@@ -190,34 +219,62 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
   }
 
   if (!items.length) return null;
-  const stackedPile =
-    size > 0 && ((mode === 'auto' && revealed === 0 && !selected) || (mode === 'stack' && !selected));
+  const stackedPile = mode !== 'list';
 
   return (
     <section className="space-y-3 [overflow-anchor:none]" aria-label="Ejercicios de hoy">
-      <div ref={contentRef} className="space-y-3">
+      <div className="space-y-3">
         {size > 0 && (
-          <div
-            role="group"
-            aria-label="Vista de ejercicios"
-            className="grid grid-cols-3 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1"
-          >
-            {(Object.keys(modes) as DeckMode[]).map((key) => (
+          <div className="flex items-center justify-between gap-1">
+            <span className={(choosing ? 'invisible ' : '') + 'text-xs text-[var(--muted)]'}>
+              {size} {size === 1 ? 'pendiente' : 'pendientes'}
+            </span>
+            <div
+              role="group"
+              aria-label="Vista de ejercicios"
+              onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+                  setChoosing(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setChoosing(false);
+                  toggle.current?.focus();
+                }
+              }}
+              className="relative"
+            >
               <button
                 type="button"
-                key={key}
-                aria-pressed={mode === key}
-                onClick={() => choose(key)}
-                className={
-                  'min-h-10 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer sm:text-xs ' +
-                  (mode === key
-                    ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-sm'
-                    : 'text-[var(--muted)] hover:text-[var(--text)]')
-                }
+                ref={toggle}
+                aria-expanded={choosing}
+                aria-label={'Cambiar vista · ' + modes[mode]}
+                onClick={() => setChoosing((v) => !v)}
+                className="flex h-11 cursor-pointer items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 text-xs font-medium text-[var(--accent)]"
               >
-                {modes[key]}
+                <Layers size={15} />
+                {!choosing && (mode === 'auto' ? 'Auto' : modes[mode])}
+                <ChevronRight size={14} className={choosing ? '' : 'rotate-180'} />
               </button>
-            ))}
+              {choosing && (
+                <div className="absolute right-full top-0 z-10 flex h-11 origin-right items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-1 shadow-lg">
+                  {(Object.keys(modes) as DeckMode[]).map((key) => (
+                    <button
+                      type="button"
+                      key={key}
+                      aria-pressed={mode === key}
+                      onClick={() => choose(key)}
+                      className={
+                        'h-10 cursor-pointer rounded-full px-1 text-[10px] min-[375px]:px-1.5 min-[375px]:text-[11px] font-semibold ' +
+                        (mode === key ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text)]')
+                      }
+                    >
+                      {modes[key]}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -243,15 +300,7 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
           </div>
         )}
 
-        {stackedPile && (
-          <p className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-[var(--muted)]">
-            <Layers size={12} className="text-[var(--accent)]" aria-hidden="true" />
-            {size} {size === 1 ? 'ficha agrupada' : 'fichas agrupadas'} ·{' '}
-            {mode === 'auto' ? 'desliza para desplegar o toca una' : 'toca una ficha para abrirla'}
-          </p>
-        )}
-
-        <div className={stackedPile ? 'space-y-1.5' : 'space-y-2.5'}>
+        <div ref={pile} className="space-y-2.5">
           {pending.map(({ item: it, number }, index) => {
             const key = it.original_ex_id + ':' + it.ex_id;
             const manual = selected === key && (mode === 'stack' || (mode === 'auto' && index >= revealed));
@@ -274,8 +323,6 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
 
         {footer && <div className="pt-1">{footer}</div>}
       </div>
-
-      <div ref={spacerRef} aria-hidden="true" />
     </section>
   );
 }

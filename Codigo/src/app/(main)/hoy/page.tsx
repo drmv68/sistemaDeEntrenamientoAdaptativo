@@ -48,11 +48,7 @@ export default function HoyPage() {
 
   useEffect(() => {
     if (!session?.day_key) return;
-    try {
-      writePref('gym.activeDay:' + id, session.day_key, true);
-    } catch {
-      /* Privado */
-    }
+    writePref('gym.activeDay:' + id, session.day_key, true);
   }, [session?.day_key, id]);
 
   // Solo consultamos festivos de Colombia (el clima fue eliminado para reducir ruido y tráfico)

@@ -35,7 +35,7 @@ La alerta de fatiga compara los dos primeros y los dos últimos ejercicios disti
 
 ## Verificación para retomar el proyecto
 
-- En Hoy, probar un turno con una sola ficha y otro con varias. Automático abre una ficha cada 95 px y recoge al subir. Apiladas abre una por toque. Desplegadas mantiene todas abiertas. La vista se recuerda por cuenta.
+- En Hoy, probar un turno con una sola ficha y otro con varias. Auto abre de una en una al acercarse al final de la pila, conserva las demás agrupadas y recoge al volver arriba. Apiladas abre una por toque. Desplegadas mantiene todas abiertas. La vista se recuerda por cuenta.
 - Probar ambas paletas. Editar peso y altura en el menú y sobre el mapa. Comprobar que cambiar solo la altura conserva el historial de peso y que registrar un peso anterior conserva el más reciente. La silueta es ilustrativa.
 - Revisar el resumen con 14 y 18 repeticiones al mismo peso. La fórmula amortigua la contribución a partir de 12. El CSV distingue el esfuerzo estimado y el tipo de sesión. Los turnos opcionales quedan fuera del porcentaje de adherencia.
 - Tras una nueva versión, cerrar todas las pestañas y volver a abrir con conexión. Cargar Hoy, desconectar la red y recargar. Comprobar tema, turno, registro y sincronización al recuperar la red. El servidor de desarrollo usa .next-dev y la compilación usa .next.
@@ -49,3 +49,9 @@ La alerta de fatiga compara los dos primeros y los dos últimos ejercicios disti
 - El reloj usa hasta doce intervalos por ejercicio. Tras cinco muestras válidas de 30 a 600 segundos, el cálculo descuenta 45 segundos estimados de ejecución y limita el ajuste normal a 15 segundos. En compuestos con recuperación baja añade entre 20 y 30 segundos al descanso prescrito. No hay lectura de sensores.
 - En definición, la alerta de rendimiento exige una pérdida semanal superior al 0,8 % y descensos sucesivos en un ejercicio compuesto o prioritario de las últimas cuatro semanas. Descarta registros tardíos sin celular, descargas y cierres pendientes.
 - No hay migración SQL. Las preferencias y los nuevos campos son opcionales en los objetos existentes. Los registros antiguos se conservan.
+
+## Rachas en hipertrofia
+
+- Con cuatro días de entrenamiento consecutivos y favorables en los diez días previos, el chequeo positivo de hoy permite proponer una repetición adicional al avance normal. Los descansos no interrumpen la racha. AM y PM cuentan como un solo día. Un cierre parcial, retroactivo, de descarga o sin chequeo interrumpe la racha.
+- Solo se aplica a un ejercicio normal sin ajustes de series o rango, con al menos dos series al peso previsto, todas por encima de la meta, uniformes, con técnica de 4 o más, sin dolor ni caída, y con reserva suficiente. Se respeta el máximo de repeticiones y la regla de subida de peso habitual. Las metas congeladas se conservan.
+- El registro de los últimos 24 turnos se construye desde los nuevos cierres. Corregir sustituye la entrada anterior. Cambiar de ciclo u objetivo reinicia la racha y conserva la memoria de fuerza. Son criterios configurados en el motor, sin estimaciones de probabilidad.
