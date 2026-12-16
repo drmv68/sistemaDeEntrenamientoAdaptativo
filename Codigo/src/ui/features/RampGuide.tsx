@@ -1,4 +1,6 @@
 'use client';
+import { readPref } from '@/lib/clientPrefs';
+
 import { Flame } from 'lucide-react';
 import { useState } from 'react';
 import type { SessionDTO } from '@/types/contracts';
@@ -38,7 +40,7 @@ export function RampGuide() {
     const first = cachedData<SessionDTO>('/api/session');
     let day: string | null = null;
     try {
-      day = sessionStorage.getItem('gym.activeDay:' + id);
+      day = readPref<string>('gym.activeDay:' + id, true);
     } catch {
       /* Privado */
     }

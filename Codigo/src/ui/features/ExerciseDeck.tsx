@@ -1,4 +1,6 @@
 'use client';
+import { readPref, writePref } from '@/lib/clientPrefs';
+
 import { CheckCircle2, ChevronDown, ChevronUp, Layers } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MUSCLE_LABEL } from '@/config/muscles';
@@ -40,11 +42,7 @@ function Slot({
   const last = item.done.at(-1);
   const kg = last?.kg ?? p.kg;
   const stackScale =
-    !open && grouped && tailDepth > 0
-      ? tailDepth === 1
-        ? 'scale-[0.988]'
-        : 'scale-[0.976]'
-      : '';
+    !open && grouped && tailDepth > 0 ? (tailDepth === 1 ? 'scale-[0.988]' : 'scale-[0.976]') : '';
   return (
     <div
       className={'relative min-h-[72px] transition-transform duration-200 ' + stackScale}
@@ -113,7 +111,7 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
   const preference = 'gym.deck:' + id;
   const [mode, setMode] = useState<DeckMode>(() => {
     try {
-      return deckMode(localStorage.getItem(preference));
+      return deckMode(readPref<string>(preference));
     } catch {
       return 'auto';
     }
@@ -185,7 +183,7 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
     setSelected(null);
     setCount(next === 'auto' ? revealCount(window.scrollY, size) : 0);
     try {
-      localStorage.setItem(preference, next);
+      writePref(preference, next);
     } catch {
       /* Modo privado */
     }
@@ -233,7 +231,8 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
             >
               <span className="inline-flex items-center gap-2">
                 <CheckCircle2 size={15} />
-                {completed.length} {completed.length === 1 ? 'ejercicio completado' : 'ejercicios completados'}
+                {completed.length}{' '}
+                {completed.length === 1 ? 'ejercicio completado' : 'ejercicios completados'}
               </span>
               <span className="inline-flex items-center gap-1 text-[11px]">
                 {showCompleted ? 'Ocultar' : 'Ver'}

@@ -58,7 +58,9 @@ export interface ExerciseMemory {
   last_rir: number;
   inferred_rir?: number;
   learned_rir?: number;
+  intervals?: number[];
   stagnant_sessions?: number;
+  last_boost?: string;
   last_pain: number;
   last_tech: number;
   drops_in_row: number;
@@ -67,6 +69,7 @@ export interface ExerciseMemory {
 }
 
 export interface UserState {
+  warmup?: import('@/lib/warmup').WarmupPrefs;
   revision?: string;
   run_id?: string;
   receipts?: string[];
@@ -174,6 +177,10 @@ export interface CheckIn {
 
 export interface LogObj {
   deload?: boolean;
+  // Prescripción aplicada al comenzar. No recalcular tras un ajuste para la próxima visita.
+  targets?: Record<string, { plan: PlanItem; prediction: Prediction }>;
+  declined?: string[];
+  confirmed?: string[];
   retroactive?: boolean;
   merged?: boolean;
   source_day_keys?: string[];
@@ -183,7 +190,13 @@ export interface LogObj {
   reported?: boolean;
   pending_close?: boolean;
   receipt?: string;
-  prior?: { memory: Record<string, ExerciseMemory>; flag: boolean; until: string | null };
+  prior?: {
+    overrides?: Record<string, PlanOverrideEntry | null>;
+    goal?: PlanGoal;
+    memory: Record<string, ExerciseMemory>;
+    flag: boolean;
+    until: string | null;
+  };
   sets: SetLog[];
   checkin: CheckIn;
   body_kg?: number;
@@ -217,6 +230,8 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  interval?: number | null;
+  basis?: { base: Prediction; lastKg: number; tech: number; limit: number };
   is_compound?: boolean;
   ex_id: string;
   original_ex_id: string;
@@ -240,6 +255,7 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  warmup?: import('@/lib/warmup').Warmup;
   optional_pm?: string;
   morning_checkin?: CheckIn;
   summary?: ReturnType<typeof import('@/engines/summary').weeklySummary> & { records?: string[] };
@@ -248,6 +264,7 @@ export interface SessionDTO {
   merged?: boolean;
   retroactive?: boolean;
   closed?: boolean;
+  closing_pending?: boolean;
   correctable?: boolean;
   checkin?: CheckIn;
   date: string;
@@ -285,6 +302,8 @@ export interface StrengthSeries {
 }
 
 export interface NutritionInsight {
+  rapidLoss?: boolean;
+  performanceAlert?: string;
   weekly_avg: { week: number; kg: number }[];
   rate_kg_week: number | null;
   rate_pct_week?: number;

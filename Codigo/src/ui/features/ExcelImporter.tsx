@@ -143,7 +143,7 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
               : 'border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]'
           }`}
         >
-          <p>{status.text}</p>
+          <p className="whitespace-pre-line break-words">{status.text}</p>
           {status.warnings && status.warnings.length > 0 && (
             <ul className="mt-1 list-disc pl-4 text-[var(--gold)]">
               {status.warnings.slice(0, 4).map((w, i) => (

@@ -30,7 +30,9 @@ export const GET = withErrors(async (req: Request) => {
         .replace(/^([=+@\s-])/, "'$1")
         .replaceAll('"', '""') +
       '"';
-    const lines = ['Fecha,Programa,Turno,Ejercicio,Serie,kg,Cantidad,Unidad,RIR,Origen RIR,Modo'];
+    const lines = [
+      'Fecha,Programa,Turno,Ejercicio,Serie,kg,Cantidad,Unidad,RIR,Origen RIR,Modo,Origen de la carga',
+    ];
     for (let offset = 0; ; offset += 250) {
       const logs = await userRepo.getLogs(userId, { offset });
       for (const l of logs)
@@ -48,6 +50,9 @@ export const GET = withErrors(async (req: Request) => {
               s.effort_reported ? s.rir : (s.inferred_rir ?? s.rir),
               s.effort_reported ? 'declarado' : s.inferred_rir !== undefined ? 'inferido' : 'objetivo',
               l.log_obj.merged ? 'unida' : l.log_obj.retroactive ? 'sin_celular' : 'en_vivo',
+              l.log_obj.retroactive && !l.log_obj.confirmed?.includes(s.ex_id)
+                ? 'sin confirmar'
+                : 'registrada',
             ]
               .map(escape)
               .join(','),

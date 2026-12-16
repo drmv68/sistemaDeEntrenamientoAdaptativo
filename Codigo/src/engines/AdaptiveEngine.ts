@@ -50,18 +50,24 @@ export interface AdaptiveInput {
 export function seriesEfforts(sets: readonly SetLog[], inferredLast: number) {
   const last = sets.at(-1);
   if (!last) return [];
-  const constant = sets.every((s) => s.kg === last.kg);
+  let start = sets.length - 1;
+  while (start > 0 && sets[start - 1]!.kg === last.kg) start--;
   const base = last.effort_reported ? last.rir : inferredLast;
   return sets.map((s, i) =>
     s.effort_reported
       ? s.rir
-      : constant && s.reps > last.reps
+      : i >= start && s.reps > last.reps
         ? clamp(base + 0.5 * (sets.length - 1 - i), 0, 4)
         : base,
   );
 }
 
 export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Prediction> {
+  readonly effort = new EffortInferenceEngine();
+  override dispose() {
+    this.effort.dispose();
+    super.dispose();
+  }
   compute(input: AdaptiveInput): Prediction {
     return this.predict(input.item, input.memory, input.baselineKg, {
       is_deload: input.is_deload,
@@ -86,7 +92,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const last = valid[valid.length - 1]!;
 
     // Inferencia matemática automática de RIR cuando el usuario no declaró esfuerzo manual
-    const effortEng = new EffortInferenceEngine();
+
     const syntheticItem: PlanItem = planItem ?? {
       order: 1,
       ex_id: last.ex_id,
@@ -98,8 +104,14 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       tempo: null,
       technique,
     };
-    const inferred = effortEng.compute({ sets: valid, prev, item: syntheticItem });
-    effortEng.dispose();
+    const inferred = this.effort.compute({
+      sets: valid,
+      prev,
+      item: {
+        ...syntheticItem,
+        rir: Math.max(syntheticItem.rir, GOAL_PROFILES[this.cfg.goal ?? 'muscle'].rir_floor),
+      },
+    });
 
     const efforts = seriesEfforts(valid, inferred.inferred_rir);
     const sessionE1rm = Math.max(...valid.map((s, i) => epley(s.kg, s.reps, efforts[i])));
@@ -150,6 +162,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       inferred_rir: inferred.inferred_rir,
       learned_rir: inferred.learned_rir,
       stagnant_sessions: stagnant,
+      last_boost: prev?.last_boost,
+      intervals: prev?.intervals,
       last_pain: maxPain,
       last_tech: minTech,
       drops_in_row: dropsInRow,
@@ -169,6 +183,9 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const profile = GOAL_PROFILES[goal];
     const targetRir = Math.max(item.rir, profile.rir_floor);
 
+    const lightSets =
+      is_deload && !ctx.scheduled ? Math.max(1, Math.round(item.sets * DELOAD_SET_FACTOR)) : item.sets;
+    const lightRir = targetRir + (is_deload && !ctx.scheduled ? DELOAD_RIR_PLUS : 0);
     const make = (
       action: PredictionAction,
       kg: number,
@@ -198,7 +215,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const pain = mem && mem.last_pain >= 0 && mem.last_pain <= 3 ? mem.last_pain : 0;
 
     // El Excel ya prescribe el volumen y esfuerzo de la semana ligera.
-    if (ctx.scheduled && (!mem || pain < PAIN_STOP))
+    if (ctx.scheduled && pain < PAIN_SHIFT_REPS)
       return make(
         'deload',
         mem?.last_kg && mem.last_reps.length ? Math.min(mem.last_kg, baselineKg) : baselineKg,
@@ -207,7 +224,15 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
 
     // 1. Sin historial previo -> estimación inicial (usa memoria global e1RM si existe de otro plan)
     if (!mem || mem.last_reps.length === 0) {
-      return make('new', baselineKg, item.rep_min);
+      return is_deload
+        ? make(
+            'deload',
+            baselineKg,
+            item.rep_min,
+            Math.max(1, Math.round(item.sets * DELOAD_SET_FACTOR)),
+            targetRir + DELOAD_RIR_PLUS,
+          )
+        : make('new', baselineKg, item.rep_min);
     }
 
     // 2. Dolor nivel 3 -> bajar 10% y recomendar sustituto (cuidado articular fuerte)
@@ -217,8 +242,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         'cut_pain',
         cutKg,
         item.rep_min,
-        item.sets,
-        Math.max(targetRir, 2),
+        lightSets,
+        Math.max(lightRir, 2),
         substitutes[0],
         'Molestia fuerte (nivel 3): bajamos el peso 10 % y recomendamos cambiar al sustituto.',
       );
@@ -236,8 +261,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         'consolidate',
         eqKg,
         lower > 0 ? saferReps : item.rep_min,
-        item.sets,
-        Math.max(targetRir, 2),
+        lightSets,
+        Math.max(lightRir, 2),
         undefined,
         lower > 0
           ? 'Molestia moderada. Se ha reducido la carga.'
@@ -266,7 +291,12 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       effectiveRir >= targetRir &&
       mem.last_tech >= TECH_MIN_PROGRESS
     ) {
-      const { kg, evidence } = nextLoad(mem, item, step_kg, this.cfg.level ?? 'novato');
+      const { kg, evidence } = nextLoad(
+        mem,
+        { ...item, rir: targetRir },
+        step_kg,
+        this.cfg.level ?? 'novato',
+      );
       return { ...make('up', kg, item.rep_min), evidence };
     }
 

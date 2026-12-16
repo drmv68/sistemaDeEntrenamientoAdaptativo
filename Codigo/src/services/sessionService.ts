@@ -1,11 +1,14 @@
 import 'server-only';
+import { warmupFor, mergeWarmup, type Warmup } from '@/lib/warmup';
+import { intervalsByExercise, medianInterval } from '@/engines/pacing';
+import { weeklySets } from '@/engines/VolumeMatrixEngine';
+import { dailyAdjustment } from '@/engines/daily';
 import { CHECKIN_DEFAULTS, DROP_TOLERANCE, EDIT_WINDOW_H, GOAL_PROFILES } from '@/config/constants';
 import type { MuscleId } from '@/config/muscles';
 import {
   AdaptiveEngine,
   seriesEfforts,
   BaselineEngine,
-  EffortInferenceEngine,
   PlainLanguageAdapter,
   ReadinessEngine,
   VolumeMatrixEngine,
@@ -226,7 +229,11 @@ function buildSessionItems(
   try {
     const out: SessionItemDTO[] = [];
     for (const baseItem of planItems) {
-      const { effective: item, adapted } = applyOverride(baseItem, turn.key, overrides?.overrides_obj);
+      const scheduled = plan.plan_obj.deload_weeks.includes(week);
+      const applied = applyOverride(baseItem, turn.key, isDeload ? undefined : overrides?.overrides_obj);
+      const adapted = applied.adapted;
+      const frozen = log?.log_obj.targets?.[baseItem.ex_id];
+      const item = frozen?.plan ?? applied.effective;
       const swappedId =
         log?.log_obj.swaps[item.ex_id] ??
         (user.state_obj.temporary?.date === date ? user.state_obj.temporary.swaps[item.ex_id] : undefined) ??
@@ -244,16 +251,30 @@ function buildSessionItems(
         target: { reps: item.rep_min, rir: goalRir },
         stepOverride: stepKg,
       });
-      const prediction = adaptive.predict(item, mem, baseRes.kg, {
-        scheduled: plan.plan_obj.deload_weeks.includes(week),
-        is_deload: isDeload,
-        step_kg: stepKg,
-        substitutes: ex.meta_obj.substitutes,
-      });
+      const basePrediction =
+        frozen?.prediction ??
+        adaptive.predict(item, mem, baseRes.kg, {
+          scheduled,
+          is_deload: isDeload,
+          step_kg: stepKg,
+          substitutes: ex.meta_obj.substitutes,
+        });
 
-      if (baseRes.source === 'transfer' && prediction.action === 'new')
-        prediction.reason_simple =
+      if (!frozen && baseRes.source === 'transfer' && basePrediction.action === 'new')
+        basePrediction.reason_simple =
           'Estimación basada en tus ejercicios similares. Ajusta el peso si hace falta.';
+      const basis =
+        !frozen && !isDeload && mem && (basePrediction.action === 'up' || basePrediction.action === 'reps_up')
+          ? {
+              base: basePrediction,
+              lastKg: mem.last_kg,
+              tech: mem.last_pain === 0 && mem.last_complete !== false ? mem.last_tech : 0,
+              limit: item.rep_max,
+            }
+          : undefined;
+      const prediction = basis
+        ? dailyAdjustment(basis, log?.log_obj.reported ? log.log_obj.checkin : undefined)
+        : basePrediction;
       const done = (log?.log_obj.sets ?? [])
         .filter((s) => s.ex_id === ex.id)
         .sort((a, b) => a.set_idx - b.set_idx);
@@ -264,15 +285,17 @@ function buildSessionItems(
         name: ex.name,
         is_compound: ex.is_compound,
         chip: primaryMuscle(ex),
+        interval: medianInterval(mem?.intervals ?? []),
         plan: item,
         prediction,
+        basis,
         step_kg: stepKg,
         layer1: {
           tip: PlainLanguageAdapter.layer1(item, ex),
           ...(ex.meta_obj.media_query ? { media_query: ex.meta_obj.media_query } : {}),
         },
         layer2: {
-          ...PlainLanguageAdapter.layer2(item, ex, mem),
+          ...PlainLanguageAdapter.layer2({ ...item, rir: prediction.rir }, ex, mem),
           e1rm: mem?.e1rm ?? null,
         },
         substitutes: [...new Set([item.ex_id, ...(exercises.get(item.ex_id)?.meta_obj.substitutes ?? [])])]
@@ -328,7 +351,7 @@ export const sessionService = {
     const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
 
     const [logs, exercises] = await Promise.all([
-      userRepo.getLogs(userId, { date }),
+      userRepo.getLogs(userId, { dates: [date, addDays(date, -7)] }),
       userRepo.getExercises(),
     ]);
 
@@ -338,7 +361,7 @@ export const sessionService = {
     const summary =
       log?.closed_at && !log.log_obj.pending_close
         ? {
-            ...weeklySummary(log, await userRepo.getLogs(userId, { date: addDays(date, -7) })),
+            ...weeklySummary(log, logs),
             records: log.log_obj.records,
           }
         : undefined;
@@ -370,10 +393,12 @@ export const sessionService = {
       merged: turn.merged,
       retroactive: Boolean(log?.log_obj.retroactive),
       optional_pm,
+      warmup: warmupFor(user.state_obj.warmup, dayKey, date, user.state_obj.run_id ?? plan.id),
       morning_checkin: morning?.log_obj.checkin,
       status: log?.status ?? null,
       editable: !log?.closed_at,
       closed: Boolean(summary),
+      closing_pending: Boolean(log?.log_obj.pending_close),
       summary,
       correctable: Boolean(
         log?.log_obj.prior &&
@@ -387,6 +412,18 @@ export const sessionService = {
       extras: {},
       plan_finished: false,
     };
+  },
+
+  async saveWarmup(userId: string, input: { date: string; day_key: string; run_id: string; change: Warmup }) {
+    const { user, plan } = await loadActiveContext(userId, input.date, input.day_key);
+    if ((user.state_obj.run_id ?? plan.id) !== input.run_id)
+      throw new AppError('changed_plan', 'El calentamiento era de otro ciclo.', 409);
+    const state = user.state_obj;
+    await userRepo.saveState(userId, {
+      ...state,
+      warmup: mergeWarmup(state, input.day_key, input.date, input.run_id, input.change),
+    });
+    return { saved: true };
   },
 
   async saveSet(
@@ -458,6 +495,10 @@ export const sessionService = {
         ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
         run_id: user.state_obj.run_id,
         sets: nextSets,
+        targets: {
+          ...existing?.log_obj.targets,
+          [item.original_ex_id]: { plan: item.plan, prediction: item.prediction },
+        },
         checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
         ...(existing?.log_obj.body_kg !== undefined ? { body_kg: existing.log_obj.body_kg } : {}),
         swaps: { ...existing?.log_obj.swaps, [item.original_ex_id]: item.ex_id },
@@ -483,7 +524,11 @@ export const sessionService = {
     }
     await userRepo.upsertLog({
       ...log,
-      log_obj: { ...log.log_obj, sets: log.log_obj.sets.filter((s) => s.id !== target.id) },
+      log_obj: {
+        ...log.log_obj,
+        targets: log.log_obj.sets.length === 1 ? undefined : log.log_obj.targets,
+        sets: log.log_obj.sets.filter((s) => s.id !== target.id),
+      },
     });
     return { ok: true };
   },
@@ -506,6 +551,8 @@ export const sessionService = {
       throw new AppError('edit_locked', 'La sesión ya está cerrada.', 403);
     }
 
+    if (existing?.log_obj.sets.length)
+      throw new AppError('started', 'Ya empezaste el turno. Se conserva tu evaluación inicial.', 409);
     const readiness = new ReadinessEngine();
     const { status } = readiness.compute({ checkin: input.checkin, perf: [] });
     readiness.dispose();
@@ -573,6 +620,8 @@ export const sessionService = {
     const existing = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
     );
+    if (existing?.log_obj.sets.length && !existing.closed_at)
+      throw new AppError('started', 'Ya registraste series. Termina ese turno desde Hoy.', 409);
     if (existing?.closed_at) {
       throw new AppError('already_closed', 'Esa sesión ya fue completada.', 409);
     }
@@ -628,10 +677,17 @@ export const sessionService = {
           sets.push(s);
         }
 
-        if (isStrength(item.ex_id) && kg > 0) {
+        // Los valores sugeridos no son mediciones. Nunca sustituir una sesión posterior.
+        if (
+          adj &&
+          !isDeload &&
+          isStrength(item.ex_id) &&
+          kg > 0 &&
+          (!nextMap[item.ex_id] || nextMap[item.ex_id]!.updated < date)
+        ) {
           const prev = nextMap[item.ex_id];
           const updated = adaptive.updateMemory(
-            prev ? { ...prev, samples: prev.samples.filter((s) => s.date !== date) } : undefined,
+            prev,
             exSets,
             date,
             item.prediction.sets,
@@ -669,6 +725,7 @@ export const sessionService = {
       log_obj: {
         ...existing?.log_obj,
         retroactive: true,
+        confirmed: [...adjMap.keys()],
         ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
         run_id: user.state_obj.run_id,
         deload: isDeload,
@@ -699,7 +756,7 @@ export const sessionService = {
     const date = input.date ?? todayBogota();
     const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
       loadActiveContext(userId, date, input.day_key),
-      userRepo.getLogs(userId, { from: addDays(date, -6) }),
+      userRepo.getLogs(userId, { from: mondayOfWeek(date) }),
       userRepo.getExercises(),
     ]);
     if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
@@ -748,7 +805,9 @@ export const sessionService = {
       byEx.set(s.ex_id, [...(byEx.get(s.ex_id) ?? []), s]);
     }
 
-    const prior = existing.log_obj.prior ?? {
+    const prior: NonNullable<SessionLog['log_obj']['prior']> = existing.log_obj.prior ?? {
+      overrides: {},
+      goal,
       memory: Object.fromEntries(Object.entries(user.state_obj.e1rm_map).filter(([id]) => byEx.has(id))),
       flag: user.state_obj.deload_flag,
       until: user.state_obj.deload_until,
@@ -765,7 +824,7 @@ export const sessionService = {
     }
     const adaptive = new AdaptiveEngine({ today: date, level: user.level, goal });
     const readiness = new ReadinessEngine();
-    const effortEng = new EffortInferenceEngine();
+    const effortEng = adaptive.effort;
 
     try {
       const exCatalog = catalog(plan, exercises);
@@ -798,18 +857,16 @@ export const sessionService = {
       });
       const nextMap: Record<string, ExerciseMemory> = { ...user.state_obj.e1rm_map };
       const perfSamples: ReadinessPerfSample[] = [];
-      let weekDrops = 0;
+      const declined = new Set<string>();
       const records: string[] = [];
 
       // Calcular alertas de volumen de esta semana para no recomendar +1 serie en zona roja
-      const weekSetsByEx: Record<string, number> = {};
-      for (const l of logs) {
-        if (l.week_num === week && belongs(l, user.state_obj)) {
-          for (const s of l.log_obj.sets) {
-            if (isStrength(s.ex_id)) weekSetsByEx[s.ex_id] = (weekSetsByEx[s.ex_id] ?? 0) + 1;
-          }
-        }
-      }
+      const weekSetsByEx = weeklySets(
+        logs.filter((l) => belongs(l, user.state_obj)),
+        week,
+        existing.id,
+      );
+      const cadence = intervalsByExercise(existing.log_obj.sets);
       const volEng = new VolumeMatrixEngine({
         exercises: [...exCatalog.values()],
         priority: plan.plan_obj.priority,
@@ -819,13 +876,24 @@ export const sessionService = {
 
       const nextOverrides: Record<string, PlanOverrideEntry> = { ...(overrides?.overrides_obj ?? {}) };
       let overridesChanged = false;
+      if (prior.goal === goal)
+        for (const [key, value] of Object.entries(prior.overrides ?? {})) {
+          if (nextOverrides[key]?.source === 'user') continue;
+          if (value) nextOverrides[key] = value;
+          else delete nextOverrides[key];
+          overridesChanged = true;
+        }
 
       for (const [exId, sets] of byEx.entries()) {
         if (!isStrength(exId)) continue;
         const rawPrev = nextMap[exId];
-        const prev = rawPrev
-          ? { ...rawPrev, samples: rawPrev.samples.filter((s) => s.date !== date) }
-          : undefined;
+        const prev = rawPrev ? { ...rawPrev } : undefined;
+        if (isDeloadSession || (prev && prev.updated > date)) {
+          // Conservar la señal de dolor sin aprender una caída por entrenar ligero.
+          if (prev && isDeloadSession && prev.updated <= date)
+            nextMap[exId] = { ...prev, last_pain: Math.max(prev.last_pain, ...sets.map((s) => s.pain)) };
+          continue;
+        }
 
         const target = targets.find((it) => it.ex_id === exId);
         const updated = adaptive.updateMemory(
@@ -834,7 +902,7 @@ export const sessionService = {
           date,
           target?.prediction.sets ?? Infinity,
           target?.plan.technique,
-          target?.plan,
+          target ? { ...target.plan, rir: target.prediction.rir } : undefined,
         );
         const sessionMax =
           updated?.e1rm ??
@@ -848,16 +916,21 @@ export const sessionService = {
             records.push(target?.name ?? exId);
           }
           perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
-          if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) weekDrops += 1;
+          if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) declined.add(exId);
         }
 
-        if (updated) {
+        if (updated && updated !== prev) {
+          updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
           saveInferredEffort(sets, updated);
           nextMap[exId] = updated;
           // Auto-adaptar sparse diff en user_plan_overrides (solo fuera de descarga y si existe en el plan)
           if (target && !isDeloadSession && !existing.log_obj.retroactive) {
             const baseItem = baseByOrigId.get(target.original_ex_id) ?? target.plan;
-            const ovKey = target.original_ex_id;
+            const ovKey = turn.key + ':' + target.original_ex_id;
+            const original = nextOverrides[ovKey] ?? nextOverrides[target.original_ex_id];
+            if (original?.source === 'user' || (prior.goal && prior.goal !== goal)) continue;
+            if (prior.overrides && !(ovKey in prior.overrides))
+              prior.overrides[ovKey] = nextOverrides[ovKey] ?? null;
             const adapted = effortEng.adaptOverride({
               goal,
               baseItem,
@@ -866,11 +939,14 @@ export const sessionService = {
               sets,
               checkin: existing.log_obj.reported ? existing.log_obj.checkin : undefined,
               volumeAlert: volAlerts.get(target.chip),
-              existing: nextOverrides[ovKey],
+              existing: original,
               date,
             });
-            if (adapted && JSON.stringify(adapted) !== JSON.stringify(nextOverrides[ovKey])) {
-              if ((adapted.sets ?? 0) > target.plan.sets) updated.stagnant_sessions = 0;
+            if (adapted && JSON.stringify(adapted) !== JSON.stringify(original)) {
+              if ((adapted.sets ?? 0) > target.plan.sets) {
+                updated.stagnant_sessions = 0;
+                updated.last_boost = date;
+              }
               nextOverrides[ovKey] = adapted;
               overridesChanged = true;
             }
@@ -878,40 +954,31 @@ export const sessionService = {
         }
       }
 
-      // Contabiliza caídas de otras sesiones cerradas esta misma semana
+      // Cada ejercicio cuenta una vez y contra su referencia al momento de entrenar.
+      const weekDrops = new Set(declined);
       for (const other of logs) {
         if (
-          !belongs(other, user.state_obj) ||
-          !other.closed_at ||
           other.id === existing.id ||
+          !belongs(other, user.state_obj) ||
           other.week_num !== week ||
-          other.plan_id !== plan.id
+          !other.closed_at ||
+          other.log_obj.pending_close ||
+          other.log_obj.deload ||
+          other.log_obj.retroactive
         )
           continue;
-        const otherByEx = new Map<string, SetLog[]>();
-        for (const s of other.log_obj.sets) {
-          otherByEx.set(s.ex_id, [...(otherByEx.get(s.ex_id) ?? []), s]);
-        }
-        for (const [exId, sets] of otherByEx.entries()) {
-          const mem = nextMap[exId];
-          const top = Math.max(
-            ...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.inferred_rir ?? s.rir)),
-            0,
-          );
-          if (mem && top > 0 && top < mem.ewma * DROP_TOLERANCE) weekDrops += 1;
-        }
+        for (const id of other.log_obj.declined ?? []) weekDrops.add(id);
       }
-
       const { status } = readiness.compute({
         checkin: existing.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
         perf: perfSamples,
       });
 
       const triggerDeload =
-        !plan.plan_obj.deload_weeks.includes(week) &&
+        !isDeloadSession &&
         adaptive.needsDeload(
           [...byEx.keys()].flatMap((id) => (nextMap[id] ? [nextMap[id]] : [])),
-          weekDrops,
+          weekDrops.size,
         );
 
       const expiredDeload = Boolean(user.state_obj.deload_until && date > user.state_obj.deload_until);
@@ -929,6 +996,7 @@ export const sessionService = {
               deload:
                 plan.plan_obj.deload_weeks.includes(week) ||
                 Boolean(prior.flag && (!prior.until || date <= prior.until)),
+              declined: [...declined],
               records,
               prior,
               receipt,
@@ -966,7 +1034,6 @@ export const sessionService = {
     } finally {
       adaptive.dispose();
       readiness.dispose();
-      effortEng.dispose();
     }
   },
 };

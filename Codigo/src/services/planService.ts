@@ -1,10 +1,12 @@
 import 'server-only';
+import { SAMPLES_MAX } from '@/config/constants';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { STEP_OPTIONS } from '@/config/constants';
 import { EXERCISE_CATALOG } from '@/config/exerciseCatalog';
-import { BaselineEngine, ScheduleAdvisorEngine } from '@/engines';
+import { weeklySets } from '@/engines/VolumeMatrixEngine';
+import { BaselineEngine, ScheduleAdvisorEngine, VolumeMatrixEngine } from '@/engines';
 import { fatigueSignals } from '@/engines/fatigue';
 import { trainingInsights } from '@/engines/insights';
 import { addDays } from '@/engines/math';
@@ -18,7 +20,7 @@ import {
   weekOf,
 } from '@/lib/calendar';
 import { belongs, catalog } from '@/lib/cycle';
-import { parseAndValidateExcel } from '@/lib/excelPlanParser';
+import { explainExcel, parseAndValidateExcel } from '@/lib/excelPlanParser';
 import { AppError } from '@/lib/http';
 import { getSupabase } from '@/lib/supabase';
 import { userRepo } from '@/services/userRepo';
@@ -134,13 +136,20 @@ export const planService = {
 
   async importExcel(buffer: Buffer): Promise<{ plan_id: string; warnings: string[] }> {
     const known = await userRepo.getExercises();
-    const parsed = parseAndValidateExcel(buffer, known);
+    let parsed;
+    try {
+      parsed = parseAndValidateExcel(buffer, known);
+    } catch {
+      throw new AppError(
+        'excel_invalid',
+        'No pudimos abrir el archivo. Guarda una copia en formato .xlsx y vuelve a intentarlo.',
+        422,
+      );
+    }
     if (!parsed.ok || !parsed.plan) {
       throw new AppError(
         'excel_invalid',
-        parsed.errors[0]
-          ? `${parsed.errors[0].sheet} fila ${parsed.errors[0].row}: ${parsed.errors[0].msg}`
-          : 'Excel inválido.',
+        parsed.errors.slice(0, 5).map(explainExcel).join('\n') || 'Revisa las hojas del archivo.',
         422,
       );
     }
@@ -290,7 +299,17 @@ export const planService = {
     const insights = trainingInsights(planLogs, 0);
     const lateFatigue = fatigueSignals(planLogs, plan.plan_obj.deload_weeks).length > 0;
 
+    const matrix = new VolumeMatrixEngine({
+      exercises: [...exMap.values()],
+      priority: plan.plan_obj.priority,
+    });
+    const high = matrix
+      .compute(weeklySets(planLogs, week))
+      .filter((v) => v.alert === 'high')
+      .map((v) => v.muscle);
+    matrix.dispose();
     const advisor = new ScheduleAdvisorEngine({
+      high,
       exercises: exMap,
       priority: plan.plan_obj.priority,
       intervalSec: insights.interval,
@@ -421,6 +440,14 @@ export const planService = {
       level: user.level,
     });
     const mem = eng.fromTest(kg, reps, rir, todayBogota());
+    const previous = user.state_obj.e1rm_map[exId];
+    if (previous) {
+      mem.samples = [...previous.samples, ...mem.samples].slice(-SAMPLES_MAX);
+      mem.learned_rir = previous.learned_rir;
+      mem.intervals = previous.intervals;
+      mem.last_boost = previous.last_boost;
+      mem.last_pain = previous.last_pain;
+    }
     eng.dispose();
 
     await userRepo.saveState(userId, {

@@ -1,3 +1,4 @@
+import { readPref, writePref } from '@/lib/clientPrefs';
 import { TIMEZONE } from '@/config/constants';
 
 export interface GeoPref {
@@ -38,9 +39,7 @@ export function greetingForHour(hour: number): string {
 export function readGeoPref(accountId: string): GeoPref {
   if (!accountId || typeof window === 'undefined') return { enabled: false };
   try {
-    const raw = localStorage.getItem(geoKey(accountId));
-    if (!raw) return { enabled: false };
-    const parsed = JSON.parse(raw) as GeoPref;
+    const parsed = readPref<GeoPref>(geoKey(accountId));
     return parsed && typeof parsed.enabled === 'boolean' ? parsed : { enabled: false };
   } catch {
     return { enabled: false };
@@ -50,7 +49,7 @@ export function readGeoPref(accountId: string): GeoPref {
 export function saveGeoPref(accountId: string, pref: GeoPref): void {
   if (!accountId || typeof window === 'undefined') return;
   try {
-    localStorage.setItem(geoKey(accountId), JSON.stringify(pref));
+    writePref(geoKey(accountId), pref);
   } catch {
     /* modo privado sin localStorage */
   }
@@ -59,7 +58,7 @@ export function saveGeoPref(accountId: string, pref: GeoPref): void {
 export function clearGeoPref(accountId: string): void {
   if (!accountId || typeof window === 'undefined') return;
   try {
-    localStorage.removeItem(geoKey(accountId));
+    writePref(geoKey(accountId), undefined);
   } catch {
     /* modo privado */
   }
@@ -98,7 +97,11 @@ export function requestLocationGreeting(accountId: string): Promise<GeoPref> {
   });
 }
 
-export function resolveGreeting(name: string, pref?: GeoPref, now = new Date()): {
+export function resolveGreeting(
+  name: string,
+  pref?: GeoPref,
+  now = new Date(),
+): {
   phrase: string;
   zoneLabel: string;
   personalized: boolean;

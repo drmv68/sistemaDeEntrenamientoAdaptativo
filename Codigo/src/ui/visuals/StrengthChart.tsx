@@ -74,7 +74,8 @@ export function StrengthChart({ series }: StrengthChartProps) {
           )}
           tech={() => (
             <p>
-              Fecha: {selPoint.date} · e1RM: {selPoint.e1rm} kg · Pendiente: {series.slope_week} kg/sem
+              Fecha: {selPoint.date} · Máximo estimado {selPoint.e1rm} kg · Cambio semanal {series.slope_week}{' '}
+              kg/sem
             </p>
           )}
         />

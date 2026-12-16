@@ -167,3 +167,18 @@ it('limpieza manual preserva los pendientes, las demás cuentas y los cambios de
   setAccount('AB');
   expect(reviewCount()).toBe(1);
 });
+
+import { discardNotice, nextNotice } from '@/lib/offlineQueue';
+it('informa la causa y descarta solo el aviso seleccionado para la cuenta', async () => {
+  queue(409);
+  await flush();
+  const n = nextNotice()!;
+  expect(n.message).toContain('Prueba');
+  window.localStorage.setItem(n.key + '2', n.raw!);
+  setAccount('AB');
+  discardNotice(n);
+  setAccount('A');
+  expect(reviewCount()).toBe(2);
+  discardNotice(n);
+  expect(reviewCount()).toBe(1);
+});

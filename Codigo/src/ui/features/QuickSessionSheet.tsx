@@ -48,7 +48,11 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
       for (const d of res.data) {
         for (const tr of d.turns) {
           if (tr.retroactive_eligible) {
-            list.push({ date: d.date, key: tr.key, label: `${d.date === session.date ? 'Hoy' : d.date} · ${tr.label}` });
+            list.push({
+              date: d.date,
+              key: tr.key,
+              label: `${d.date === session.date ? 'Hoy' : d.date} · ${tr.label}`,
+            });
           }
         }
       }
@@ -119,7 +123,8 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
               <div className="space-y-0.5">
                 <p className="text-sm font-semibold text-[var(--text)]">Ya entrené (sin celular)</p>
                 <p className="text-xs leading-relaxed text-[var(--muted)]">
-                  Guarda tu sesión en 1 toque o ajusta algún peso clave. Suma al mapa muscular y tu racha sin alterar tus tiempos reales.
+                  Guarda tu sesión en 1 toque o ajusta algún peso clave. Cuenta para tu racha. La app solo usa
+                  pesos confirmados para aprender.
                 </p>
               </div>
             </button>
@@ -136,9 +141,12 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
                 <ArrowLeftRight size={18} />
               </span>
               <div className="space-y-0.5">
-                <p className="text-sm font-semibold text-[var(--text)]">Hoy no puedo entrenar (mover turno)</p>
+                <p className="text-sm font-semibold text-[var(--text)]">
+                  Hoy no puedo entrenar (mover turno)
+                </p>
                 <p className="text-xs leading-relaxed text-[var(--muted)]">
-                  Pasa esta rutina a un día libre, intercámbiala con otro día o arma doble jornada con ayuda del asesor.
+                  Pasa esta rutina a un día libre, intercámbiala con otro día o arma doble jornada con ayuda
+                  del asesor.
                 </p>
               </div>
             </button>
@@ -147,7 +155,7 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
           <div className="space-y-4">
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-1.5 text-[var(--muted)]">
-                <Smartphone size={13} /> Registro retroactivo seguro
+                <Smartphone size={13} /> Registrar un turno pasado
               </span>
               <button
                 type="button"
@@ -230,9 +238,7 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
                           value={cur.kg}
                           step={it.step_kg}
                           unit="kg"
-                          onChange={(kg) =>
-                            setEdits((prev) => ({ ...prev, [it.ex_id]: { ...cur, kg } }))
-                          }
+                          onChange={(kg) => setEdits((prev) => ({ ...prev, [it.ex_id]: { ...cur, kg } }))}
                         />
                         <NumberStepper
                           label="Reps"
@@ -240,9 +246,7 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
                           step={1}
                           min={1}
                           max={100}
-                          onChange={(reps) =>
-                            setEdits((prev) => ({ ...prev, [it.ex_id]: { ...cur, reps } }))
-                          }
+                          onChange={(reps) => setEdits((prev) => ({ ...prev, [it.ex_id]: { ...cur, reps } }))}
                         />
                       </div>
                     </div>

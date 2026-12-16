@@ -67,6 +67,13 @@ export class NutritionEngine extends BaseEngine<Record<string, never>, Nutrition
             (kcal_adjust > 0 ? '+' : '') +
             kcal_adjust +
             ' kcal al día.');
-    return { weekly_avg, rate_kg_week: rate, rate_pct_week: trend, kcal_adjust, message };
+    return {
+      weekly_avg,
+      rapidLoss: goal === 'cut' && pct < min - 1e-9,
+      rate_kg_week: rate,
+      rate_pct_week: trend,
+      kcal_adjust,
+      message,
+    };
   }
 }

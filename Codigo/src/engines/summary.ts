@@ -27,8 +27,12 @@ export function weeklySummary(log: SessionLog, history: SessionLog[]) {
       l.plan_id === log.plan_id &&
       l.log_obj.run_id === log.log_obj.run_id,
   );
-  const then = best(previous?.log_obj.sets ?? []);
-  const now = best(sets);
+  const measured = (l: SessionLog) =>
+    l.log_obj.retroactive
+      ? l.log_obj.sets.filter((s) => l.log_obj.confirmed?.includes(s.ex_id))
+      : l.log_obj.sets;
+  const then = best(previous ? measured(previous) : []);
+  const now = best(measured(log));
   const changes = Array.from(now).flatMap(([id, value]) => {
     const old = then.get(id);
     return old ? [(value / old - 1) * 100] : [];

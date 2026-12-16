@@ -22,9 +22,9 @@ export function warmup(kg: number, step: number) {
 export function recoveryLight(check?: CheckIn) {
   if (!check) return null;
   const reasons = [];
-  if (check.sleep_h < 7) reasons.push('sueño inferior a 7 h');
-  if (check.energy < 4) reasons.push('energía inferior a 4');
-  if (check.pain > 1) reasons.push('dolor superior a 1');
+  if (check.sleep_h < 7) reasons.push('Dormiste menos de 7 horas');
+  if (check.energy < 4) reasons.push('Energía algo baja');
+  if (check.pain > 1) reasons.push('Reportaste molestias');
   return { color: check.pain > 1 ? 'red' : reasons.length ? 'amber' : 'green', reasons };
 }
 

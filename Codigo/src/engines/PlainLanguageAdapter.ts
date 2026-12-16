@@ -10,6 +10,12 @@ const TECH_SIMPLE: Record<Technique, string> = {
 };
 
 export class PlainLanguageAdapter {
+  static reserve(n: number) {
+    if (n <= 0) return 'Sin repeticiones en reserva';
+    const count = Number.isInteger(n) ? String(n) : Math.floor(n) + '–' + Math.ceil(n);
+    return count + (n === 1 ? ' repetición' : ' repeticiones') + ' en reserva';
+  }
+
   static rir(n: number): string {
     if (n <= 0) return 'Hasta que no salga otra repetición limpia.';
     return `Para cuando sientas que te quedan ${n}.`;

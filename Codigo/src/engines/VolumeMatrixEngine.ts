@@ -1,3 +1,23 @@
+import { isStrength } from './units';
+import type { SessionLog } from '@/types/contracts';
+
+export function weeklySets(
+  logs: readonly SessionLog[],
+  week: number,
+  closingId?: string,
+  includeOpen = false,
+) {
+  const totals: Record<string, number> = {};
+  for (const log of logs) {
+    if (
+      log.week_num !== week ||
+      (log.id !== closingId && (log.log_obj.pending_close || (!includeOpen && !log.closed_at)))
+    )
+      continue;
+    for (const s of log.log_obj.sets) if (isStrength(s.ex_id)) totals[s.ex_id] = (totals[s.ex_id] ?? 0) + 1;
+  }
+  return totals;
+}
 import { DEFAULT_PRIORITY, INDIRECT_WEIGHT, VOLUME_TARGETS } from '@/config/constants';
 import { MUSCLE_IDS } from '@/config/muscles';
 import type { Exercise, MuscleId, MuscleVolume, Plan, Priority } from '@/types/contracts';
@@ -63,8 +83,7 @@ export class VolumeMatrixEngine extends BaseEngine<
       const frac = roundTo(d + INDIRECT_WEIGHT * ind, 0.1);
       const prio = priorityMap[muscle] ?? DEFAULT_PRIORITY;
       const target = VOLUME_TARGETS[prio];
-      const alert: MuscleVolume['alert'] =
-        frac < target.min ? 'low' : frac > target.alert ? 'high' : 'ok';
+      const alert: MuscleVolume['alert'] = frac < target.min ? 'low' : frac > target.alert ? 'high' : 'ok';
 
       return {
         muscle,

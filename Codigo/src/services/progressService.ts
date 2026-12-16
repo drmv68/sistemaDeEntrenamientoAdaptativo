@@ -1,4 +1,5 @@
 import 'server-only';
+import { weeklySets } from '@/engines/VolumeMatrixEngine';
 import { PROJECTION_WEEKS, STREAK_DAYS } from '@/config/constants';
 import { AdaptiveEngine, NutritionEngine, VolumeMatrixEngine, addDays } from '@/engines';
 import { fatigueSignals } from '@/engines/fatigue';
@@ -34,16 +35,12 @@ export const progressService = {
     const week = plan ? Math.min(plan.weeks_total, rawWeek) : rawWeek;
 
     // 1) Volumen semanal fraccional (series realizadas esta semana del plan activo)
-    const setsByEx: Record<string, number> = {};
-    for (const log of logs) {
-      if (log.week_num !== week) continue;
-      if (plan && !belongs(log, user.state_obj)) continue;
-      for (const s of log.log_obj.sets) {
-        if (!isStrength(s.ex_id)) continue;
-        setsByEx[s.ex_id] = (setsByEx[s.ex_id] ?? 0) + 1;
-      }
-    }
-
+    const setsByEx = weeklySets(
+      plan ? logs.filter((l) => belongs(l, user.state_obj)) : logs,
+      week,
+      undefined,
+      true,
+    );
     const volEngine = new VolumeMatrixEngine({
       exercises: Array.from(exercises.values()),
       priority: plan?.plan_obj.priority,
@@ -54,7 +51,7 @@ export const progressService = {
     // 2) Racha de los últimos 84 días
     const statusByDate = new Map<string, Readiness>();
     for (const log of logs) {
-      if (!log.status || !log.closed_at || log.session_date < fromDate) continue;
+      if (log.log_obj.pending_close || !log.status || !log.closed_at || log.session_date < fromDate) continue;
       const prev = statusByDate.get(log.session_date);
       if (!prev || STATUS_RANK[log.status] > STATUS_RANK[prev]) {
         statusByDate.set(log.session_date, log.status);
@@ -123,6 +120,39 @@ export const progressService = {
       scheduled,
       covered,
     } = attendance(plan, user.state_obj, planLogs, today);
+    if (nutrition.rapidLoss && plan) {
+      const recent = addDays(today, -27);
+      const measured = new Map<string, Set<string>>();
+      for (const l of planLogs) {
+        if (
+          !l.closed_at ||
+          l.log_obj.pending_close ||
+          l.log_obj.retroactive ||
+          l.log_obj.deload ||
+          l.session_date < recent ||
+          plan.plan_obj.deload_weeks.includes(l.week_num)
+        )
+          continue;
+        for (const s of l.log_obj.sets) {
+          if (!measured.has(s.ex_id)) measured.set(s.ex_id, new Set());
+          measured.get(s.ex_id)!.add(l.session_date);
+        }
+      }
+      const falling = strength.find((s) => {
+        const ex = exercises.get(s.ex_id);
+        const key =
+          ex?.is_compound ||
+          Object.entries(ex?.meta_obj.muscles ?? {}).some(
+            ([m, w]) => w === 1 && plan.plan_obj.priority[m as keyof typeof plan.plan_obj.priority] === 1,
+          );
+        return key && diagnose(s.points.filter((p) => measured.get(s.ex_id)?.has(p.date))).declining;
+      });
+      if (falling)
+        nutrition.performanceAlert =
+          'Estás perdiendo peso más rápido de lo previsto y bajó tu rendimiento en ' +
+          falling.name +
+          '. Revisa tu alimentación y descanso antes de cambiar las cargas.';
+    }
     return {
       profile: { weight_kg: user.weight_kg, height_cm: user.height_cm, level: user.level },
       insights: trainingInsights(planLogs, scheduled, covered),

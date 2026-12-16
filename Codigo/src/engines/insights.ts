@@ -2,7 +2,7 @@ import { coveredTurns } from './adherence';
 import type { ExerciseMemory, SessionLog } from '@/types/contracts';
 import { EWMA_ALPHA, SLOPE_WINDOW } from '@/config/constants';
 import { mean, roundTo, linearSlope, weeksBetween } from './math';
-import { isStrength } from './units';
+import { intervalsByExercise, medianInterval } from './pacing';
 
 type Samples = ExerciseMemory['samples'];
 function predict(series: Samples, date: string, trend: boolean) {
@@ -38,7 +38,7 @@ export function diagnose(samples: Samples) {
           : 'Baja';
   const tail = s.slice(-4).map((p) => p.e1rm);
   const stable = tail.length === 4 && Math.max(...tail) <= Math.min(...tail) * 1.02;
-  const declining = tail.length >= 3 && tail.at(-1)! < tail.at(-2)! && tail.at(-2)! < tail.at(-3)!;
+  const declining = !stable && tail.length >= 3 && tail.at(-1)! < tail.at(-2)! && tail.at(-2)! < tail.at(-3)!;
   return { mae, confidence, stable, declining, trend, count: s.length };
 }
 
@@ -55,16 +55,8 @@ export function trainingInsights(logs: SessionLog[], scheduled: number, covered?
   const intervals: number[] = [];
   for (const log of done) {
     if (log.log_obj.retroactive) continue;
-    const series = log.log_obj.sets.slice().sort((a, b) => Date.parse(a.done_at) - Date.parse(b.done_at));
-    series.forEach((s, i) => {
-      const prev = series[i - 1];
-      if (!prev || prev.ex_id !== s.ex_id || !isStrength(s.ex_id) || prev.kg !== s.kg || s.reps < prev.reps)
-        return;
-      const seconds = (Date.parse(s.done_at) - Date.parse(prev.done_at)) / 1000;
-      if (seconds >= 30 && seconds <= 600) intervals.push(seconds);
-    });
+    for (const list of intervalsByExercise(log.log_obj.sets).values()) intervals.push(...list);
   }
-  intervals.sort((a, b) => a - b);
   return {
     adherence: scheduled
       ? Math.min(100, Math.round((100 * (covered ?? done.flatMap(coveredTurns).length)) / scheduled))
@@ -72,6 +64,6 @@ export function trainingInsights(logs: SessionLog[], scheduled: number, covered?
     shifts,
     tired: done.slice(0, 5).filter((l) => l.status === 'tired').length,
     recent: Math.min(done.length, 5),
-    interval: intervals.length >= 5 ? Math.round(intervals[Math.floor(intervals.length / 2)]!) : null,
+    interval: medianInterval(intervals),
   };
 }

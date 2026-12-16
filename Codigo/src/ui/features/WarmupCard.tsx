@@ -1,4 +1,6 @@
 'use client';
+import { readPref, writePref } from '@/lib/clientPrefs';
+
 import { Check, Flame, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { dismissWarmup, warmupDay } from '@/lib/warmupStorage';
@@ -9,37 +11,36 @@ import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 
-export interface WarmupItem {
-  id: string;
-  ex_id?: string;
-  name: string;
-  sets: number;
-  note?: string;
-}
-
+import type { Warmup, WarmupItem } from '@/lib/warmup';
 const cfgKey = (accountId: string, dayKey: string) => `gym.warmup.cfg:${accountId}:${dayKey}`;
-function loadWarmupConfig(accountId: string, dayKey: string): WarmupItem[] {
-  if (typeof window === 'undefined' || !accountId) return DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x }));
-  try {
-    const raw = localStorage.getItem(cfgKey(accountId, dayKey));
-    if (!raw) return DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x }));
-    const parsed = JSON.parse(raw) as WarmupItem[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x }));
-  } catch {
-    return DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x }));
-  }
-}
-
 export interface WarmupCardProps {
+  warmup?: Warmup;
+  onChange: (patch: Warmup) => void;
+  run?: string;
   date: string;
   dayKey: string;
   doneSets: number;
   disabled?: boolean;
 }
 
-export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupCardProps) {
+export function WarmupCard({
+  warmup,
+  onChange,
+  run,
+  date,
+  dayKey,
+  doneSets,
+  disabled = false,
+}: WarmupCardProps) {
   const { id } = useAccount();
-  const [items, setItems] = useState<WarmupItem[]>(() => DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x })));
+  const [legacy] = useState(() => readPref<WarmupItem[]>(cfgKey(id, dayKey)));
+  const items =
+    warmup?.items ??
+    (Array.isArray(legacy) &&
+    legacy.length &&
+    legacy.every((x) => typeof x?.name === 'string' && typeof x.id === 'string' && Number.isInteger(x.sets))
+      ? legacy
+      : DEFAULT_WARMUP_ITEMS.map((x) => ({ ...x })));
   const [dismissedToday, setDismissedToday] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -52,16 +53,19 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
 
   useEffect(() => {
     const t = window.setTimeout(() => {
-      setItems(loadWarmupConfig(id, dayKey));
       if (location.hash === '#calentamiento') {
         setSheetOpen(true);
         history.replaceState(history.state, '', location.pathname + location.search);
       }
-      setDismissedToday(warmupDay(id, date).doneKeys.includes(dayKey));
+      setDismissedToday(
+        Boolean(warmup?.state) ||
+          warmupDay(id, date).doneKeys.includes((run ?? '') + ':' + dayKey) ||
+          warmupDay(id, date).doneKeys.includes(dayKey),
+      );
       setChecked({});
     }, 0);
     return () => window.clearTimeout(t);
-  }, [id, date, dayKey]);
+  }, [id, date, dayKey, run, warmup?.state]);
 
   useEffect(() => {
     const onOpen = () => setSheetOpen(true);
@@ -70,29 +74,21 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
   }, []);
 
   const persistItems = (next: WarmupItem[]) => {
-    setItems(next);
-    try {
-      localStorage.setItem(cfgKey(id, dayKey), JSON.stringify(next));
-    } catch {
-      /* modo privado */
-    }
+    writePref(cfgKey(id, dayKey), next);
+    onChange({ items: next });
   };
-
-  const dismissForToday = () => {
+  const dismissForToday = (state: 'done' | 'skipped') => {
     setDismissedToday(true);
     setSheetOpen(false);
-    try {
-      dismissWarmup(id, date, dayKey);
-    } catch {
-      /* modo privado */
-    }
+    dismissWarmup(id, date, (run ?? '') + ':' + dayKey);
+    onChange({ state, ...(!warmup?.items && Array.isArray(legacy) ? { items } : {}) });
   };
 
   // Se oculta automáticamente hoy si ya se omitió/completó O si inició la rutina (doneSets >= 1).
   // Al día siguiente (nueva fecha), vuelve a mostrarse limpio.
   const visibleCard = !disabled && !dismissedToday && doneSets === 0;
   const totalWarmupSets = items.reduce((sum, it) => sum + it.sets, 0);
-  const filteredCatalog = (catalog ?? []).filter(
+  const filteredCatalog = (items.length >= 20 ? [] : (catalog ?? [])).filter(
     (ex) =>
       (!search.trim() || ex.name.toLowerCase().includes(search.trim().toLowerCase())) &&
       !items.some((it) => it.ex_id === ex.id),
@@ -123,7 +119,7 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
             </button>
             <button
               type="button"
-              onClick={dismissForToday}
+              onClick={() => dismissForToday('skipped')}
               className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)] cursor-pointer"
             >
               Omitir
@@ -293,7 +289,7 @@ export function WarmupCard({ date, dayKey, doneSets, disabled = false }: WarmupC
 
           {!editing && (
             <div className="flex gap-2">
-              <Button full onClick={dismissForToday}>
+              <Button full onClick={() => dismissForToday('done')}>
                 Listo · Empezar rutina
               </Button>
             </div>
