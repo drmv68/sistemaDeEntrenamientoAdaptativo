@@ -2,7 +2,8 @@ import 'server-only';
 import { warmupFor, mergeWarmup, type Warmup } from '@/lib/warmup';
 import { intervalsByExercise, medianInterval } from '@/engines/pacing';
 import { weeklySets } from '@/engines/VolumeMatrixEngine';
-import { dailyAdjustment } from '@/engines/daily';
+import { strongRun, recordTurn, roomForExtra, turnEvidence } from '@/engines/streak';
+import { dailyAdjustment, dailyState } from '@/engines/daily';
 import { CHECKIN_DEFAULTS, DROP_TOLERANCE, EDIT_WINDOW_H, GOAL_PROFILES } from '@/config/constants';
 import type { MuscleId } from '@/config/muscles';
 import {
@@ -228,6 +229,8 @@ function buildSessionItems(
 
   try {
     const out: SessionItemDTO[] = [];
+    const recent =
+      goal === 'muscle' && !isDeload ? strongRun(user.state_obj.recentTraining, date) : undefined;
     for (const baseItem of planItems) {
       const scheduled = plan.plan_obj.deload_weeks.includes(week);
       const applied = applyOverride(baseItem, turn.key, isDeload ? undefined : overrides?.overrides_obj);
@@ -270,6 +273,11 @@ function buildSessionItems(
               lastKg: mem.last_kg,
               tech: mem.last_pain === 0 && mem.last_complete !== false ? mem.last_tech : 0,
               limit: item.rep_max,
+              extraRep:
+                item.technique === 'normal' &&
+                !adapted &&
+                !log?.log_obj.retroactive &&
+                roomForExtra(mem, basePrediction, recent?.get(ex.id)),
             }
           : undefined;
       const prediction = basis
@@ -742,6 +750,12 @@ export const sessionService = {
     await userRepo.saveState(userId, {
       ...user.state_obj,
       receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
+      recentTraining: recordTurn(user.state_obj.recentTraining, {
+        date,
+        key: turn.key,
+        good: false,
+        easy: [],
+      }),
       e1rm_map: nextMap,
     });
 
@@ -974,6 +988,17 @@ export const sessionService = {
         perf: perfSamples,
       });
 
+      const evidence = turnEvidence(
+        targets,
+        !isDeloadSession &&
+          !existing.log_obj.retroactive &&
+          existing.log_obj.reported === true &&
+          dailyState(existing.log_obj.checkin) === 'push' &&
+          status === 'fire' &&
+          declined.size === 0 &&
+          (!prior.goal || prior.goal === goal),
+      );
+
       const triggerDeload =
         !isDeloadSession &&
         adaptive.needsDeload(
@@ -1008,6 +1033,7 @@ export const sessionService = {
         await userRepo.saveState(userId, {
           ...user.state_obj,
           receipts: [...receipts.slice(-63), receipt],
+          recentTraining: recordTurn(user.state_obj.recentTraining, { date, key: turn.key, ...evidence }),
           e1rm_map: nextMap,
           deload_flag: triggerDeload ? true : expiredDeload ? false : user.state_obj.deload_flag,
           deload_until: triggerDeload ? addDays(date, 7) : expiredDeload ? null : user.state_obj.deload_until,

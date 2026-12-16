@@ -73,6 +73,7 @@ export interface UserState {
   revision?: string;
   run_id?: string;
   receipts?: string[];
+  recentTraining?: { date: string; key: string; good: boolean; easy: string[] }[];
   active_plan_id: string | null;
   active_goal?: PlanGoal;
   plan_start_date: string | null;
@@ -231,7 +232,7 @@ export interface Prediction {
 
 export interface SessionItemDTO {
   interval?: number | null;
-  basis?: { base: Prediction; lastKg: number; tech: number; limit: number };
+  basis?: { base: Prediction; lastKg: number; tech: number; limit: number; extraRep?: boolean };
   is_compound?: boolean;
   ex_id: string;
   original_ex_id: string;

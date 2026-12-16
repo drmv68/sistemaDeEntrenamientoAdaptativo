@@ -77,6 +77,60 @@ import { sessionService } from '@/services/sessionService';
 import { progressService } from '@/services/progressService';
 
 describe('F6 — sessionService, progressService & apiClient', () => {
+  it('aplica la racha solo al ejercicio con evidencia y congela su objetivo al iniciar', async () => {
+    vi.setSystemTime(new Date('2026-12-21T15:00Z'));
+    const shift = { date: '2026-12-21', day_key: 'lun_am' };
+    const item = (await sessionService.getToday('dani')).items.find(
+      (i) => i.plan.technique === 'normal' && i.plan.rep_max - i.plan.rep_min >= 2 && i.plan.sets >= 2,
+    )!;
+    expect(item).toBeDefined();
+    const reps = item.plan.rep_min;
+    savedState.recentTraining = [14, 15, 17, 19].map((day) => ({
+      date: '2026-12-' + day,
+      key: 'am',
+      good: true,
+      easy: day === 14 ? [item.ex_id] : [],
+    }));
+    savedState.e1rm_map[item.ex_id] = {
+      updated: '2026-12-14',
+      last_kg: 30,
+      last_reps: Array(item.plan.sets).fill(reps),
+      last_tech: 4,
+      last_pain: 0,
+      last_complete: true,
+      last_rir: 3,
+      effort_reported: true,
+      samples: [],
+      ewma: 42,
+      e1rm: 42,
+      sd: 0,
+      slope: 0,
+      drops_in_row: 0,
+    };
+    const read = async () =>
+      (await sessionService.getToday('dani')).items.find((i) => i.ex_id === item.ex_id)!.prediction;
+    expect((await read()).reps).toBe(reps + 1);
+    await sessionService.saveCheckIn('dani', { ...shift, checkin: { sleep_h: 8, pain: 0, energy: 5 } });
+    expect((await read()).reps).toBe(reps + 2);
+    await sessionService.saveSet('dani', {
+      ...shift,
+      set: {
+        ex_id: item.ex_id,
+        id: 'extra',
+        kg: 30,
+        reps: reps + 2,
+        set_idx: 1,
+        pain: 0,
+        tech: 4,
+        rir: 2,
+        done_at: new Date().toISOString(),
+      },
+    });
+    savedState.recentTraining = [];
+    expect((await read()).reps).toBe(reps + 2);
+    await sessionService.close('dani', shift);
+    expect(savedState.recentTraining).toMatchObject([{ date: shift.date, good: false }]);
+  });
   afterEach(() => {
     vi.useRealTimers();
   });

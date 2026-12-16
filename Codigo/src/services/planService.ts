@@ -201,6 +201,7 @@ export const planService = {
     await userRepo.saveState(userId, {
       ...user.state_obj,
       run_id: crypto.randomUUID(),
+      recentTraining: [],
       active_goal: goal,
       day_moves: {},
       turn_moves: [],
@@ -251,7 +252,7 @@ export const planService = {
     // Releer estado fresco por si savePlanOverrides usó respaldo en state_obj
     const fresh = await userRepo.getPublic(userId);
     if (fresh && fresh.state_obj.active_goal !== goal) {
-      await userRepo.saveState(userId, { ...fresh.state_obj, active_goal: goal });
+      await userRepo.saveState(userId, { ...fresh.state_obj, active_goal: goal, recentTraining: [] });
     }
     return { goal };
   },

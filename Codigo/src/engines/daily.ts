@@ -26,6 +26,14 @@ export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, che
     };
   }
   if (mode === 'push' && tech >= TECH_MIN_PROGRESS && base.action === 'reps_up') {
+    if (basis.extraRep && base.reps < limit) {
+      return {
+        ...base,
+        reps: base.reps + 1,
+        reason_simple:
+          'Vienes en racha y superaste la meta con este peso. Prueba una repetición extra si mantienes la técnica.',
+      };
+    }
     return {
       ...base,
       reason_simple: 'Si mantienes la técnica, intenta llegar a ' + limit + ' repeticiones sin forzar.',
