@@ -182,6 +182,7 @@ export interface SetLog {
   effort_reported?: boolean;
   pain: Pain;
   tech: Tech;
+  recovery?: import('@/engines/cardio').Recovery;
   hr_avg?: number;
   hr_peak?: number;
   source?: 'web' | 'watch' | 'watch_import';
@@ -342,6 +343,7 @@ export interface NutritionInsight {
 
 export type Profile = Pick<UserPublic, 'weight_kg' | 'height_cm' | 'level'>;
 export interface ProgressDTO {
+  cardio?: ReturnType<typeof import('@/engines/cardio').cardiacInsights> & { name: string };
   profile: Profile;
   fatigue?: ReturnType<typeof import('@/engines/fatigue').fatigueSignals>;
   insights?: ReturnType<typeof import('@/engines/insights').trainingInsights>;

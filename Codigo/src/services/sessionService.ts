@@ -646,6 +646,41 @@ export const sessionService = {
     return { ok: true };
   },
 
+  async saveRecovery(
+    userId: string,
+    input: {
+      date: string;
+      day_key: string;
+      run_id: string;
+      id: string;
+      done_at: string;
+      value: NonNullable<SetLog['recovery']>;
+    },
+  ) {
+    const [user, logs] = await Promise.all([
+      userRepo.getPublic(userId),
+      userRepo.getLogs(userId, { date: input.date }),
+    ]);
+    const log =
+      user &&
+      logs.find(
+        (l) => belongs(l, user.state_obj) && l.session_date === input.date && l.day_key === input.day_key,
+      );
+    if (!log || input.run_id !== (log.log_obj.run_id ?? log.plan_id)) return { saved: false };
+    const target = log.log_obj.sets.find((s) => s.id === input.id && s.done_at === input.done_at);
+    if (
+      !target?.confirmed ||
+      !target.hr_avg ||
+      target.recovery ||
+      log.log_obj.pending_close ||
+      log.log_obj.deleted_ids?.includes(input.id)
+    )
+      return { saved: false };
+    const sets = log.log_obj.sets.map((s) => (s === target ? { ...s, recovery: input.value } : s));
+    await userRepo.upsertLog({ ...log, log_obj: { ...log.log_obj, sets } });
+    return { saved: true };
+  },
+
   async saveSet(
     userId: string,
     input: { date?: string; run_id?: string; day_key: string; set: SetLog },

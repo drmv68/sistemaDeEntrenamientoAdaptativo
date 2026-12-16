@@ -1,4 +1,5 @@
 'use client';
+import { recoveryWindows, type PulseSample, type Recovery } from '@/engines/cardio';
 import { readPref, writePref } from '@/lib/clientPrefs';
 import { sessionKey } from '@/engines/WatchSyncEngine';
 import type { WatchEvent, WatchSessionSnapshot } from '@/types/contracts';
@@ -75,6 +76,7 @@ export function rememberLink(account: string, id: string, name: string) {
 }
 
 export class WatchBridgeClient {
+  private assessment?: { end: number; points: PulseSample[]; commit: (value: Recovery) => void };
   private disposed = false;
   private last = '';
   private automatic = false;
@@ -153,6 +155,7 @@ export class WatchBridgeClient {
 
   private reset = () => {
     clearTimeout(this.expired);
+    this.assessment = undefined;
     this.hrSamples = [];
     this.listeners.onHeartRate?.(null);
   };
@@ -163,6 +166,11 @@ export class WatchBridgeClient {
     const at = Date.now(),
       previous = this.hrSamples.at(-1);
     if (previous && at - previous.at < 2000 && Math.abs(previous.bpm - bpm) > 35) return;
+    if (this.assessment) {
+      if (at <= this.assessment.end + 94000 && this.assessment.points.length < 600)
+        this.assessment.points.push({ at, bpm });
+      if (at >= this.assessment.end + 94000) this.finishRecovery();
+    }
     this.hrSamples.push({ at, bpm });
     this.hrSamples = this.hrSamples.filter((s) => at - s.at <= 90000).slice(-200);
     clearTimeout(this.expired);
@@ -225,6 +233,22 @@ export class WatchBridgeClient {
     rememberLink(this.accountId, 'ble:' + device.id, deviceName);
     this.listeners.onLink?.(deviceName);
     return { deviceName };
+  }
+  private finishRecovery(cutoff = Infinity) {
+    const pending = this.assessment;
+    this.assessment = undefined;
+    if (!pending) return;
+    const value = recoveryWindows(
+      pending.end,
+      pending.points.filter((s) => s.at <= cutoff),
+    );
+    if (value) pending.commit(value);
+  }
+  endSet(end: number, commit: (value: Recovery) => void) {
+    this.finishRecovery(end - 45000);
+    if (this.currentSetHr().hr_avg)
+      this.assessment = { end, commit, points: this.hrSamples.filter((p) => p.at >= end - 4000) };
+    this.resetSetHrWindow();
   }
   resetSetHrWindow() {
     this.hrSamples = [];

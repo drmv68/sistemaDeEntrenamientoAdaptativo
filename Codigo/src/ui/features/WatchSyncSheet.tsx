@@ -359,7 +359,12 @@ export function WatchSyncSheet({
                     )}
                     {importPreview.measurements.map((m) => (
                       <label key={m.id} className="block text-xs">
-                        {m.done_at.slice(11, 16)} UTC · {m.kg} kg × {m.reps}
+                        {new Date(m.done_at).toLocaleTimeString('es-CO', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          timeZone: 'America/Bogota',
+                        })}{' '}
+                        · {m.kg} kg × {m.reps}
                         <select
                           className="block w-full bg-[var(--card)] p-2"
                           value={importEdits[m.id] ?? ''}

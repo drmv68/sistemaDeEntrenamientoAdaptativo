@@ -17,6 +17,36 @@ const WeightSchema = z
 
 export const GET = withErrors(async (req: Request) => {
   const userId = await requireUserId(req);
+  const audit = new URL(req.url).searchParams.get('audit_exercise');
+  if (audit) {
+    const exId = z.string().min(1).max(120).parse(audit);
+    const { rebuildExerciseMemory } = await import('@/engines/evidence');
+    const { AdaptiveEngine } = await import('@/engines/AdaptiveEngine');
+    const { todayBogota } = await import('@/lib/calendar');
+    const [user, logs] = await Promise.all([
+      userRepo.getPublic(userId),
+      userRepo.getLogs(userId, { limit: 251 }),
+    ]);
+    if (!user) throw new AppError('not_found', 'No se encontró la cuenta.', 404);
+    const engine = new AdaptiveEngine({
+      today: todayBogota(),
+      level: user.level,
+      goal: user.state_obj.active_goal,
+    });
+    try {
+      return ok(
+        {
+          preview: true,
+          truncated: logs.length > 250,
+          ...rebuildExerciseMemory(exId, user.state_obj.e1rm_map[exId], logs.slice(0, 250), engine),
+        },
+        200,
+        { 'Cache-Control': 'private, no-store' },
+      );
+    } finally {
+      engine.dispose();
+    }
+  }
   if (new URL(req.url).searchParams.has('profile')) {
     const user = await userRepo.getPublic(userId);
     if (!user) throw new AppError('not_found', 'No se encontró la cuenta.', 404);
@@ -31,7 +61,7 @@ export const GET = withErrors(async (req: Request) => {
         .replaceAll('"', '""') +
       '"';
     const lines = [
-      'Fecha,Programa,Turno,Ejercicio,Serie,kg,Cantidad,Unidad,RIR,Origen RIR,Modo,Origen de la carga',
+      'Fecha,Programa,Turno,Ejercicio,Serie,kg,Cantidad,Unidad,RIR,Origen RIR,Modo,Origen de la carga,Registro',
     ];
     for (let offset = 0; ; offset += 250) {
       const logs = await userRepo.getLogs(userId, { offset });
@@ -53,6 +83,7 @@ export const GET = withErrors(async (req: Request) => {
               l.log_obj.retroactive && !l.log_obj.confirmed?.includes(s.ex_id)
                 ? 'sin confirmar'
                 : 'registrada',
+              s.source ?? (l.log_obj.retroactive ? 'sin_celular' : 'web'),
             ]
               .map(escape)
               .join(','),

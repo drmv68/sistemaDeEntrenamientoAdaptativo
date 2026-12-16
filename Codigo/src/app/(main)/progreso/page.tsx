@@ -206,6 +206,45 @@ export default function ProgresoPage() {
 
       {tab === 'fuerza' && (
         <div className="space-y-4 animate-fade-up">
+          {progress.cardio && (
+            <details className="rounded-xl bg-[var(--surface)] p-3 text-xs text-[var(--text-soft)]">
+              <summary className="cursor-pointer">
+                Recuperación · {progress.cardio.name} · {progress.cardio.date}
+              </summary>
+              <p className="mt-2">Al terminar · {progress.cardio.latest.end} latidos/min</p>
+              <p>
+                {([30, 60, 90] as const)
+                  .map((sec) => {
+                    const bpm = progress.cardio!.latest[('s' + sec) as 's30' | 's60' | 's90'];
+                    return bpm ? sec + ' s · ' + bpm + ' latidos/min' : null;
+                  })
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              <p>
+                {progress.cardio.baseline === undefined
+                  ? 'Aún estamos reuniendo días comparables.'
+                  : 'Cambio habitual en un minuto · ' +
+                    progress.cardio.baseline +
+                    ' latidos/min (variación de referencia ±' +
+                    progress.cardio.margin +
+                    ').'}
+              </p>
+              {progress.cardio.slower && (
+                <p>
+                  El pulso bajó más despacio en dos días comparables. Revisa tu descanso y el ajuste del
+                  sensor.
+                </p>
+              )}
+              {progress.cardio.rest && (
+                <p>
+                  Descanso habitual estimado · {progress.cardio.rest.seconds} ± {progress.cardio.rest.margin}{' '}
+                  s.
+                </p>
+              )}
+              <p>Comparamos cargas y repeticiones similares. El pulso no cambia tus pesos.</p>
+            </details>
+          )}
           {progress.fatigue?.map((signal) => (
             <Card key={signal.date + signal.day} state="fire" className="space-y-1.5 text-xs leading-5">
               <h2 className="text-sm font-semibold text-[var(--gold)]">

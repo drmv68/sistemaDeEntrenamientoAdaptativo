@@ -8,7 +8,7 @@ import { COPY } from '@/config/copy';
 import { refreshDaily } from '@/engines/daily';
 import { restStep, SET_SECONDS } from '@/engines/pacing';
 import { ReadinessEngine, toWatchSnapshot } from '@/engines';
-import { api } from '@/lib/apiClient';
+import { api, account } from '@/lib/apiClient';
 import { celebrate } from '@/lib/confetti';
 import type { WatchBridgeClient } from '@/lib/watchBridge';
 import { sessionKey } from '@/engines/WatchSyncEngine';
@@ -37,6 +37,7 @@ import { SessionSummary } from '@/ui/features/SessionSummary';
 import { WarmupCard } from '@/ui/features/WarmupCard';
 
 import { Share } from '@/ui/features/WorkoutTools';
+import { useHaptics } from '@/ui/hooks/useHaptics';
 import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
@@ -50,6 +51,7 @@ const WatchSyncSheet = dynamic(() => import('@/ui/features/WatchSyncSheet').then
 export default function HoyPage() {
   const { sex, id } = useAccount();
   const ask = useConfirm();
+  const { vibrate } = useHaptics();
   const timer = useRestTimer();
   const [dayParam, setDayParam] = useState<string | null>(null);
   const path = dayParam ? `/api/session?day=${encodeURIComponent(dayParam)}` : '/api/session';
@@ -101,6 +103,9 @@ export default function HoyPage() {
   const [reviewed, setReviewed] = useState(nextNotice);
   const [queued, setQueued] = useState(pendingCount);
 
+  useEffect(() => {
+    if (reviewed?.key) vibrate('error');
+  }, [reviewed?.key, vibrate]);
   useEffect(() => {
     const refreshReview = (event: StorageEvent) => {
       if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(nextNotice());
@@ -308,7 +313,34 @@ export default function HoyPage() {
     setActionError(null);
     const hr = set.revision === undefined ? bridgeRef.current?.currentSetHr() : undefined;
     const enrichedSet: SetLog = hr?.hr_avg ? { ...hr, ...set } : set;
-    bridgeRef.current?.resetSetHrWindow();
+    if (set.revision === undefined)
+      bridgeRef.current?.endSet(Date.parse(set.done_at), (value) => {
+        if (account !== id) return;
+        try {
+          setQueued(
+            enqueue({
+              id: 'pulse-' + set.id,
+              url: '/api/watch',
+              method: 'PATCH',
+              body: {
+                action: 'recovery',
+                value,
+                id: set.id,
+                done_at: set.done_at,
+                date: session.date,
+                day_key: session.day_key,
+                run_id: session.run_id,
+              },
+            }),
+          );
+          void flush().then((res) => {
+            setQueued(res.remaining);
+            setReviewed(nextNotice());
+          });
+        } catch {
+          setActionError('No se guardó la lectura de pulso.');
+        }
+      });
     mutate((prev) =>
       prev
         ? {
@@ -601,6 +633,13 @@ export default function HoyPage() {
         </div>
       )}
 
+      {closedInfo && doneSets > 0 && !session.retroactive && (
+        <p className="text-xs text-[var(--muted)]" role="status">
+          {queued || reviewed
+            ? 'Quedan registros pendientes en el móvil'
+            : doneSets + ' series guardadas en el servidor'}
+        </p>
+      )}
       {closedInfo && <SessionSummary session={session} actions={<Share session={session} />} />}
 
       {session.correctable && (

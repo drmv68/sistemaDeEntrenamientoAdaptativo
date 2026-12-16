@@ -127,9 +127,7 @@ export function WatchActiveCard({
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)] animate-pulse" />
-          <span className="truncate text-[11px] font-semibold text-[var(--text)]">
-            {transportLabel} · rev {snapshot.rev}
-          </span>
+          <span className="truncate text-[11px] font-semibold text-[var(--text)]">{transportLabel}</span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">

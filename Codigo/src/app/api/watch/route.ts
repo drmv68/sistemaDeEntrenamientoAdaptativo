@@ -120,6 +120,23 @@ export const PATCH = withErrors(async (req: Request) => {
   if (!req.headers.get('x-gym-account'))
     throw new AppError('missing_account', 'Abre el turno en tu cuenta antes de sincronizar.', 400);
   const body = await req.json().catch(() => null);
+  if (body?.action === 'recovery') {
+    const bpm = z.number().int().min(30).max(240);
+    const value = z
+      .object({ end: bpm, s30: bpm.optional(), s60: bpm.optional(), s90: bpm.optional() })
+      .refine((x) => x.s30 || x.s60 || x.s90);
+    const input = z
+      .object({
+        date: z.iso.date(),
+        day_key: key,
+        run_id: key,
+        id: key,
+        done_at: z.iso.datetime({ offset: true }),
+        value,
+      })
+      .parse(body);
+    return ok(await sessionService.saveRecovery(userId, input));
+  }
   if (body?.action === 'event') {
     const event = WatchEventSchema.parse(body.event);
     await watchService.applyEvent(userId, event);

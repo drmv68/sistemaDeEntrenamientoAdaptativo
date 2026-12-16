@@ -14,7 +14,13 @@ export function weeklySets(
       (log.id !== closingId && (log.log_obj.pending_close || (!includeOpen && !log.closed_at)))
     )
       continue;
-    for (const s of log.log_obj.sets) if (isStrength(s.ex_id)) totals[s.ex_id] = (totals[s.ex_id] ?? 0) + 1;
+    for (const s of log.log_obj.sets)
+      if (
+        s.confirmed !== false &&
+        (!log.log_obj.retroactive || log.log_obj.confirmed?.includes(s.ex_id)) &&
+        isStrength(s.ex_id)
+      )
+        totals[s.ex_id] = (totals[s.ex_id] ?? 0) + 1;
   }
   return totals;
 }

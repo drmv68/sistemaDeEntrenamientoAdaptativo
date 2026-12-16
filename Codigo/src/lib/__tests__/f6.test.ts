@@ -151,6 +151,36 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(storedLogs[0]?.log_obj.sets).toHaveLength(1);
     expect(savedState.e1rm_map).toEqual({});
   });
+  it('guarda recuperación sin reabrir la sesión ni recalcular fuerza', async () => {
+    const session = await sessionService.getToday('dani');
+    const scope = { date: session.date, day_key: session.day_key, run_id: session.run_id! };
+    const ex_id = session.items[0]!.ex_id;
+    const set = {
+      id: 'p',
+      ex_id,
+      set_idx: 1,
+      kg: 50,
+      reps: 9,
+      pain: 0 as const,
+      tech: 4 as const,
+      rir: 1,
+      done_at: new Date().toISOString(),
+      hr_avg: 154,
+      hr_peak: 160,
+    };
+    await sessionService.saveSet('dani', { ...scope, set });
+    await sessionService.close('dani', scope);
+    const before = structuredClone(savedState);
+    const payload = { ...scope, id: set.id, done_at: set.done_at, value: { end: 160, s60: 126 } };
+    expect(await sessionService.saveRecovery('dani', payload)).toEqual({ saved: true });
+    expect(await sessionService.saveRecovery('dani', payload)).toEqual({ saved: false });
+    expect(savedState).toEqual(before);
+    expect((await progressService.get('dani')).cardio?.latest).toEqual(payload.value);
+    const progressRoute = await import('@/app/api/progress/route');
+    const result = await progressRoute.GET(new Request('https://example.org/api/progress?audit_exercise=' + ex_id));
+    expect((await result.json()).data).toMatchObject({ preview: true, delta: 0 });
+    expect(savedState).toEqual(before);
+  });
   it('valida la cuenta y el ciclo del reloj y conserva una sola serie con la hora original', async () => {
     const watch = await import('@/app/api/watch/route');
     const ex = (await sessionService.getToday('dani')).items[0]!;

@@ -1,4 +1,5 @@
 import 'server-only';
+import { cardiacInsights } from '@/engines/cardio';
 import { weeklySets } from '@/engines/VolumeMatrixEngine';
 import { PROJECTION_WEEKS, STREAK_DAYS } from '@/config/constants';
 import { AdaptiveEngine, NutritionEngine, VolumeMatrixEngine, addDays } from '@/engines';
@@ -153,7 +154,9 @@ export const progressService = {
           falling.name +
           '. Revisa tu alimentación y descanso antes de cambiar las cargas.';
     }
+    const cardio = cardiacInsights(logs);
     return {
+      ...(cardio ? { cardio: { ...cardio, name: exercises.get(cardio.exercise)?.name ?? 'Ejercicio' } } : {}),
       profile: { weight_kg: user.weight_kg, height_cm: user.height_cm, level: user.level },
       insights: trainingInsights(planLogs, scheduled, covered),
       fatigue: plan ? fatigueSignals(planLogs, plan.plan_obj.deload_weeks) : [],
