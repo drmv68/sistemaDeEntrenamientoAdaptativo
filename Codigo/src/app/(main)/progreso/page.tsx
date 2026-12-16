@@ -7,6 +7,7 @@ import { enqueue, flush, initOfflineSync } from '@/lib/offlineQueue';
 import { shortChip } from '@/lib/workoutDisplay';
 import type { ProgressDTO } from '@/types/contracts';
 import { ProfileEditor } from '@/ui/features/ProfileEditor';
+import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
 import { UI_EVENTS, useAccount } from '@/ui/Account';
 import { NutritionCard } from '@/ui/features/NutritionCard';
@@ -255,17 +256,43 @@ export default function ProgresoPage() {
 
               {analysis && (
                 <div className="space-y-1 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">
-                  <p>
-                    <strong className="text-[var(--text)]">Confianza:</strong> {analysis.confidence} (
-                    {analysis.count} registros)
-                  </p>
-                  {analysis.mae !== null && (
-                    <p>
-                      Error medio histórico · {analysis.mae} kg ·{' '}
-                      {analysis.trend ? 'Tendencia activa' : 'Última marca'}
-                    </p>
+                  <SmartDisclosure
+                    title="Cómo calculamos tu pronóstico"
+                    trigger={
+                      <span className="inline-flex gap-2 text-[var(--text)]">
+                        {analysis.mae === null
+                          ? 'Aún faltan registros para estimar tu progreso'
+                          : 'Pronóstico con ' +
+                            analysis.count +
+                            ' registros · confianza ' +
+                            analysis.confidence.toLowerCase()}{' '}
+                        <span className="text-[var(--accent)]">ⓘ</span>
+                      </span>
+                    }
+                    simple={() => (
+                      <p>
+                        {analysis.mae === null
+                          ? 'Necesitamos al menos cuatro registros del mismo ejercicio.'
+                          : 'Al comparar pronósticos anteriores con tus resultados, la diferencia media fue de ' +
+                            analysis.mae +
+                            ' kg. Es una referencia, no una garantía.'}
+                      </p>
+                    )}
+                    tech={() => (
+                      <p>
+                        {analysis.trend
+                          ? 'Usamos la tendencia porque dio menos error en tu historial.'
+                          : 'Usamos tu última marca como referencia.'}
+                      </p>
+                    )}
+                  />
+                  {analysis.stable && (
+                    <p>Tu fuerza se mantuvo estable durante las últimas cuatro sesiones.</p>
                   )}
-                  {analysis.stable && <p>Fuerza estable en las últimas cuatro sesiones (variación ≤ 2 %).</p>}
+                  {!analysis.stable &&
+                    !analysis.declining &&
+                    analysis.trend &&
+                    currentSeries.slope_week > 0 && <p>La tendencia de este ejercicio va en subida.</p>}
                   {analysis.declining && (
                     <p className="text-[var(--gold)]">
                       Dos descensos seguidos. Revisa descanso, técnica y contexto de esas sesiones.

@@ -13,6 +13,38 @@ export interface ExcelError {
   msg: string;
 }
 
+export function explainExcel(e: ExcelError) {
+  const examples: Record<string, string> = {
+    plan_id: 'plan_8s',
+    titulo: 'Fuerza de verano',
+    semanas_totales: '8',
+    prioridades: 'core:2',
+    horario: '1:lun|3:mie',
+    turnos_opcionales: 'jue_pm',
+    semana: '1',
+    dia_turno: 'lun_am',
+    ex_id: 'press_inclinado_30',
+    nombre: 'Press inclinado',
+    musculo_primario: 'core',
+    musculos_secundarios: 'core',
+    series: '3',
+    reps_min: '8',
+    reps_max: '12',
+    rir: '2',
+    descanso_seg: '90',
+    tecnica: 'normal',
+    clave: 'titulo',
+  };
+  const example = Object.hasOwn(examples, e.col) ? examples[e.col] : null;
+  const field = e.sheet === 'META' && e.col !== 'clave' ? 'valor (' + e.col + ')' : e.col;
+  return (
+    (field === '-' ? e.sheet : e.sheet + ' · fila ' + e.row + ' · columna ' + field) +
+    ' — ' +
+    e.msg +
+    (example ? ' Ejemplo válido de formato — ' + example + '.' : '')
+  );
+}
+
 export interface ExcelParseResult {
   ok: boolean;
   plan: Plan | null;
@@ -40,6 +72,7 @@ function str(v: unknown): string {
 }
 
 function num(v: unknown): number {
+  if (!str(v)) return NaN;
   if (typeof v === 'number') return v;
   const parsed = Number(
     String(v ?? '')
@@ -95,7 +128,12 @@ export function parseAndValidateExcel(
       metaMap.set(parsed.data.clave, parsed.data.valor);
       metaLine.set(parsed.data.clave, Number(raw.__rowNum__ ?? idx + 1) + 1);
     } else if (str(raw.clave) || str(raw.valor)) {
-      errors.push({ sheet: 'META', row: idx + 2, col: 'clave', msg: 'Fila inválida en META.' });
+      errors.push({
+        sheet: 'META',
+        row: Number(raw.__rowNum__ ?? idx + 1) + 1,
+        col: 'clave',
+        msg: 'Fila inválida en META.',
+      });
     }
   });
 
@@ -107,18 +145,23 @@ export function parseAndValidateExcel(
   if (!/^[a-z0-9_-]{3,40}$/i.test(planId)) {
     errors.push({
       sheet: 'META',
-      row: 2,
+      row: metaLine.get('plan_id') ?? 1,
       col: 'plan_id',
       msg: 'plan_id debe tener 3-40 letras/números sin espacios.',
     });
   }
   if (!title) {
-    errors.push({ sheet: 'META', row: 3, col: 'titulo', msg: 'Falta titulo en META.' });
+    errors.push({
+      sheet: 'META',
+      row: metaLine.get('titulo') ?? 1,
+      col: 'titulo',
+      msg: 'Falta titulo en META.',
+    });
   }
   if (!Number.isInteger(weeksTotal) || weeksTotal < 1 || weeksTotal > 52) {
     errors.push({
       sheet: 'META',
-      row: 5,
+      row: metaLine.get('semanas_totales') ?? 1,
       col: 'semanas_totales',
       msg: 'semanas_totales debe ser entero entre 1 y 52.',
     });
@@ -135,7 +178,12 @@ export function parseAndValidateExcel(
     const [mRaw, pRaw] = entry.split(':').map((s) => s.trim());
     if (!mRaw) continue;
     if (!isMuscleId(mRaw)) {
-      errors.push({ sheet: 'META', row: 7, col: 'prioridades', msg: `Músculo desconocido "${mRaw}".` });
+      errors.push({
+        sheet: 'META',
+        row: metaLine.get('prioridades') ?? 1,
+        col: 'prioridades',
+        msg: `Músculo desconocido "${mRaw}".`,
+      });
       continue;
     }
     const p = Number(pRaw);
@@ -195,7 +243,7 @@ export function parseAndValidateExcel(
   const localExMap = new Map<string, Exercise>(knownExercises);
 
   exRows.forEach((raw, idx) => {
-    const rowNum = idx + 2;
+    const rowNum = Number(raw.__rowNum__ ?? idx + 1) + 1;
     const id = str(raw.ex_id);
     const name = str(raw.nombre);
     if (!id && !name) return;
@@ -211,8 +259,10 @@ export function parseAndValidateExcel(
       errors.push({
         sheet: 'EJERCICIOS',
         row: rowNum,
-        col: 'ex_id',
-        msg: 'ex_id y nombre son obligatorios.',
+        col: !name ? 'nombre' : 'ex_id',
+        msg: !name
+          ? 'Falta el nombre del ejercicio.'
+          : 'Usa un identificador único con letras, números, guiones o guiones bajos.',
       });
       return;
     }
@@ -276,7 +326,7 @@ export function parseAndValidateExcel(
   const weeks: Record<string, Record<string, PlanItem[]>> = {};
 
   rutRows.forEach((raw, idx) => {
-    const rowNum = idx + 2;
+    const rowNum = Number(raw.__rowNum__ ?? idx + 1) + 1;
     const semRaw = str(raw.semana);
     const dayKey = str(raw.dia_turno);
     const exId = str(raw.ex_id);
@@ -324,10 +374,20 @@ export function parseAndValidateExcel(
       repMin > repMax ||
       repMax > 100
     ) {
-      errors.push({ sheet: 'RUTINA', row: rowNum, col: 'reps_min', msg: 'reps_min debe ser <= reps_max.' });
+      errors.push({
+        sheet: 'RUTINA',
+        row: rowNum,
+        col: !Number.isInteger(repMax) || repMax > 100 ? 'reps_max' : 'reps_min',
+        msg: 'Usa números enteros de 1 a 100. El mínimo debe ser menor o igual al máximo.',
+      });
     }
     if (!Number.isInteger(rir) || rir < 0 || rir > 5) {
-      errors.push({ sheet: 'RUTINA', row: rowNum, col: 'rir', msg: 'rir debe estar entre 0 y 5.' });
+      errors.push({
+        sheet: 'RUTINA',
+        row: rowNum,
+        col: 'rir',
+        msg: 'Indica cuántas repeticiones deben quedar en reserva, de 0 a 5. Escribe 0 si no queda ninguna.',
+      });
     }
     if (!Number.isFinite(restS) || restS < 45) {
       errors.push({

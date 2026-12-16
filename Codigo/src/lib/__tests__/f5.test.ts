@@ -161,3 +161,19 @@ it('no mezcla ciclos del mismo plan en la misma fecha', () => {
   const log = { plan_id: 'a', log_obj: { run_id: 'old' } } as SessionLog;
   expect(belongs(log, { ...emptyUserState(), active_plan_id: 'a', run_id: 'new' })).toBe(false);
 });
+
+import { explainExcel } from '@/lib/excelPlanParser';
+it('rechaza una reserva vacía sin confundirla con cero y respeta la fila física', () => {
+  const wb = XLSX.read(readFileSync('data/plans/vacacional_8s.xlsx'), { type: 'buffer' });
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets.RUTINA!, { header: 1, defval: '' });
+  rows.splice(1, 0, []);
+  const parse = (value: unknown) => {
+    rows[2]![rows[0]!.indexOf('rir')] = value;
+    wb.Sheets.RUTINA = XLSX.utils.aoa_to_sheet(rows);
+    return parseAndValidateExcel(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }), CATALOG_BY_ID);
+  };
+  const err = parse('').errors[0]!;
+  expect(err).toMatchObject({ row: 3, col: 'rir' });
+  expect(explainExcel(err)).toContain('Ejemplo');
+  expect(parse(0).ok).toBe(true);
+});

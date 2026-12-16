@@ -7,7 +7,7 @@ export function RecoveryLight({ session }: { session: SessionDTO }) {
   if (!light)
     return optional ? (
       <p className="text-xs text-[var(--muted)]">
-        Turno PM opcional · Registra cómo te sientes para revisar tu recuperación.
+        Turno de tarde opcional · Registra cómo te sientes para revisar tu recuperación.
       </p>
     ) : null;
   const good = light.color === 'green';
@@ -29,7 +29,12 @@ export function RecoveryLight({ session }: { session: SessionDTO }) {
       </p>
       {!good && <p className="opacity-90">{light.reasons.join(' · ')}</p>}
       {optional && (
-        <p>Turno PM opcional · {good ? 'Cumples los tres criterios.' : 'Hoy conviene descansar.'}</p>
+        <p>
+          Turno de tarde opcional ·{' '}
+          {good
+            ? 'Dormiste bien, tienes energía y las molestias son leves o nulas. Puedes hacer el turno de la tarde.'
+            : 'Hoy conviene descansar.'}
+        </p>
       )}
     </div>
   );

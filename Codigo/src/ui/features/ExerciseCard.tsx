@@ -6,6 +6,7 @@ import { COPY } from '@/config/copy';
 import { MUSCLE_LABEL } from '@/config/muscles';
 import { unitFor } from '@/engines/units';
 import type { Pain, SessionItemDTO, SetLog, Tech } from '@/types/contracts';
+import { PlainLanguageAdapter } from '@/engines/PlainLanguageAdapter';
 import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
 import { useApi } from '@/ui/hooks/useApi';
 import { useHaptics } from '@/ui/hooks/useHaptics';
@@ -52,7 +53,7 @@ function MediaHint({ query }: { query?: string }) {
 const PAIN_HINTS: Record<Pain, string> = {
   0: 'Sin molestia',
   1: 'Leve · normal',
-  2: 'Moderado · ajustará a más reps',
+  2: 'Moderado · ajustaremos la carga',
   3: 'Fuerte · bajará peso y sugerirá cambio',
 };
 
@@ -230,10 +231,13 @@ export function ExerciseCard({
             )}
             tech={() => (
               <div className="space-y-1">
+                <p>
+                  El máximo teórico estima cuánto levantarías una vez. Sigue el peso indicado para tu serie.
+                </p>
                 <p>{item.layer2.tech}</p>
                 {item.inferred_rir !== undefined && (
                   <p className="text-xs text-[var(--text-soft)]">
-                    Esfuerzo aprendido automáticamente: RIR estimado ≈ {item.inferred_rir}.
+                    Repeticiones que estimamos que te quedaban (RIR) ≈ {item.inferred_rir}.
                   </p>
                 )}
                 {item.prediction.evidence && (
@@ -265,8 +269,9 @@ export function ExerciseCard({
 
         {item.layer2.e1rm !== null && unit === 'reps' && (
           <p className="text-[11px] text-[var(--faint)]">
-            Fuerza estimada · <span className="font-medium text-[var(--muted)]">{item.layer2.e1rm} kg</span>
-            {item.inferred_rir !== undefined && ` · RIR auto ≈ ${item.inferred_rir}`}
+            Máximo teórico ≈ <span className="font-medium text-[var(--muted)]">{item.layer2.e1rm} kg</span>
+            {item.inferred_rir !== undefined &&
+              ` · Última vez, ${PlainLanguageAdapter.reserve(item.inferred_rir)}`}
           </p>
         )}
 

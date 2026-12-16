@@ -31,12 +31,14 @@ export function GoalPickerSheet({
     <BottomSheet open={open} onClose={onClose} title={`¿Qué buscas con ${planTitle}?`}>
       <div className="space-y-4">
         <p className="text-xs leading-relaxed text-[var(--muted)]">
-          El motor adaptará tus repeticiones, series y descansos a este objetivo. Puedes cambiarlo después en el menú sin perder tu semana actual.
+          El motor adaptará tus repeticiones, series y descansos a este objetivo. Puedes cambiarlo después en
+          el menú sin perder tu semana actual.
         </p>
 
         {isReset && (
           <div className="rounded-xl border border-[var(--gold-border)] bg-[var(--gold-bg)] p-3 text-xs text-[var(--gold)]">
-            Al iniciar este programa, tu semana y agenda empiezan desde cero (Semana 1), pero conservamos tu fuerza y RIR aprendidos globalmente.
+            Al iniciar este programa, tu semana y agenda empiezan desde cero (Semana 1), pero conservamos tu
+            historial de fuerza y lo aprendido sobre tu esfuerzo.
           </div>
         )}
 

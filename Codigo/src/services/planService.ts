@@ -20,7 +20,7 @@ import {
   weekOf,
 } from '@/lib/calendar';
 import { belongs, catalog } from '@/lib/cycle';
-import { parseAndValidateExcel } from '@/lib/excelPlanParser';
+import { explainExcel, parseAndValidateExcel } from '@/lib/excelPlanParser';
 import { AppError } from '@/lib/http';
 import { getSupabase } from '@/lib/supabase';
 import { userRepo } from '@/services/userRepo';
@@ -136,13 +136,20 @@ export const planService = {
 
   async importExcel(buffer: Buffer): Promise<{ plan_id: string; warnings: string[] }> {
     const known = await userRepo.getExercises();
-    const parsed = parseAndValidateExcel(buffer, known);
+    let parsed;
+    try {
+      parsed = parseAndValidateExcel(buffer, known);
+    } catch {
+      throw new AppError(
+        'excel_invalid',
+        'No pudimos abrir el archivo. Guarda una copia en formato .xlsx y vuelve a intentarlo.',
+        422,
+      );
+    }
     if (!parsed.ok || !parsed.plan) {
       throw new AppError(
         'excel_invalid',
-        parsed.errors[0]
-          ? `${parsed.errors[0].sheet} fila ${parsed.errors[0].row}: ${parsed.errors[0].msg}`
-          : 'Excel inválido.',
+        parsed.errors.slice(0, 5).map(explainExcel).join('\n') || 'Revisa las hojas del archivo.',
         422,
       );
     }
