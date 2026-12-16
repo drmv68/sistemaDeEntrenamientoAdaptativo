@@ -2,9 +2,12 @@ import type { CheckIn, Prediction, SessionItemDTO } from '@/types/contracts';
 import { ReadinessEngine } from './ReadinessEngine';
 import { TECH_MIN_PROGRESS } from '@/config/constants';
 
+// El motor de recuperación es puro y no guarda datos entre usuarios.
+const readiness = new ReadinessEngine();
+
 export function dailyState(check?: CheckIn) {
   if (!check) return 'normal';
-  const { status } = new ReadinessEngine().compute({ checkin: check, perf: [] });
+  const { status } = readiness.compute({ checkin: check, perf: [] });
   if (check.pain >= 2 || check.sleep_h < 6 || check.energy <= 2 || status === 'tired') return 'protect';
   return status === 'fire' && check.pain === 0 ? 'push' : 'normal';
 }
