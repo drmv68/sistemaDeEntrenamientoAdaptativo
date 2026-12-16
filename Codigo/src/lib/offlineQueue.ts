@@ -1,4 +1,6 @@
 'use client';
+import type { WatchEvent } from '@/types/contracts';
+import { sessionKey } from '@/engines/WatchSyncEngine';
 import { QUEUE_KEY } from '@/config/constants';
 import { api, account } from '@/lib/apiClient';
 
@@ -82,6 +84,71 @@ function download(onlyReview: boolean) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+type Receipt = Pick<WatchEvent, 'session_id' | 'event_id' | 'device_id'> & { ok: boolean };
+const confirmations = new Set<(r: Receipt) => void>();
+export function onWatchReceipt(fn: (r: Receipt) => void) {
+  confirmations.add(fn);
+  return () => {
+    confirmations.delete(fn);
+  };
+}
+
+function eventOf(item: Mutation): WatchEvent | undefined {
+  return item.url === '/api/watch' ? (item.body as { event?: WatchEvent })?.event : undefined;
+}
+function notifyWatch(item: Mutation, ok: boolean) {
+  const ev = eventOf(item);
+  if (!ev) return;
+  const { session_id, event_id, device_id } = ev;
+  confirmations.forEach((fn) => fn({ session_id, event_id, device_id, ok }));
+}
+
+export function enqueueWatch(events: readonly WatchEvent[], owner: string) {
+  if (!account || owner !== account) throw Error('La cuenta cambió.');
+  for (const event of events) {
+    if (
+      !event?.event_id ||
+      !event.device_id ||
+      sessionKey(decodeURIComponent(owner), event) !== event.session_id
+    )
+      continue;
+    const item: Mutation = {
+      id: event.event_id,
+      url: '/api/watch',
+      method: 'PATCH',
+      body: { action: 'event', event },
+    };
+    if (keys().some((k) => window.localStorage.getItem(k) === JSON.stringify(item))) continue;
+    if (
+      reviewKeys().some(
+        (k) => JSON.parse(window.localStorage.getItem(k) ?? '{}')?.raw === JSON.stringify(item),
+      )
+    ) {
+      notifyWatch(item, false);
+      continue;
+    }
+    enqueue(item);
+  }
+  return pendingCount();
+}
+
+function blocksClose(item: Mutation) {
+  const ev = eventOf(item);
+  const current = ev ?? (item.body as { action: string; run_id: string; date: string; day_key: string });
+  if ((ev?.type ?? ('action' in current ? current.action : '')) !== 'close') return false;
+  return reviewKeys().some((k) => {
+    const saved: Mutation = JSON.parse(JSON.parse(window.localStorage.getItem(k) ?? '{}').raw ?? '{}');
+    const body =
+      eventOf(saved) ?? (saved.body as { action: string; run_id: string; date: string; day_key: string });
+    return (
+      body &&
+      body.run_id === current.run_id &&
+      body.date === current.date &&
+      body.day_key === current.day_key &&
+      ['set', 'swap', 'switch_equipment', 'undo'].includes('action' in body ? body.action : body.type)
+    );
+  });
+}
 let sequence = 0;
 export function enqueue(item: Mutation) {
   if (!account) throw Error('Inicia sesión antes de guardar.');
@@ -114,20 +181,37 @@ async function drain(owner: string): Promise<SyncResult> {
         reviewed++;
         continue;
       }
-      const res = await api(item.url, { method: item.method, body: JSON.stringify(item.body) });
+      if (blocksClose(item)) {
+        review(key, raw, 'incomplete · Revisa las series pendientes y vuelve a cerrar el turno.');
+        notifyWatch(item, false);
+        reviewed++;
+        continue;
+      }
+      const res = await api<Receipt>(item.url, { method: item.method, body: JSON.stringify(item.body) });
       if (owner !== account) return result({ error: 'Cambió la cuenta.' });
       if (!res.ok) {
         const { status, message, code } = res.error;
         if (status === 401)
           return result({ login: true, error: 'Vuelve a iniciar sesión. Tus pendientes se conservan.' });
+        if (code === 'conflict') return result({ retry: true, error: message });
         if ([400, 403, 404, 409].includes(status ?? 0)) {
           review(key, raw, code + ' · ' + message);
+          notifyWatch(item, false);
           reviewed++;
           continue;
         }
         return result({ retry: true, error: message });
       }
+      const ev = eventOf(item);
+      if (
+        ev &&
+        (res.data?.event_id !== ev.event_id ||
+          res.data?.device_id !== ev.device_id ||
+          res.data?.session_id !== ev.session_id)
+      )
+        return result({ retry: true, error: 'Esperando confirmación del registro.' });
       window.localStorage.removeItem(key);
+      notifyWatch(item, true);
       sent++;
     }
     return result(reviewed ? { error: 'Hay registros por revisar en Hoy.' } : {});
@@ -207,7 +291,8 @@ export function nextNotice() {
       if (message && !['validation_error', 'invalid_response', 'server_error'].includes(code))
         reason = message;
       else if (code === 'validation_error') reason = 'Falta un dato o está fuera del rango permitido.';
-      const body = JSON.parse(stored.raw).body;
+      const rawBody = JSON.parse(stored.raw).body;
+      const body = rawBody?.event ? { ...rawBody.event, action: rawBody.event.type } : rawBody;
       if (body?.action === 'set') label = 'Serie ' + body.set?.set_idx;
       if (body?.action === 'warmup') label = 'Calentamiento';
       if (body?.action === 'close') label = 'Cierre del turno';

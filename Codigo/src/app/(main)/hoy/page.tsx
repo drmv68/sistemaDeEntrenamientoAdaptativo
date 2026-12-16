@@ -16,6 +16,8 @@ import {
   downloadPending,
   downloadReviewed,
   enqueue,
+  enqueueWatch,
+  onWatchReceipt,
   flush,
   initOfflineSync,
   pendingCount,
@@ -117,19 +119,27 @@ export default function HoyPage() {
       onHeartRate: (hr) => setHrLive(hr),
       onEvents: (events) => {
         if (!events.length) return;
-        void api('/api/watch', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'events', events }),
-        }).then((res) => {
-          if (res.ok) void refetch();
-        });
+        try {
+          setQueued(enqueueWatch(events, id));
+          void flush().then((result) => {
+            setQueued(result.remaining);
+            setReviewed(nextNotice());
+            if (!result.remaining) void refetch();
+          });
+        } catch {
+          setActionError('El reloj conservará los registros. Revisa el espacio del móvil.');
+        }
       },
     });
     bridgeRef.current = bridge;
+    const unsubscribe = onWatchReceipt((r) => {
+      void bridge.acknowledge(r).catch(() => setTransportLabel('Aviso pendiente'));
+    });
     void bridge.connect().then(() => {
       if (bridge.hasNativeShell()) setTransportLabel('Bluetooth reloj');
     });
     return () => {
+      unsubscribe();
       bridge.dispose();
       bridgeRef.current = null;
     };

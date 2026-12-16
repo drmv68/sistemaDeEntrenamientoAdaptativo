@@ -69,7 +69,8 @@ type NativeWatchPlugin = {
 
 function nativePlugin(): NativeWatchPlugin | null {
   if (typeof window === 'undefined') return null;
-  const cap = (window as unknown as { Capacitor?: { Plugins?: { WatchBridge?: NativeWatchPlugin } } }).Capacitor;
+  const cap = (window as unknown as { Capacitor?: { Plugins?: { WatchBridge?: NativeWatchPlugin } } })
+    .Capacitor;
   return cap?.Plugins?.WatchBridge ?? null;
 }
 
@@ -77,8 +78,7 @@ let realtimeClient: ReturnType<typeof createClient> | null = null;
 function getRealtimeClient() {
   if (realtimeClient || typeof window === 'undefined') return realtimeClient;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) return null;
   realtimeClient = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -165,6 +165,10 @@ export class WatchBridgeClient {
     }
   }
 
+  async acknowledge(receipt: unknown) {
+    await nativePlugin()?.sendMessage?.({ payload: { kind: 'receipt', receipt } });
+  }
+
   hasNativeShell(): boolean {
     return Boolean(nativePlugin());
   }
@@ -210,10 +214,7 @@ export class WatchBridgeClient {
                 getCharacteristic: (id: number) => Promise<{
                   startNotifications: () => Promise<void>;
                   stopNotifications: () => Promise<void>;
-                  addEventListener: (
-                    name: string,
-                    fn: (e: { target: { value?: DataView } }) => void,
-                  ) => void;
+                  addEventListener: (name: string, fn: (e: { target: { value?: DataView } }) => void) => void;
                 }>;
               }>;
             }>;
