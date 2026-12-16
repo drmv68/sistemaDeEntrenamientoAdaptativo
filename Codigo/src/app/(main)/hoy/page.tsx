@@ -1,15 +1,16 @@
 'use client';
 import { writePref } from '@/lib/clientPrefs';
 
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, Watch } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { COPY } from '@/config/copy';
 import { refreshDaily } from '@/engines/daily';
 import { restStep, SET_SECONDS } from '@/engines/pacing';
-import { ReadinessEngine } from '@/engines';
+import { ReadinessEngine, toWatchSnapshot } from '@/engines';
 import { api } from '@/lib/apiClient';
 import { celebrate } from '@/lib/confetti';
+import { WatchBridgeClient } from '@/lib/watchBridge';
 import {
   discardNotice,
   downloadPending,
@@ -30,6 +31,7 @@ import { RecoveryLight } from '@/ui/features/RecoveryLight';
 import { SessionHeader } from '@/ui/features/SessionHeader';
 import { SessionSummary } from '@/ui/features/SessionSummary';
 import { WarmupCard } from '@/ui/features/WarmupCard';
+import { WatchSyncSheet } from '@/ui/features/WatchSyncSheet';
 import { Share } from '@/ui/features/WorkoutTools';
 import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
@@ -72,6 +74,10 @@ export default function HoyPage() {
 
   const [closing, setClosing] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [watchOpen, setWatchOpen] = useState(false);
+  const [hrLive, setHrLive] = useState<{ bpm: number; avg: number; peak: number } | null>(null);
+  const [transportLabel, setTransportLabel] = useState('Sincronizado');
+  const bridgeRef = useRef<WatchBridgeClient | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(nextNotice);
   const [queued, setQueued] = useState(pendingCount);
@@ -81,9 +87,15 @@ export default function HoyPage() {
       if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(nextNotice());
     };
     const onGoalUpdated = () => void refetch();
+    const onOpenWatch = () => setWatchOpen(true);
     window.addEventListener('storage', refreshReview);
     window.addEventListener(UI_EVENTS.goalUpdated, onGoalUpdated);
     window.addEventListener(UI_EVENTS.profileUpdated, onGoalUpdated);
+    window.addEventListener(UI_EVENTS.openWatch, onOpenWatch);
+    if (location.hash === '#reloj') {
+      window.setTimeout(() => setWatchOpen(true), 0);
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
       setReviewed(nextNotice());
@@ -94,9 +106,54 @@ export default function HoyPage() {
       window.removeEventListener('storage', refreshReview);
       window.removeEventListener(UI_EVENTS.goalUpdated, onGoalUpdated);
       window.removeEventListener(UI_EVENTS.profileUpdated, onGoalUpdated);
+      window.removeEventListener(UI_EVENTS.openWatch, onOpenWatch);
       stop();
     };
   }, [refetch]);
+
+  useEffect(() => {
+    if (!id) return;
+    const bridge = new WatchBridgeClient(id, {
+      onHeartRate: (hr) => setHrLive(hr),
+      onEvents: (events) => {
+        if (!events.length) return;
+        void api('/api/watch', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'events', events }),
+        }).then((res) => {
+          if (res.ok) void refetch();
+        });
+      },
+    });
+    bridgeRef.current = bridge;
+    void bridge.connect().then(() => {
+      if (bridge.hasNativeShell()) setTransportLabel('Bluetooth reloj');
+    });
+    return () => {
+      bridge.dispose();
+      bridgeRef.current = null;
+    };
+  }, [id, refetch]);
+
+  const watchSnapshot = useMemo(() => {
+    if (!session) return null;
+    const done = session.items.reduce((n, it) => n + it.done.length, 0);
+    const swaps = session.items.filter((it) => it.ex_id !== it.original_ex_id).length;
+    const wSig = session.warmup?.state === 'done' ? 2 : session.warmup?.state === 'skipped' ? 1 : 0;
+    const rev = 1 + done * 10 + swaps * 3 + wSig + (session.closed ? 1 : 0);
+    return toWatchSnapshot(session, rev);
+  }, [session]);
+
+  useEffect(() => {
+    if (!watchSnapshot) return;
+    const t = window.setTimeout(() => {
+      void bridgeRef.current?.publishSnapshot(watchSnapshot).then((mode) => {
+        if (mode === 'native') setTransportLabel('Bluetooth reloj');
+        else if (mode === 'realtime') setTransportLabel('Tiempo real');
+      });
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [watchSnapshot]);
 
   const sendOrQueue = async (mutationId: string, url: string, method: 'PATCH' | 'POST', body: unknown) => {
     try {
@@ -144,6 +201,9 @@ export default function HoyPage() {
 
   const handleSet = (exId: string, set: SetLog) => {
     setActionError(null);
+    const hr = bridgeRef.current?.currentSetHr();
+    const enrichedSet: SetLog = hr?.hr_avg ? { ...hr, ...set } : set;
+    bridgeRef.current?.resetSetHrWindow();
     mutate((prev) =>
       prev
         ? {
@@ -152,7 +212,7 @@ export default function HoyPage() {
               it.ex_id === exId
                 ? {
                     ...it,
-                    done: [...it.done.filter((s) => s.id !== set.id), set].sort(
+                    done: [...it.done.filter((s) => s.id !== enrichedSet.id), enrichedSet].sort(
                       (a, b) => a.set_idx - b.set_idx,
                     ),
                   }
@@ -161,11 +221,11 @@ export default function HoyPage() {
           }
         : prev,
     );
-    void sendOrQueue(set.id, '/api/session', 'PATCH', {
+    void sendOrQueue(enrichedSet.id, '/api/session', 'PATCH', {
       action: 'set',
       date: session.date,
       day_key: session.day_key,
-      set,
+      set: enrichedSet,
     }).then((result) => {
       if (session.closed && result && !result.remaining) void refetch();
     });
@@ -370,16 +430,26 @@ export default function HoyPage() {
             min restantes · {queued ? 'Pendiente' : 'Al día'}
           </span>
 
-          {doneSets === 0 && (
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setQuickOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hi)] bg-[var(--card)] px-3 py-1 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent-border)] cursor-pointer transition-colors"
+              onClick={() => setWatchOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hi)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent-border)] cursor-pointer transition-colors"
             >
-              <CalendarClock size={12} aria-hidden="true" />
-              {COPY.session.quickOption}
+              <Watch size={12} className="text-[var(--accent)]" aria-hidden="true" />
+              {hrLive ? `♥ ${hrLive.bpm}` : 'Reloj'}
             </button>
-          )}
+            {doneSets === 0 && (
+              <button
+                type="button"
+                onClick={() => setQuickOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hi)] bg-[var(--card)] px-3 py-1 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent-border)] cursor-pointer transition-colors"
+              >
+                <CalendarClock size={12} aria-hidden="true" />
+                {COPY.session.quickOption}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -502,6 +572,56 @@ export default function HoyPage() {
           void celebrate(sex, 'session');
         }}
       />
+
+      {watchSnapshot && (
+        <WatchSyncSheet
+          open={watchOpen}
+          snapshot={watchSnapshot}
+          bpm={hrLive?.bpm ?? null}
+          hrAvg={hrLive?.avg ?? null}
+          hrPeak={hrLive?.peak ?? null}
+          transportLabel={transportLabel}
+          onPushNow={async () =>
+            (await bridgeRef.current?.publishSnapshot(watchSnapshot)) ?? 'local'
+          }
+          onConnectBle={async () => {
+            if (!bridgeRef.current) throw new Error('Inicia tu turno primero.');
+            return bridgeRef.current.connectHeartRateBle();
+          }}
+          onWarmupState={(state) => {
+            mutate((prev) => (prev ? { ...prev, warmup: { ...prev.warmup, state } } : prev));
+            void sendOrQueue('warmup-' + session.day_key, '/api/session', 'PATCH', {
+              action: 'warmup',
+              day_key: session.day_key,
+              date: session.date,
+              change: { state },
+            });
+          }}
+          onLogSet={handleSet}
+          onUndoSet={(s) => {
+            mutate((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    items: prev.items.map((it) => ({ ...it, done: it.done.filter((x) => x.id !== s.id) })),
+                  }
+                : prev,
+            );
+            void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
+              action: 'undo',
+              day_key: session.day_key,
+              date: session.date,
+              id: s.id,
+            });
+          }}
+          onSwap={(origId, toId) => void handleSwap(origId, toId, false)}
+          onImported={() => {
+            void refetch();
+            void celebrate(sex, 'session');
+          }}
+          onClose={() => setWatchOpen(false)}
+        />
+      )}
     </main>
   );
 }

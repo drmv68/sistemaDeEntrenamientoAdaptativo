@@ -8,3 +8,5 @@ export * from './NutritionEngine';
 export * from './PlainLanguageAdapter';
 export * from './ScheduleAdvisorEngine';
 export * from './EffortInferenceEngine';
+export * from './WatchSyncEngine';
+export * from './FitWorkoutEngine';

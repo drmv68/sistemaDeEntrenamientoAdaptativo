@@ -1,0 +1,15 @@
+{
+  "appId": "com.gymadaptativo.app",
+  "appName": "GYM Adaptativo",
+  "webDir": "../.next",
+  "server": {
+    "url": "https://TU-DOMINIO.vercel.app",
+    "cleartext": false
+  },
+  "plugins": {
+    "WatchBridge": {
+      "channel": "gym.watch",
+      "offlineQueue": true
+    }
+  }
+}

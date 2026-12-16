@@ -13,6 +13,7 @@ import { Skeleton } from '@/ui/primitives/Skeleton';
 export const UI_EVENTS = {
   geoUpdated: 'gym:geo-updated',
   openWarmup: 'gym:open-warmup',
+  openWatch: 'gym:open-watch',
   profileUpdated: 'gym:profile-updated',
   goalUpdated: 'gym:goal-updated',
 } as const;

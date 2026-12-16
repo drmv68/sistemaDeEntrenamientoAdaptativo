@@ -10,5 +10,8 @@ export const SetSchema = z.object({
   rir: z.number().int().min(0).max(10),
   pain: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
   tech: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  hr_avg: z.number().int().min(30).max(240).optional(),
+  hr_peak: z.number().int().min(30).max(240).optional(),
+  source: z.enum(['web', 'watch', 'watch_import']).optional(),
   done_at: z.iso.datetime({ offset: true }),
 });
