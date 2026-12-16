@@ -53,7 +53,16 @@ function toWatchCard(item: SessionItemDTO, session: SessionDTO): WatchExerciseCa
  * Construye el snapshot compacto (< 8 KB) que consume el reloj o el modo muñeca en vivo.
  */
 export function toWatchSnapshot(session: SessionDTO, rev = session.sync_rev ?? 1): WatchSessionSnapshot {
+  const exercises = session.items.map((it) => toWatchCard(it, session));
+  const last = exercises
+    .flatMap((card) => card.done.map((set) => ({ card, set })))
+    .sort((a, b) => Date.parse(b.set.done_at) - Date.parse(a.set.done_at))[0];
+  const until =
+    last && session.editable && !session.closed && last.card.done.length < last.card.target_sets
+      ? Date.parse(last.set.done_at) + 1000 * last.card.rest_s
+      : 0;
   return {
+    ...(last ? { rest_set: last.set.id, rest_until: until } : {}),
     rev,
     deleted_ids: session.deleted_ids,
     updated_at: new Date().toISOString(),
@@ -70,7 +79,7 @@ export function toWatchSnapshot(session: SessionDTO, rev = session.sync_rev ?? 1
     closed: Boolean(session.closed),
     daily_mode: dailyState(session.checkin),
     warmup: session.warmup ?? {},
-    exercises: session.items.map((it) => toWatchCard(it, session)),
+    exercises,
   };
 }
 

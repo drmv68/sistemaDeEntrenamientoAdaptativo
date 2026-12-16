@@ -181,3 +181,40 @@ it('respeta envío manual, identidad de cuenta, desconexión y actualizaciones s
     vi.unstubAllGlobals();
   }
 });
+
+it('descarta pulso truncado o sin contacto y no arrastra datos tras desconexión', async () => {
+  expect(parseBleHeartRate(new DataView(Uint8Array.of(1, 130).buffer))).toBeNull();
+  expect(parseBleHeartRate(new DataView(Uint8Array.of(4, 140).buffer))).toBeNull();
+  const ch = Object.assign(new EventTarget(), {
+    value: new DataView(Uint8Array.of(0, 135).buffer),
+    startNotifications: async () => {},
+    stopNotifications: async () => {},
+  });
+  const device = Object.assign(new EventTarget(), {
+    id: 'ble',
+    gatt: {
+      disconnect: vi.fn(),
+      connect: async () => ({ getPrimaryService: async () => ({ getCharacteristic: async () => ch }) }),
+    },
+  });
+  vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => device } });
+  const bridge = new WatchBridgeClient('a');
+  try {
+    await bridge.connectHeartRateBle();
+    for (let i = 0; i < 3; i++) ch.dispatchEvent(new Event('characteristicvaluechanged'));
+    expect(bridge.currentSetHr()).toEqual({ hr_avg: 135, hr_peak: 135 });
+    device.dispatchEvent(new Event('gattserverdisconnected'));
+    expect(bridge.currentSetHr()).toEqual({});
+  } finally {
+    bridge.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+it('comparte el fin del descanso y omite ejercicios completos de la exportación', () => {
+  const session = mockSession();
+  session.items[0]!.done = [mockSet()];
+  const snap = toWatchSnapshot(session);
+  expect(snap.rest_until).toBe(Date.parse(mockSet().done_at) + 120000);
+  snap.exercises[0]!.target_sets = 1;
+  expect(buildIntervalsText(snap)).not.toContain('Press banca');
+});

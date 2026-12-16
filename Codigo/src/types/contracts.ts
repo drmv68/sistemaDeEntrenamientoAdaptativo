@@ -391,6 +391,8 @@ export interface WatchExerciseCard {
 }
 
 export interface WatchSessionSnapshot {
+  rest_until?: number;
+  rest_set?: string;
   session_id?: string;
   deleted_ids?: string[];
   rev: number;

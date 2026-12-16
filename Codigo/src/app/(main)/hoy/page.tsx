@@ -1,5 +1,5 @@
 'use client';
-import { writePref } from '@/lib/clientPrefs';
+import { readPref, writePref } from '@/lib/clientPrefs';
 
 import { CalendarClock, Watch } from 'lucide-react';
 import Link from 'next/link';
@@ -84,7 +84,7 @@ export default function HoyPage() {
   const [watchOpen, setWatchOpen] = useState(false);
   const [hrLive, setHrLive] = useState<{ bpm: number; avg: number; peak: number } | null>(null);
   const [transportLabel, setTransportLabel] = useState('En este dispositivo');
-  const [activated, activate] = useState(false);
+  const [activated, activate] = useState(() => Boolean(readPref('gym.devices:' + id)));
   const [bridgeEpoch, readyBridge] = useState(0);
   const [manualPause, pause] = useState(false);
   const automatic = session?.watch?.auto_sync === true && !manualPause;
@@ -134,10 +134,11 @@ export default function HoyPage() {
     if (!id || !useBridge) return;
     let cancelled = false;
     let stop: (() => void) | undefined;
-    void import('@/lib/watchBridge').then(({ WatchBridgeClient }) => {
+    void import('@/lib/watchBridge').then(({ WatchBridgeClient, rememberLink }) => {
       if (cancelled) return;
       activate(true);
       const bridge = new WatchBridgeClient(id, {
+        onLink: setTransportLabel,
         onHeartRate: (hr) => setHrLive(hr),
         onEvents: (events) => {
           if (!events.length) return;
@@ -163,7 +164,10 @@ export default function HoyPage() {
           if (cancelled) return;
           readyBridge((n) => n + 1);
           const link = await bridge.status();
-          if (link?.connected && !cancelled) setTransportLabel(link.name ?? 'Reloj enlazado');
+          if (link?.connected && !cancelled) {
+            rememberLink(id, 'native', link.name ?? 'Reloj enlazado');
+            setTransportLabel(link.name ?? 'Reloj enlazado');
+          }
         })
         .catch(() => setTransportLabel('Revisa el enlace con el reloj'));
       stop = () => {
@@ -178,16 +182,31 @@ export default function HoyPage() {
     };
   }, [id, refetch, useBridge]);
 
+  const [adjusted, setAdjusted] = useState<{ key: string; until: number }>();
+  const syncedTimer = useRef('');
   const watchSnapshot = useMemo(() => {
     if (!session || !useBridge) return null;
     const snap = toWatchSnapshot(session);
     snap.session_id = sessionKey(decodeURIComponent(id), snap);
+    if (adjusted && adjusted.key === snap.session_id + ':' + snap.rest_set && snap.editable)
+      snap.rest_until = adjusted.until;
     return snap;
-  }, [session, id, useBridge]);
+  }, [session, id, useBridge, adjusted]);
+  useEffect(() => {
+    if (!watchSnapshot?.rest_set) return;
+    const key = watchSnapshot.session_id + ':' + watchSnapshot.rest_set;
+    const change = (e: Event) => setAdjusted({ key, until: (e as CustomEvent<number>).detail });
+    const seconds = Math.ceil(((watchSnapshot.rest_until ?? 0) - Date.now()) / 1000);
+    if (syncedTimer.current !== key && seconds > 0 && seconds <= 900) timer.start(seconds);
+    syncedTimer.current = key;
+    window.addEventListener('gym:rest', change);
+    return () => window.removeEventListener('gym:rest', change);
+  }, [watchSnapshot, timer]);
 
   useEffect(() => {
     const bridge = bridgeRef.current;
     bridge?.setAutomatic(automatic);
+    if (automatic) void bridge?.reconnect().catch(() => setTransportLabel('Sensor fuera de alcance'));
     if (!automatic || !bridge || !watchSnapshot || queued || reviewed) return;
     const push = () => {
       if (!document.hidden && !pendingCount())
@@ -253,7 +272,7 @@ export default function HoyPage() {
     const result = await flush();
     setQueued(result.remaining);
     setReviewed(nextNotice());
-    if (result.reviewed && !result.remaining) void refetch();
+    if (!result.remaining) void refetch();
     setActionError(result.reviewed && !result.remaining ? null : (result.error ?? null));
     return result;
   };
@@ -286,7 +305,7 @@ export default function HoyPage() {
 
   const handleSet = (exId: string, set: SetLog) => {
     setActionError(null);
-    const hr = bridgeRef.current?.currentSetHr();
+    const hr = set.revision === undefined ? bridgeRef.current?.currentSetHr() : undefined;
     const enrichedSet: SetLog = hr?.hr_avg ? { ...hr, ...set } : set;
     bridgeRef.current?.resetSetHrWindow();
     mutate((prev) =>
@@ -307,16 +326,53 @@ export default function HoyPage() {
           }
         : prev,
     );
-    void sendOrQueue(enrichedSet.id, '/api/session', 'PATCH', {
-      action: 'set',
-      date: session.date,
-      day_key: session.day_key,
-      set: enrichedSet,
-    }).then((result) => {
-      if (result && !result.remaining) void refetch();
-    });
+    void sendOrQueue(
+      enrichedSet.id,
+      enrichedSet.source === 'watch' ? '/api/watch' : '/api/session',
+      'PATCH',
+      {
+        action: 'set',
+        date: session.date,
+        day_key: session.day_key,
+        set: enrichedSet,
+      },
+    );
   };
 
+  const handleUndo = (s: SetLog) => {
+    const item = session.items.find((i) => i.ex_id === s.ex_id);
+    if (!item || !session.editable) return;
+
+    mutate((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items
+              .map((it) => {
+                if (item.split === 'previous' && it.original_ex_id === item.original_ex_id) {
+                  const delta = it.ex_id === s.ex_id ? -1 : it.split === 'current' ? 1 : 0;
+                  return {
+                    ...it,
+                    prediction: { ...it.prediction, sets: it.prediction.sets + delta },
+                    done: it.done.filter((x) => x.id !== s.id),
+                  };
+                }
+                return { ...it, done: it.done.filter((x) => x.id !== s.id) };
+              })
+              .filter((it) => it.prediction.sets > 0),
+          }
+        : prev,
+    );
+    void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
+      action: 'undo',
+      revision: s.revision ?? 0,
+      day_key: session.day_key,
+      date: session.date,
+      id: s.id,
+    }).then((result) => {
+      if (item.split && result && !result.remaining) void refetch();
+    });
+  };
   const handleSwap = async (fromId: string, toId: string, permanent: boolean) => {
     const target = session.items.find((it) => it.ex_id === fromId);
     if (!navigator.onLine) {
@@ -327,7 +383,7 @@ export default function HoyPage() {
       setActionError('Espera a que se guarden las series antes de cambiar de máquina.');
       return;
     }
-    if (target?.done.length || target?.split) {
+    if (target?.done.length || target?.split || watchOpen) {
       const result = await api('/api/session', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -607,37 +663,7 @@ export default function HoyPage() {
               if (res.ok) await refetch();
               else setActionError(res.error.message);
             }}
-            onUndo={(s) => {
-              mutate((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      items: prev.items
-                        .map((it) => {
-                          if (item.split === 'previous' && it.original_ex_id === item.original_ex_id) {
-                            const delta = it.ex_id === s.ex_id ? -1 : it.split === 'current' ? 1 : 0;
-                            return {
-                              ...it,
-                              prediction: { ...it.prediction, sets: it.prediction.sets + delta },
-                              done: it.done.filter((x) => x.id !== s.id),
-                            };
-                          }
-                          return { ...it, done: it.done.filter((x) => x.id !== s.id) };
-                        })
-                        .filter((it) => it.prediction.sets > 0),
-                    }
-                  : prev,
-              );
-              void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
-                action: 'undo',
-                revision: s.revision ?? 0,
-                day_key: session.day_key,
-                date: session.date,
-                id: s.id,
-              }).then((result) => {
-                if (item.split && result && !result.remaining) void refetch();
-              });
-            }}
+            onUndo={handleUndo}
             onSwap={handleSwap}
           />
         )}
@@ -670,8 +696,8 @@ export default function HoyPage() {
           open={watchOpen}
           snapshot={watchSnapshot}
           bpm={hrLive?.bpm ?? null}
-          hrAvg={hrLive?.avg ?? null}
-          hrPeak={hrLive?.peak ?? null}
+          account={id}
+          key={watchSnapshot.session_id}
           prefs={session.watch ?? { platform: 'apple', auto_sync: false }}
           onPrefs={(prefs) => {
             pause(!prefs.auto_sync);
@@ -706,27 +732,10 @@ export default function HoyPage() {
             });
           }}
           onLogSet={handleSet}
-          onUndoSet={(s) => {
-            mutate((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    items: prev.items.map((it) => ({ ...it, done: it.done.filter((x) => x.id !== s.id) })),
-                  }
-                : prev,
-            );
-            void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
-              action: 'undo',
-              revision: s.revision ?? 0,
-              day_key: session.day_key,
-              date: session.date,
-              id: s.id,
-            });
-          }}
+          onUndoSet={handleUndo}
           onSwap={(origId, toId) => void handleSwap(origId, toId, false)}
           onImported={() => {
             void refetch();
-            void celebrate(sex, 'session');
           }}
           onClose={() => setWatchOpen(false)}
         />

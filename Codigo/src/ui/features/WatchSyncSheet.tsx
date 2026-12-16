@@ -3,7 +3,7 @@ import { Check, Copy, Download, HeartPulse, Radio, Upload, Watch } from 'lucide-
 import { useRef, useState } from 'react';
 import { api } from '@/lib/apiClient';
 import { buildIntervalsText } from '@/engines/FitWorkoutEngine';
-import { bleHeartRateSupported } from '@/lib/watchBridge';
+import { bleHeartRateSupported, linkHistory } from '@/lib/watchBridge';
 import type { SetLog, WatchImportSummary, WatchPrefs, WatchSessionSnapshot } from '@/types/contracts';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
 import { Button } from '@/ui/primitives/Button';
@@ -16,8 +16,7 @@ export interface WatchSyncSheetProps {
   open: boolean;
   snapshot: WatchSessionSnapshot;
   bpm: number | null;
-  hrAvg: number | null;
-  hrPeak: number | null;
+  account: string;
   transportLabel: string;
   onPushNow: () => Promise<'native' | 'local'>;
   onConnectBle: () => Promise<{ deviceName: string }>;
@@ -45,8 +44,7 @@ export function WatchSyncSheet({
   onPrefs,
   snapshot,
   bpm,
-  hrAvg,
-  hrPeak,
+  account,
   transportLabel,
   onPushNow,
   onConnectBle,
@@ -235,8 +233,7 @@ export function WatchSyncSheet({
             snapshot={snapshot}
             transportLabel={transportLabel}
             bpm={bpm}
-            hrAvg={hrAvg}
-            hrPeak={hrPeak}
+            key={snapshot.exercises.map((e) => e.ex_id).join('|')}
             bleAvailable={bleHeartRateSupported()}
             onConnectBle={() => void connectBle()}
             onWarmupState={onWarmupState}
@@ -271,6 +268,16 @@ export function WatchSyncSheet({
               </p>
             </div>
 
+            {linkHistory(account).length > 0 && (
+              <details className="text-xs text-[var(--muted)]">
+                <summary className="cursor-pointer">Últimas conexiones en este móvil</summary>
+                {linkHistory(account).map((d) => (
+                  <p key={d.id}>
+                    {d.name} · {new Date(d.time).toLocaleString('es-CO')}
+                  </p>
+                ))}
+              </details>
+            )}
             {/* Acciones de 1 toque */}
             <div className="space-y-2">
               <Button full size="sm" variant="soft" loading={busy} onClick={() => void pushNow()}>
