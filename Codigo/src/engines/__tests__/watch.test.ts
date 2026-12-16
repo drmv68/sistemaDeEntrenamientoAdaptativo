@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildFitWorkout,
   buildIntervalsText,
@@ -8,7 +8,7 @@ import {
   reconcileWatchEvents,
   toWatchSnapshot,
 } from '@/engines';
-import { parseBleHeartRate } from '@/lib/watchBridge';
+import { parseBleHeartRate, WatchBridgeClient } from '@/lib/watchBridge';
 import type { SessionDTO, SetLog } from '@/types/contracts';
 
 const mockSet = (over: Partial<SetLog> = {}): SetLog => ({
@@ -86,7 +86,7 @@ describe('WatchSyncEngine + FitWorkoutEngine + BLE HR', () => {
     // El reloj registra S1 localmente antes de que llegue rev=2 desde la web
     const localWithDone = {
       ...snapV1,
-      exercises: [{ ...card, done: [mockSet()] }],
+      exercises: [{ ...card, done: [mockSet({ confirmed: false })] }],
     };
 
     // Web cambia peso futuro (62.5 kg) y omite calentamiento (rev=2)
@@ -106,32 +106,26 @@ describe('WatchSyncEngine + FitWorkoutEngine + BLE HR', () => {
     expect(mergeWatchPatch(merged, snapV1).rev).toBe(2);
   });
 
-  it('reconcilia y deduplica eventos del reloj preservando la hora original', () => {
-    const events = reconcileWatchEvents([
-      {
-        type: 'set',
-        date: '2026-12-15',
-        day_key: 'lun_am',
-        run_id: 'run-1',
-        set: mockSet({ id: 'a', kg: 60, done_at: '2026-12-15T10:00:00Z' }),
-      },
-      {
-        type: 'set',
-        date: '2026-12-15',
-        day_key: 'lun_am',
-        run_id: 'run-1',
-        set: mockSet({ id: 'a', kg: 65, done_at: '2026-12-15T10:05:00Z' }),
-      },
-      { type: 'warmup', date: '2026-12-15', day_key: 'lun_am', run_id: 'run-1', state: 'skipped' },
-      { type: 'warmup', date: '2026-12-15', day_key: 'lun_am', run_id: 'run-1', state: 'done' },
-    ]);
-
-    expect(events).toHaveLength(2);
-    expect(events[0]).toMatchObject({ type: 'warmup', state: 'done' });
-    expect(events[1]).toMatchObject({
-      type: 'set',
-      set: { id: 'a', kg: 65, done_at: '2026-12-15T10:00:00Z' },
-    });
+  it('separa cierres AM y PM y conserva el orden de las correcciones', () => {
+    const am = {
+      type: 'close' as const,
+      revision: 3,
+      date: '2026-12-15',
+      day_key: 'lun_am',
+      run_id: 'run-1',
+      event_id: '1',
+      session_id: 'am',
+      device_id: 'watch',
+      recorded_at: mockSet().done_at,
+    };
+    const pm = { ...am, day_key: 'lun_pm', session_id: 'pm' };
+    expect(reconcileWatchEvents([am, pm, am])).toEqual([am, pm]);
+  });
+  it('una eliminación confirmada vence a una copia pendiente', () => {
+    const snap = toWatchSnapshot(mockSession());
+    const local = structuredClone(snap);
+    local.exercises[0]!.done = [mockSet({ confirmed: false })];
+    expect(mergeWatchPatch(local, { ...snap, rev: 3, deleted_ids: ['s-1'] }).exercises[0]!.done).toEqual([]);
   });
 
   it('codifica archivo binario .FIT válido, texto Intervals.icu y decodifica pulso BLE 8/16 bits', () => {
@@ -143,10 +137,9 @@ describe('WatchSyncEngine + FitWorkoutEngine + BLE HR', () => {
     const actualCrc = bytes[dataEnd]! | (bytes[dataEnd + 1]! << 8);
     expect(actualCrc).toBe(expectedCrc);
 
-    const parsed = parseFitActivity(bytes, snap);
-    expect(parsed.matched_exercises).toHaveLength(1);
-    expect(parsed.matched_exercises[0]!.kg).toBe(60);
-
+    expect(() => parseFitActivity(bytes, snap)).toThrow(/rutina/);
+    bytes[40] = bytes[40]! ^ 1;
+    expect(() => parseFitActivity(bytes, snap)).toThrow(/dañado/);
     expect(() => parseFitActivity(new Uint8Array([1, 2, 3]), snap)).toThrow();
 
     const text = buildIntervalsText(snap);
@@ -164,4 +157,64 @@ describe('WatchSyncEngine + FitWorkoutEngine + BLE HR', () => {
     buf16.setUint16(1, 168, true);
     expect(parseBleHeartRate(buf16)).toBe(168);
   });
+});
+
+it('respeta envío manual, identidad de cuenta, desconexión y actualizaciones sin cambios', async () => {
+  const updateContext = vi.fn();
+  vi.stubGlobal('window', { Capacitor: { Plugins: { WatchBridge: { updateContext } } } });
+  const snap = toWatchSnapshot(mockSession());
+  snap.session_id = JSON.stringify(['A', snap.run_id, snap.date, snap.day_key]);
+  const bridge = new WatchBridgeClient('A');
+  try {
+    await bridge.publishSnapshot(snap);
+    await bridge.publishSnapshot({ ...snap, session_id: 'otra' }, true);
+    expect(updateContext).not.toHaveBeenCalled();
+    await bridge.publishSnapshot(snap, true);
+    bridge.setAutomatic(true);
+    await bridge.publishSnapshot({ ...snap, updated_at: 'later' });
+    expect(updateContext).toHaveBeenCalledTimes(1);
+    await bridge.publishSnapshot({ ...snap, rev: 2 });
+    bridge.dispose();
+    await bridge.publishSnapshot(snap, true);
+    expect(updateContext).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('descarta pulso truncado o sin contacto y no arrastra datos tras desconexión', async () => {
+  expect(parseBleHeartRate(new DataView(Uint8Array.of(1, 130).buffer))).toBeNull();
+  expect(parseBleHeartRate(new DataView(Uint8Array.of(4, 140).buffer))).toBeNull();
+  const ch = Object.assign(new EventTarget(), {
+    value: new DataView(Uint8Array.of(0, 135).buffer),
+    startNotifications: async () => {},
+    stopNotifications: async () => {},
+  });
+  const device = Object.assign(new EventTarget(), {
+    id: 'ble',
+    gatt: {
+      disconnect: vi.fn(),
+      connect: async () => ({ getPrimaryService: async () => ({ getCharacteristic: async () => ch }) }),
+    },
+  });
+  vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => device } });
+  const bridge = new WatchBridgeClient('a');
+  try {
+    await bridge.connectHeartRateBle();
+    for (let i = 0; i < 3; i++) ch.dispatchEvent(new Event('characteristicvaluechanged'));
+    expect(bridge.currentSetHr()).toEqual({ hr_avg: 135, hr_peak: 135 });
+    device.dispatchEvent(new Event('gattserverdisconnected'));
+    expect(bridge.currentSetHr()).toEqual({});
+  } finally {
+    bridge.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+it('comparte el fin del descanso y omite ejercicios completos de la exportación', () => {
+  const session = mockSession();
+  session.items[0]!.done = [mockSet()];
+  const snap = toWatchSnapshot(session);
+  expect(snap.rest_until).toBe(Date.parse(mockSet().done_at) + 120000);
+  snap.exercises[0]!.target_sets = 1;
+  expect(buildIntervalsText(snap)).not.toContain('Press banca');
 });

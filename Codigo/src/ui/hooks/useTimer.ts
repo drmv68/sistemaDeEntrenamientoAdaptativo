@@ -13,6 +13,7 @@ export function useTimer(onEnd?: () => void) {
   }, [onEnd]);
 
   const stop = useCallback(() => {
+    if (endAtRef.current) window.dispatchEvent(new CustomEvent('gym:rest', { detail: 0 }));
     endAtRef.current = 0;
     setRunning(false);
     setRemaining(0);
@@ -30,6 +31,7 @@ export function useTimer(onEnd?: () => void) {
   const add = useCallback((deltaSeconds: number) => {
     if (!endAtRef.current) return;
     endAtRef.current += deltaSeconds * 1000;
+    window.dispatchEvent(new CustomEvent('gym:rest', { detail: endAtRef.current }));
     setTotal((t) => Math.max(1, t + deltaSeconds));
     setRemaining(Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000)));
   }, []);

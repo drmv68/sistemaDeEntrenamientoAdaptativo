@@ -1,39 +1,24 @@
 'use client';
-import {
-  Check,
-  Copy,
-  Download,
-  HeartPulse,
-  Radio,
-  Upload,
-  Watch,
-} from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, Download, HeartPulse, Radio, Upload, Watch } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { api } from '@/lib/apiClient';
-import {
-  bleHeartRateSupported,
-  WATCH_PLATFORMS,
-} from '@/lib/watchBridge';
-import type {
-  SetLog,
-  WatchImportSummary,
-  WatchPlatform,
-  WatchPrefs,
-  WatchSessionSnapshot,
-} from '@/types/contracts';
+import { buildIntervalsText } from '@/engines/FitWorkoutEngine';
+import { bleHeartRateSupported, linkHistory } from '@/lib/watchBridge';
+import type { SetLog, WatchImportSummary, WatchPrefs, WatchSessionSnapshot } from '@/types/contracts';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
 import { Button } from '@/ui/primitives/Button';
-import { NumberStepper } from '@/ui/primitives/NumberStepper';
+import { isStrength } from '@/engines/units';
 import { WatchActiveCard } from './WatchActiveCard';
 
 export interface WatchSyncSheetProps {
+  prefs: WatchPrefs;
+  onPrefs: (prefs: WatchPrefs) => void;
   open: boolean;
   snapshot: WatchSessionSnapshot;
   bpm: number | null;
-  hrAvg: number | null;
-  hrPeak: number | null;
+  account: string;
   transportLabel: string;
-  onPushNow: () => Promise<'native' | 'realtime' | 'local'>;
+  onPushNow: () => Promise<'native' | 'local'>;
   onConnectBle: () => Promise<{ deviceName: string }>;
   onWarmupState: (state: 'done' | 'skipped') => void;
   onLogSet: (exId: string, set: SetLog) => void;
@@ -42,8 +27,6 @@ export interface WatchSyncSheetProps {
   onImported: () => void;
   onClose: () => void;
 }
-
-const PLATFORMS: WatchPlatform[] = ['apple', 'wearos', 'garmin', 'coros', 'huawei', 'ble_hr'];
 
 function toBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -57,10 +40,11 @@ function toBase64(buf: ArrayBuffer): string {
 
 export function WatchSyncSheet({
   open,
+  prefs,
+  onPrefs,
   snapshot,
   bpm,
-  hrAvg,
-  hrPeak,
+  account,
   transportLabel,
   onPushNow,
   onConnectBle,
@@ -72,54 +56,36 @@ export function WatchSyncSheet({
   onClose,
 }: WatchSyncSheetProps) {
   const [tab, setTab] = useState<'live' | 'export'>('live');
-  const [prefs, setPrefs] = useState<WatchPrefs>({ platform: 'apple', auto_sync: true });
-  const [intervalsText, setIntervalsText] = useState('');
+  const canExport =
+    snapshot.editable && !snapshot.closed && snapshot.exercises.some((e) => e.done.length < e.target_sets);
+  const intervalsText = buildIntervalsText(snapshot);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bleBusy, setBleBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
   const [importPreview, setImportPreview] = useState<WatchImportSummary | null>(null);
-  const [importEdits, setImportEdits] = useState<Record<string, { kg: number; reps: number }>>({});
+  const [importEdits, setImportEdits] = useState<Record<string, string>>({});
+  const fileData = useRef('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    const t = window.setTimeout(() => {
-      setError('');
-      setMsg('');
-      setCopied(false);
-      setImportPreview(null);
-    }, 0);
-    void api<{ snapshot: WatchSessionSnapshot; prefs: WatchPrefs; intervals_text: string }>(
-      `/api/watch?date=${encodeURIComponent(snapshot.date)}&day=${encodeURIComponent(snapshot.day_key)}`,
-    ).then((res) => {
-      if (!active || !res.ok) return;
-      setPrefs(res.data.prefs);
-      setIntervalsText(res.data.intervals_text);
-    });
-    return () => {
-      active = false;
-      window.clearTimeout(t);
-    };
-  }, [open, snapshot.date, snapshot.day_key]);
-
   const updatePrefs = async (next: WatchPrefs) => {
-    setPrefs(next);
+    setBusy(true);
     setMsg('');
+    setError('');
+    if (!next.auto_sync) onPrefs(next);
     const res = await api<{ prefs: WatchPrefs }>('/api/watch', {
       method: 'POST',
       body: JSON.stringify({ action: 'prefs', prefs: next }),
     });
-    if (res.ok) {
-      setPrefs(res.data.prefs);
-      setMsg(
-        next.auto_sync
-          ? `${WATCH_PLATFORMS[next.platform].name} listo · sincronización automática activa.`
-          : 'Preferencia de reloj guardada.',
-      );
+    setBusy(false);
+    if (!res.ok) {
+      onPrefs(prefs);
+      setError(res.error.message);
+      return;
     }
+    onPrefs(res.data.prefs);
+    setMsg('Preferencia guardada.');
   };
 
   const pushNow = async () => {
@@ -130,11 +96,11 @@ export function WatchSyncSheet({
       const mode = await onPushNow();
       setMsg(
         mode === 'native'
-          ? 'Enviado directo al reloj por enlace local.'
-          : mode === 'realtime'
-            ? 'Actualizado en tiempo real en tus dispositivos.'
-            : 'Tarjeta actualizada localmente. En iPhone requiere la app compañera o exportar .FIT.',
+          ? 'Tarjeta enviada al enlace. El reloj la recibirá al conectarse.'
+          : 'Sin enlace nativo. Puedes usar esta tarjeta o exportar el archivo.',
       );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Revisa la conexión.');
     } finally {
       setBusy(false);
     }
@@ -159,6 +125,11 @@ export function WatchSyncSheet({
     setError('');
     setMsg('');
     try {
+      setImportPreview(null);
+      if (file.size > 1875000) {
+        setError('El archivo supera 1,8 MB.');
+        return;
+      }
       const buf = await file.arrayBuffer();
       const res = await api<WatchImportSummary>('/api/watch', {
         method: 'POST',
@@ -174,9 +145,8 @@ export function WatchSyncSheet({
         return;
       }
       setImportPreview(res.data);
-      const map: Record<string, { kg: number; reps: number }> = {};
-      for (const ex of res.data.matched_exercises) map[ex.ex_id] = { kg: ex.kg, reps: ex.reps };
-      setImportEdits(map);
+      fileData.current = toBase64(buf);
+      setImportEdits({});
     } finally {
       setBusy(false);
     }
@@ -187,18 +157,18 @@ export function WatchSyncSheet({
     setBusy(true);
     setError('');
     try {
-      const adjustments = importPreview.matched_exercises.map((ex) => ({
-        ex_id: ex.ex_id,
-        kg: importEdits[ex.ex_id]?.kg ?? ex.kg,
-        reps: importEdits[ex.ex_id]?.reps ?? ex.reps,
-      }));
+      const selections = Object.entries(importEdits)
+        .filter(([, v]) => v)
+        .map(([id, ex_id]) => ({ id, ex_id }));
       const res = await api<{ ok: true }>('/api/watch', {
         method: 'POST',
         body: JSON.stringify({
           action: 'import_confirm',
           date: snapshot.date,
           day_key: snapshot.day_key,
-          adjustments,
+          selections,
+          run_id: snapshot.run_id,
+          bytes_base64: fileData.current,
         }),
       });
       if (!res.ok) {
@@ -212,8 +182,6 @@ export function WatchSyncSheet({
       setBusy(false);
     }
   };
-
-  const info = WATCH_PLATFORMS[prefs.platform];
 
   return (
     <BottomSheet open={open} onClose={onClose} title="Reloj y Tarjeta Viva">
@@ -267,8 +235,7 @@ export function WatchSyncSheet({
             snapshot={snapshot}
             transportLabel={transportLabel}
             bpm={bpm}
-            hrAvg={hrAvg}
-            hrPeak={hrPeak}
+            key={snapshot.exercises.map((e) => e.ex_id).join('|')}
             bleAvailable={bleHeartRateSupported()}
             onConnectBle={() => void connectBle()}
             onWarmupState={onWarmupState}
@@ -286,6 +253,7 @@ export function WatchSyncSheet({
                 </span>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => void updatePrefs({ ...prefs, auto_sync: !prefs.auto_sync })}
                   className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold cursor-pointer ${
                     prefs.auto_sync
@@ -293,59 +261,55 @@ export function WatchSyncSheet({
                       : 'bg-[var(--card)] text-[var(--muted)]'
                   }`}
                 >
-                  Auto-sync: {prefs.auto_sync ? 'Activo' : 'Manual'}
+                  Sincronización: {prefs.auto_sync ? 'Activo' : 'Manual'}
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
-                {PLATFORMS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => void updatePrefs({ ...prefs, platform: p })}
-                    className={`min-h-[38px] rounded-xl border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
-                      prefs.platform === p
-                        ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted)]'
-                    }`}
-                  >
-                    {WATCH_PLATFORMS[p].name.split(' ')[0]}
-                  </button>
-                ))}
-              </div>
-              <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-                <strong className="text-[var(--text-soft)]">{info.name}:</strong> {info.hint}
+              <p className="text-xs text-[var(--muted)]">
+                {transportLabel} · El enlace se detecta al abrir la aplicación compañera.
               </p>
             </div>
 
+            {linkHistory(account).length > 0 && (
+              <details className="text-xs text-[var(--muted)]">
+                <summary className="cursor-pointer">Últimas conexiones en este móvil</summary>
+                {linkHistory(account).map((d) => (
+                  <p key={d.id}>
+                    {d.name} · {new Date(d.time).toLocaleString('es-CO')}
+                  </p>
+                ))}
+              </details>
+            )}
             {/* Acciones de 1 toque */}
             <div className="space-y-2">
               <Button full size="sm" variant="soft" loading={busy} onClick={() => void pushNow()}>
                 <Radio size={14} /> Sincronizar tarjeta con el reloj ahora
               </Button>
 
-              <div className="grid grid-cols-2 gap-2">
-                <a
-                  href={`/api/watch?format=fit&date=${encodeURIComponent(snapshot.date)}&day=${encodeURIComponent(snapshot.day_key)}`}
-                  download
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-border)]"
-                >
-                  <Download size={14} className="text-[var(--accent)]" /> Bajar .FIT
-                </a>
+              {canExport && (
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={`/api/watch?format=fit&date=${encodeURIComponent(snapshot.date)}&day=${encodeURIComponent(snapshot.day_key)}`}
+                    download
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-border)]"
+                  >
+                    <Download size={14} className="text-[var(--accent)]" /> Bajar .FIT
+                  </a>
 
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!intervalsText) return;
-                    await navigator.clipboard.writeText(intervalsText);
-                    setCopied(true);
-                  }}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-border)] cursor-pointer"
-                >
-                  {copied ? <Check size={14} className="text-[var(--accent)]" /> : <Copy size={14} />}
-                  {copied ? 'Copiado' : 'Intervals.icu'}
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!intervalsText) return;
+                      await navigator.clipboard.writeText(intervalsText);
+                      setCopied(true);
+                    }}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hi)] bg-[var(--card)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-border)] cursor-pointer"
+                  >
+                    {copied ? <Check size={14} className="text-[var(--accent)]" /> : <Copy size={14} />}
+                    {copied ? 'Copiado' : 'Intervals.icu'}
+                  </button>
+                </div>
+              )}
 
               {bleHeartRateSupported() && (
                 <Button full size="sm" variant="ghost" loading={bleBusy} onClick={() => void connectBle()}>
@@ -391,41 +355,45 @@ export function WatchSyncSheet({
                     {importPreview.laps} bloques
                   </p>
                   <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
-                    {importPreview.matched_exercises.map((ex) => {
-                      const val = importEdits[ex.ex_id] ?? { kg: ex.kg, reps: ex.reps };
-                      return (
-                        <div
-                          key={ex.ex_id}
-                          className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5"
+                    {!importPreview.measurements.length && (
+                      <p className="text-xs">
+                        Sin series con peso y repeticiones medidos. El pulso por sí solo no actualiza tu
+                        fuerza.
+                      </p>
+                    )}
+                    {importPreview.measurements.map((m) => (
+                      <label key={m.id} className="block text-xs">
+                        {new Date(m.done_at).toLocaleTimeString('es-CO', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          timeZone: 'America/Bogota',
+                        })}{' '}
+                        · {m.kg} kg × {m.reps}
+                        <select
+                          className="block w-full bg-[var(--card)] p-2"
+                          value={importEdits[m.id] ?? ''}
+                          onChange={(ev) => setImportEdits({ ...importEdits, [m.id]: ev.target.value })}
                         >
-                          <p className="truncate text-xs font-semibold text-[var(--text)]">{ex.name}</p>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <NumberStepper
-                              label="Peso"
-                              value={val.kg}
-                              step={2.5}
-                              unit="kg"
-                              onChange={(kg) =>
-                                setImportEdits((prev) => ({ ...prev, [ex.ex_id]: { ...val, kg } }))
-                              }
-                            />
-                            <NumberStepper
-                              label="Reps"
-                              value={val.reps}
-                              step={1}
-                              min={1}
-                              max={100}
-                              onChange={(reps) =>
-                                setImportEdits((prev) => ({ ...prev, [ex.ex_id]: { ...val, reps } }))
-                              }
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
+                          <option value="">Omitir esta serie</option>
+                          {snapshot.exercises
+                            .filter((x) => isStrength(x.ex_id))
+                            .map((x) => (
+                              <option key={x.ex_id} value={x.ex_id}>
+                                {x.name}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    ))}
                   </div>
-                  <Button full size="sm" loading={busy} onClick={() => void confirmFitImport()}>
-                    Confirmar y actualizar mi progreso
+                  <Button
+                    full
+                    size="sm"
+                    disabled={busy || !Object.values(importEdits).some(Boolean) || snapshot.closed}
+                    loading={busy}
+                    onClick={() => void confirmFitImport()}
+                  >
+                    Confirmar series elegidas · revisar antes de terminar
                   </Button>
                 </div>
               )}

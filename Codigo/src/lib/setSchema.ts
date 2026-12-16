@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 export const SetSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).max(160),
+  revision: z.number().int().nonnegative().optional(),
   ex_id: z.string().min(1),
   set_idx: z.number().int().min(1).max(20),
   kg: z.number().min(0).max(1000),
@@ -12,6 +13,7 @@ export const SetSchema = z.object({
   tech: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
   hr_avg: z.number().int().min(30).max(240).optional(),
   hr_peak: z.number().int().min(30).max(240).optional(),
-  source: z.enum(['web', 'watch', 'watch_import']).optional(),
+  confirmed: z.literal(true).optional(),
+  source: z.enum(['web', 'watch']).optional(),
   done_at: z.iso.datetime({ offset: true }),
 });

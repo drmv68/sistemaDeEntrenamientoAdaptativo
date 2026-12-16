@@ -25,8 +25,7 @@ export interface WatchActiveCardProps {
   snapshot: WatchSessionSnapshot;
   transportLabel: string;
   bpm: number | null;
-  hrAvg: number | null;
-  hrPeak: number | null;
+
   bleAvailable: boolean;
   onConnectBle?: () => void;
   onWarmupState: (state: 'done' | 'skipped') => void;
@@ -39,8 +38,7 @@ export function WatchActiveCard({
   snapshot,
   transportLabel,
   bpm,
-  hrAvg,
-  hrPeak,
+
   bleAvailable,
   onConnectBle,
   onWarmupState,
@@ -111,9 +109,8 @@ export function WatchActiveCard({
       effort_reported: false,
       pain,
       tech,
-      ...(hrAvg ? { hr_avg: hrAvg } : {}),
-      ...(hrPeak ? { hr_peak: hrPeak } : {}),
-      source: 'watch',
+
+      source: 'web',
       done_at: new Date().toISOString(),
     };
     onLogSet(card.ex_id, setLog);
@@ -130,9 +127,7 @@ export function WatchActiveCard({
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)] animate-pulse" />
-          <span className="truncate text-[11px] font-semibold text-[var(--text)]">
-            {transportLabel} · rev {snapshot.rev}
-          </span>
+          <span className="truncate text-[11px] font-semibold text-[var(--text)]">{transportLabel}</span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -157,7 +152,7 @@ export function WatchActiveCard({
       </div>
 
       {/* Calentamiento rápido sincronizado si aún sigue pendiente */}
-      {!snapshot.closed && snapshot.warmup.state === undefined && doneCount === 0 && (
+      {snapshot.editable && !snapshot.closed && snapshot.warmup.state === undefined && doneCount === 0 && (
         <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--gold-border)] bg-[var(--gold-bg)] px-3 py-2 text-xs text-[var(--gold)]">
           <span className="inline-flex items-center gap-1.5 font-medium">
             <Flame size={13} /> Calentamiento pendiente
@@ -339,7 +334,7 @@ export function WatchActiveCard({
               <Flame size={12} /> 40/60/80 %
             </button>
           )}
-          {card.substitutes.length > 0 && !completed && (
+          {snapshot.editable && !snapshot.closed && card.substitutes.length > 0 && !completed && (
             <button
               type="button"
               onClick={() => {
@@ -373,7 +368,7 @@ export function WatchActiveCard({
           </button>
         </div>
 
-        {lastDone && !snapshot.closed && (
+        {lastDone && snapshot.editable && !snapshot.closed && (
           <button
             type="button"
             onClick={() => onUndoSet(lastDone)}
@@ -396,7 +391,7 @@ export function WatchActiveCard({
         </div>
       )}
 
-      {showSwap && card.substitutes.length > 0 && (
+      {snapshot.editable && showSwap && card.substitutes.length > 0 && (
         <div className="space-y-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
           <p className="text-[11px] font-medium text-[var(--muted)]">Cambiar máquina ahora:</p>
           <div className="flex flex-wrap gap-1.5">
@@ -405,7 +400,7 @@ export function WatchActiveCard({
                 key={sub.id}
                 type="button"
                 onClick={() => {
-                  onSwap(card.original_ex_id, sub.id);
+                  onSwap(card.ex_id, sub.id);
                   setShowSwap(false);
                 }}
                 className="rounded-xl border border-[var(--border-hi)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-border)] cursor-pointer"
@@ -470,6 +465,7 @@ export function WatchActiveCard({
             >
               S{s.set_idx}: {unit !== 'min' ? `${s.kg}×` : ''}
               {s.reps}
+              {s.source === 'watch_import' ? ' · FIT' : s.source === 'watch' ? ' · Reloj' : ' · Web'}
               {s.hr_avg ? ` · ♥${s.hr_avg}` : ''}
             </span>
           ))}

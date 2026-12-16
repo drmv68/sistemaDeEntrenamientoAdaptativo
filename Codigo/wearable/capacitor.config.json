@@ -1,9 +1,9 @@
 {
   "appId": "com.gymadaptativo.app",
   "appName": "GYM Adaptativo",
-  "webDir": "../.next",
+  "webDir": "web",
   "server": {
-    "url": "https://TU-DOMINIO.vercel.app",
+    "url": "https://sistema-gym-peach.vercel.app",
     "cleartext": false
   },
   "plugins": {

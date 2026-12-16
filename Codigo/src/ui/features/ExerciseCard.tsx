@@ -141,6 +141,7 @@ export function ExerciseCard({
       effort_reported: false,
       pain,
       tech,
+      revision: editing ? (editing.revision ?? 0) : undefined,
       done_at: editing?.done_at ?? new Date().toISOString(),
     };
     onSet(setLog);

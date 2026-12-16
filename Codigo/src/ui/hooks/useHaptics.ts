@@ -1,11 +1,12 @@
 'use client';
 import { useCallback } from 'react';
 
-export type HapticKind = 'tap' | 'done' | 'timerEnd';
+export type HapticKind = 'tap' | 'done' | 'timerEnd' | 'error';
 
 const PATTERNS: Record<HapticKind, number | number[]> = {
   tap: 10,
   done: 15,
+  error: [75, 50, 75, 50, 75],
   timerEnd: [40, 60, 40],
 };
 

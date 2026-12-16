@@ -1,4 +1,5 @@
 import 'server-only';
+import { resolveSyncConflict } from '@/engines/WatchSyncEngine';
 import { warmupFor, mergeWarmup, type Warmup } from '@/lib/warmup';
 import { intervalsByExercise, medianInterval } from '@/engines/pacing';
 import { weeklySets } from '@/engines/VolumeMatrixEngine';
@@ -209,7 +210,7 @@ function buildSessionItems(
   turn: ResolvedTurn,
   date: string,
   isDeload: boolean,
-  log: SessionLog | undefined,
+  log: Pick<SessionLog, 'log_obj'> | undefined,
   exercises: Map<string, Exercise>,
   overrides: UserPlanOverrides | null,
   goal: PlanGoal,
@@ -419,6 +420,10 @@ export const sessionService = {
       week,
       weeks_total: plan.weeks_total,
       day_key: dayKey,
+      watch: user.state_obj.watch ?? { platform: 'apple', auto_sync: true },
+      watch_state: user.state_obj.revision ?? '',
+      sync_rev: 1 + (log?.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0),
+      deleted_ids: log?.log_obj.deleted_ids,
       day_label: dayLabelFor(date, dayKey, turn.slot, turn.merged),
       sibling_days: siblingDays,
       is_deload: isDeload,
@@ -447,13 +452,26 @@ export const sessionService = {
     };
   },
 
-  async saveWarmup(userId: string, input: { date: string; day_key: string; run_id: string; change: Warmup }) {
+  async saveWarmup(
+    userId: string,
+    input: { revision?: number; date: string; day_key: string; run_id: string; change: Warmup },
+  ) {
     const { user, plan } = await loadActiveContext(userId, input.date, input.day_key);
     if ((user.state_obj.run_id ?? plan.id) !== input.run_id)
       throw new AppError('changed_plan', 'El calentamiento era de otro ciclo.', 409);
     const state = user.state_obj;
+    if (input.revision !== undefined) {
+      const log = (await userRepo.getLogs(userId, { date: input.date })).find(
+        (l) => belongs(l, state) && l.day_key === input.day_key,
+      );
+      if (warmupFor(state.warmup, input.day_key, input.date, input.run_id).state === input.change.state)
+        return { saved: true };
+      if (log?.closed_at || input.revision !== 1 + (log?.log_obj.sync_rev ?? 0) + (state.warmup_rev ?? 0))
+        throw new AppError('changed', 'Actualiza el calentamiento del reloj.', 409);
+    }
     await userRepo.saveState(userId, {
       ...state,
+      warmup_rev: (state.warmup_rev ?? 0) + 1,
       warmup: mergeWarmup(state, input.day_key, input.date, input.run_id, input.change),
     });
     return { saved: true };
@@ -462,7 +480,7 @@ export const sessionService = {
   // El cambio parcial pertenece solo a este turno. Se conserva cada bloque para corregirlo después.
   async switchEquipment(
     userId: string,
-    input: { date: string; day_key: string; run_id: string; from: string; to: string },
+    input: { date: string; day_key: string; run_id: string; revision?: number; from: string; to: string },
   ) {
     const { date, day_key, from, to } = input;
     const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
@@ -472,7 +490,26 @@ export const sessionService = {
     ]);
     const log = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === day_key,
-    );
+    ) ?? {
+      user_id: userId,
+      session_date: date,
+      plan_id: plan.id,
+      day_key,
+      week_num: week,
+      status: null,
+      closed_at: null,
+      log_obj: {
+        sets: [],
+        swaps: {},
+        checkin: { ...CHECKIN_DEFAULTS },
+        run_id: user.state_obj.run_id,
+      } as SessionLog['log_obj'],
+    };
+    if (
+      input.revision !== undefined &&
+      input.revision !== 1 + (log.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0)
+    )
+      throw new AppError('changed', 'Actualiza la máquina elegida antes de cambiar.', 409);
     if (
       (user.state_obj.run_id ?? plan.id) !== input.run_id ||
       !log ||
@@ -488,7 +525,7 @@ export const sessionService = {
     const item = items.find((i) => i.ex_id === from);
     if (
       !item ||
-      (!item.done.length && !item.split) ||
+      items.some((i) => i.ex_id === to) ||
       item.done.length >= item.prediction.sets ||
       !item.substitutes.some((s) => s.id === to) ||
       item.plan.technique !== 'normal'
@@ -515,9 +552,139 @@ export const sessionService = {
     return { ok: true };
   },
 
+  // Una sola escritura condicional para todo el archivo. El cierre normal es el único que aprende.
+  async importMeasured(
+    userId: string,
+    input: { date: string; day_key: string; run_id: string; activity: string; sets: SetLog[] },
+  ) {
+    const { date, day_key, run_id, activity, sets } = input;
+    const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
+      loadActiveContext(userId, date, day_key),
+      userRepo.getLogs(userId, { date }),
+      userRepo.getExercises(),
+    ]);
+    const existing = logs.find(
+      (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === day_key,
+    );
+    const previous = logs.find((l) => l.log_obj.fit_activity === activity);
+    if (
+      previous &&
+      previous.id === existing?.id &&
+      sets.length === previous.log_obj.sets.length &&
+      sets.every(
+        (s, i) => s.id === previous.log_obj.sets[i]?.id && s.ex_id === previous.log_obj.sets[i]?.ex_id,
+      ) &&
+      run_id === (user.state_obj.run_id ?? plan.id)
+    )
+      return { ok: true };
+    if (
+      !sets.length ||
+      previous ||
+      existing?.closed_at ||
+      existing?.log_obj.sets.length ||
+      run_id !== (user.state_obj.run_id ?? plan.id)
+    )
+      throw new AppError(
+        'fit_conflict',
+        'El turno ya tiene registros o esta actividad ya se importó. Revisa tus series.',
+        409,
+      );
+    const deload =
+      plan.plan_obj.deload_weeks.includes(week) ||
+      Boolean(
+        user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until),
+      );
+    const items = buildSessionItems(
+      user,
+      plan,
+      week,
+      turn,
+      date,
+      deload,
+      existing,
+      exercises,
+      overrides,
+      goal,
+    );
+    const targets: NonNullable<SessionLog['log_obj']['targets']> = {},
+      swaps = { ...existing?.log_obj.swaps };
+    const counts = new Map<string, number>();
+    for (const set of sets) {
+      const item = items.find((i) => i.ex_id === set.ex_id);
+      set.set_idx = (counts.get(set.ex_id) ?? 0) + 1;
+      if (!item || !isStrength(item.ex_id) || set.set_idx > item.prediction.sets)
+        throw new AppError('fit_slot', 'Revisa el ejercicio y el número de series.', 409);
+      counts.set(set.ex_id, set.set_idx);
+      set.rir = item.prediction.rir;
+      targets[item.original_ex_id] = {
+        plan: item.plan,
+        prediction: item.prediction,
+        effective_id: item.ex_id,
+      };
+      swaps[item.original_ex_id] = item.ex_id;
+    }
+    await userRepo.upsertLog({
+      ...(existing?.id ? { id: existing.id } : {}),
+      user_id: userId,
+      plan_id: plan.id,
+      session_date: date,
+      week_num: week,
+      day_key,
+      status: existing?.status ?? null,
+      closed_at: null,
+      log_obj: {
+        ...existing?.log_obj,
+        run_id: user.state_obj.run_id,
+        fit_activity: activity,
+        ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
+        sets,
+        swaps,
+        targets,
+        checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
+      },
+    });
+    return { ok: true };
+  },
+
+  async saveRecovery(
+    userId: string,
+    input: {
+      date: string;
+      day_key: string;
+      run_id: string;
+      id: string;
+      done_at: string;
+      value: NonNullable<SetLog['recovery']>;
+    },
+  ) {
+    const [user, logs] = await Promise.all([
+      userRepo.getPublic(userId),
+      userRepo.getLogs(userId, { date: input.date }),
+    ]);
+    const log =
+      user &&
+      logs.find(
+        (l) => belongs(l, user.state_obj) && l.session_date === input.date && l.day_key === input.day_key,
+      );
+    if (!log || input.run_id !== (log.log_obj.run_id ?? log.plan_id)) return { saved: false };
+    const target = log.log_obj.sets.find((s) => s.id === input.id && s.done_at === input.done_at);
+    if (
+      !target?.confirmed ||
+      !target.hr_avg ||
+      target.recovery ||
+      log.log_obj.pending_close ||
+      log.log_obj.deleted_ids?.includes(input.id)
+    )
+      return { saved: false };
+    const sets = log.log_obj.sets.map((s) => (s === target ? { ...s, recovery: input.value } : s));
+    await userRepo.upsertLog({ ...log, log_obj: { ...log.log_obj, sets } });
+    return { saved: true };
+  },
+
   async saveSet(
     userId: string,
     input: { date?: string; run_id?: string; day_key: string; set: SetLog },
+    following: readonly SetLog[] = [],
   ): Promise<{ ok: true }> {
     const date = input.date ?? todayBogota();
     const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
@@ -532,15 +699,32 @@ export const sessionService = {
     const existing = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
     );
+    const prevSets = existing?.log_obj.sets ?? [];
+    const original = prevSets.find((s) => s.id === input.set.id);
+    if (
+      input.set.event_id &&
+      prevSets.some(
+        (set) =>
+          set.event_id === input.set.event_id &&
+          set.device_id === input.set.device_id &&
+          set.id !== input.set.id,
+      )
+    )
+      throw new AppError('duplicate_event', 'Este registro del reloj ya corresponde a otra serie.', 409);
+    if (following.length && (original || existing?.closed_at))
+      throw new AppError('batch_changed', 'Revisa las series guardadas.', 409);
+    const outcome = resolveSyncConflict(original, input.set, existing?.log_obj.deleted_ids);
+    if (outcome === 'conflict')
+      throw new AppError('stale_set', 'Ya hay una corrección o se deshizo esta serie. Revisa el turno.', 409);
+    if (outcome === 'replay') {
+      if (existing?.log_obj.pending_close) await this.close(userId, input);
+      return { ok: true };
+    }
+    if (existing?.log_obj.pending_close)
+      throw new AppError('closing', 'Termina de sincronizar el cierre antes de corregir.', 409);
     if (existing?.closed_at) {
       await this.close(userId, input, input.set);
       return { ok: true };
-    }
-
-    const prevSets = existing?.log_obj.sets ?? [];
-    const original = prevSets.find((s) => s.id === input.set.id);
-    if (original && (original.ex_id !== input.set.ex_id || original.set_idx !== input.set.set_idx)) {
-      throw new AppError('bad_slot', 'Esta serie ya está asignada a otro ejercicio.', 409);
     }
     const allowed = buildSessionItems(
       user,
@@ -561,6 +745,7 @@ export const sessionService = {
     if (
       !item ||
       (item.split === 'previous' && !original) ||
+      (!original && input.set.set_idx !== item.done.length + 1) ||
       input.set.set_idx > item.prediction.sets ||
       prevSets.some(
         (s) => s.id !== input.set.id && s.ex_id === input.set.ex_id && s.set_idx === input.set.set_idx,
@@ -569,8 +754,32 @@ export const sessionService = {
       throw new AppError('bad_slot', 'Revisa la serie. El ejercicio o la posición ya cambiaron.', 409);
     }
     const nextSets = prevSets.filter((s) => s.id !== input.set.id);
-    const measured = original ? { ...input.set, done_at: original.done_at } : input.set;
+    const measured = {
+      ...original,
+      ...input.set,
+      done_at: original?.done_at ?? input.set.done_at,
+      confirmed: true,
+      revision: (original?.revision ?? 0) + 1,
+      source: original?.source ?? input.set.source ?? ('web' as const),
+    };
     nextSets.push(prescribedEffort(measured, item.prediction.rir));
+    for (const [offset, entry] of following.entries()) {
+      if (
+        entry.ex_id !== item.ex_id ||
+        entry.set_idx !== input.set.set_idx + offset + 1 ||
+        entry.set_idx > item.prediction.sets ||
+        entry.revision ||
+        existing?.log_obj.deleted_ids?.includes(entry.id) ||
+        nextSets.some(
+          (old) =>
+            old.id === entry.id ||
+            (old.ex_id === item.ex_id && old.set_idx === entry.set_idx) ||
+            (old.event_id === entry.event_id && old.device_id === entry.device_id),
+        )
+      )
+        throw new AppError('batch_changed', 'Revisa las series guardadas.', 409);
+      nextSets.push(prescribedEffort({ ...entry, revision: 1, confirmed: true }, item.prediction.rir));
+    }
     nextSets.sort((a, b) => a.set_idx - b.set_idx);
 
     await userRepo.upsertLog({
@@ -611,7 +820,10 @@ export const sessionService = {
     return { ok: true };
   },
 
-  async undo(userId: string, input: { date: string; day_key: string; run_id: string; id: string }) {
+  async undo(
+    userId: string,
+    input: { date: string; day_key: string; run_id: string; id: string; revision?: number },
+  ) {
     const { user, plan } = await loadActiveContext(userId, input.date, input.day_key);
     const log = (await userRepo.getLogs(userId, { date: input.date })).find(
       (l) => belongs(l, user.state_obj) && l.day_key === input.day_key,
@@ -620,7 +832,12 @@ export const sessionService = {
       throw new AppError('locked', 'Esta sesión cambió o está cerrada.', 409);
     }
     const target = log.log_obj.sets.find((s) => s.id === input.id);
-    if (!target) return { ok: true };
+    if (!target) {
+      if (log.log_obj.deleted_ids?.includes(input.id)) return { ok: true };
+      throw new AppError('missing_set', 'La serie todavía no está guardada.', 409);
+    }
+    if ((target.revision ?? 0) !== input.revision)
+      throw new AppError('stale_undo', 'La serie se corrigió. Revísala antes de deshacer.', 409);
     if (log.log_obj.sets.some((s) => s.ex_id === target.ex_id && s.set_idx > target.set_idx)) {
       throw new AppError('not_last', 'Deshaz primero la última serie.');
     }
@@ -645,7 +862,17 @@ export const sessionService = {
         if (!segments.some((p) => p.plan.ex_id === orig)) delete swaps[orig];
       }
     }
-    await userRepo.upsertLog({ ...log, log_obj: { ...log.log_obj, targets, swaps, sets, segments } });
+    await userRepo.upsertLog({
+      ...log,
+      log_obj: {
+        ...log.log_obj,
+        deleted_ids: [...(log.log_obj.deleted_ids ?? []), target.id],
+        targets,
+        swaps,
+        sets,
+        segments,
+      },
+    });
     return { ok: true };
   },
 
@@ -779,6 +1006,7 @@ export const sessionService = {
         for (let idx = 1; idx <= item.prediction.sets; idx++) {
           const s: SetLog = {
             id: crypto.randomUUID(),
+            confirmed: Boolean(adj),
             ex_id: item.ex_id,
             set_idx: idx,
             kg,
@@ -872,7 +1100,7 @@ export const sessionService = {
 
   async close(
     userId: string,
-    input: { date?: string; run_id?: string; day_key: string },
+    input: { date?: string; run_id?: string; day_key: string; revision?: number },
     correction?: SetLog,
   ): Promise<{ status: Readiness; next: { deload_triggered: boolean; message: string } }> {
     const date = input.date ?? todayBogota();
@@ -892,10 +1120,17 @@ export const sessionService = {
       throw new AppError('no_sets', 'Registra al menos una serie antes de terminar la sesión.', 400);
     }
     const retry = Boolean(existing.log_obj.pending_close);
+    if (
+      input.revision !== undefined &&
+      !existing.closed_at &&
+      input.revision !== 1 + (existing.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0)
+    )
+      throw new AppError('changed', 'Sincroniza las últimas series antes de cerrar.', 409);
     if (correction && !retry) {
       const old = existing.log_obj.sets.find((s) => s.id === correction.id);
       if (
         !old ||
+        (old.revision ?? 0) !== correction.revision ||
         old.set_idx !== correction.set_idx ||
         old.ex_id !== correction.ex_id ||
         !existing.log_obj.prior ||
@@ -906,7 +1141,16 @@ export const sessionService = {
       existing.log_obj = {
         ...existing.log_obj,
         sets: existing.log_obj.sets.map((s) =>
-          s.id === correction.id ? { ...correction, done_at: s.done_at } : s,
+          s.id === correction.id
+            ? {
+                ...s,
+                ...correction,
+                source: s.source ?? correction.source,
+                confirmed: true,
+                revision: (s.revision ?? 0) + 1,
+                done_at: s.done_at,
+              }
+            : s,
         ),
       };
     }

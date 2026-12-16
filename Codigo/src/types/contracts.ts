@@ -75,10 +75,10 @@ export interface WatchPrefs {
   platform: WatchPlatform;
   auto_sync: boolean;
   device_name?: string;
-  intervals_key?: string;
 }
 
 export interface UserState {
+  warmup_rev?: number;
   warmup?: import('@/lib/warmup').WarmupPrefs;
   watch?: WatchPrefs;
   revision?: string;
@@ -168,6 +168,10 @@ export interface Plan {
 
 // ---------- Registros ----------
 export interface SetLog {
+  confirmed?: boolean;
+  revision?: number;
+  device_id?: string;
+  event_id?: string;
   id: string; // uuid generado en cliente (idempotencia)
   ex_id: string;
   set_idx: number;
@@ -178,6 +182,7 @@ export interface SetLog {
   effort_reported?: boolean;
   pain: Pain;
   tech: Tech;
+  recovery?: import('@/engines/cardio').Recovery;
   hr_avg?: number;
   hr_peak?: number;
   source?: 'web' | 'watch' | 'watch_import';
@@ -191,6 +196,9 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  sync_rev?: number;
+  deleted_ids?: string[];
+  fit_activity?: string;
   deload?: boolean;
   // Prescripción aplicada al comenzar. No recalcular tras un ajuste para la próxima visita.
   targets?: Record<string, { plan: PlanItem; prediction: Prediction; effective_id?: string }>;
@@ -273,6 +281,10 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  watch?: WatchPrefs;
+  watch_state?: string;
+  sync_rev?: number;
+  deleted_ids?: string[];
   warmup?: import('@/lib/warmup').Warmup;
   optional_pm?: string;
   morning_checkin?: CheckIn;
@@ -331,6 +343,7 @@ export interface NutritionInsight {
 
 export type Profile = Pick<UserPublic, 'weight_kg' | 'height_cm' | 'level'>;
 export interface ProgressDTO {
+  cardio?: ReturnType<typeof import('@/engines/cardio').cardiacInsights> & { name: string };
   profile: Profile;
   fatigue?: ReturnType<typeof import('@/engines/fatigue').fatigueSignals>;
   insights?: ReturnType<typeof import('@/engines/insights').trainingInsights>;
@@ -380,6 +393,10 @@ export interface WatchExerciseCard {
 }
 
 export interface WatchSessionSnapshot {
+  rest_until?: number;
+  rest_set?: string;
+  session_id?: string;
+  deleted_ids?: string[];
   rev: number;
   updated_at: string;
   date: string;
@@ -398,12 +415,21 @@ export interface WatchSessionSnapshot {
   exercises: WatchExerciseCard[];
 }
 
-export type WatchEvent =
-  | { type: 'set'; date: string; day_key: string; run_id: string; set: SetLog }
-  | { type: 'undo'; date: string; day_key: string; run_id: string; id: string }
-  | { type: 'warmup'; date: string; day_key: string; run_id: string; state: 'done' | 'skipped' }
-  | { type: 'swap'; from_ex_id: string; to_ex_id: string; permanent?: boolean }
-  | { type: 'close'; date: string; day_key: string; run_id: string };
+export type WatchEvent = {
+  date: string;
+  day_key: string;
+  run_id: string;
+  event_id: string;
+  device_id: string;
+  session_id: string;
+  recorded_at: string;
+} & (
+  | { type: 'set'; set: SetLog; confirmed: true }
+  | { type: 'undo'; id: string; revision: number }
+  | { type: 'warmup'; state: 'done' | 'skipped'; revision: number }
+  | { type: 'swap'; from_ex_id: string; to_ex_id: string; revision: number }
+  | { type: 'close'; revision: number }
+);
 
 export interface WatchImportSummary {
   sport: string;
@@ -411,7 +437,8 @@ export interface WatchImportSummary {
   avg_hr: number | null;
   max_hr: number | null;
   laps: number;
-  matched_exercises: { ex_id: string; name: string; kg: number; reps: number; hr_avg?: number }[];
+  activity_id: string;
+  measurements: { id: string; kg: number; reps: number; done_at: string }[];
 }
 
 export type ApiResult<T> =

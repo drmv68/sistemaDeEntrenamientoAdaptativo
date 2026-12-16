@@ -1,5 +1,5 @@
 'use client';
-import { writePref } from '@/lib/clientPrefs';
+import { readPref, writePref } from '@/lib/clientPrefs';
 
 import { CalendarClock, Watch } from 'lucide-react';
 import Link from 'next/link';
@@ -8,14 +8,18 @@ import { COPY } from '@/config/copy';
 import { refreshDaily } from '@/engines/daily';
 import { restStep, SET_SECONDS } from '@/engines/pacing';
 import { ReadinessEngine, toWatchSnapshot } from '@/engines';
-import { api } from '@/lib/apiClient';
+import { api, account } from '@/lib/apiClient';
 import { celebrate } from '@/lib/confetti';
-import { WatchBridgeClient } from '@/lib/watchBridge';
+import type { WatchBridgeClient } from '@/lib/watchBridge';
+import { sessionKey } from '@/engines/WatchSyncEngine';
+import dynamic from 'next/dynamic';
 import {
   discardNotice,
   downloadPending,
   downloadReviewed,
   enqueue,
+  enqueueWatch,
+  onWatchReceipt,
   flush,
   initOfflineSync,
   pendingCount,
@@ -31,8 +35,9 @@ import { RecoveryLight } from '@/ui/features/RecoveryLight';
 import { SessionHeader } from '@/ui/features/SessionHeader';
 import { SessionSummary } from '@/ui/features/SessionSummary';
 import { WarmupCard } from '@/ui/features/WarmupCard';
-import { WatchSyncSheet } from '@/ui/features/WatchSyncSheet';
+
 import { Share } from '@/ui/features/WorkoutTools';
+import { useHaptics } from '@/ui/hooks/useHaptics';
 import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
@@ -40,9 +45,13 @@ import { Skeleton } from '@/ui/primitives/Skeleton';
 import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
 
+const WatchSyncSheet = dynamic(() => import('@/ui/features/WatchSyncSheet').then((m) => m.WatchSyncSheet), {
+  ssr: false,
+});
 export default function HoyPage() {
   const { sex, id } = useAccount();
   const ask = useConfirm();
+  const { vibrate } = useHaptics();
   const timer = useRestTimer();
   const [dayParam, setDayParam] = useState<string | null>(null);
   const path = dayParam ? `/api/session?day=${encodeURIComponent(dayParam)}` : '/api/session';
@@ -76,12 +85,27 @@ export default function HoyPage() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [watchOpen, setWatchOpen] = useState(false);
   const [hrLive, setHrLive] = useState<{ bpm: number; avg: number; peak: number } | null>(null);
-  const [transportLabel, setTransportLabel] = useState('Sincronizado');
+  const [transportLabel, setTransportLabel] = useState('En este dispositivo');
+  const [activated, activate] = useState(() => Boolean(readPref('gym.devices:' + id)));
+  const [bridgeEpoch, readyBridge] = useState(0);
+  const [manualPause, pause] = useState(false);
+  const automatic = session?.watch?.auto_sync === true && !manualPause;
+  const useBridge = Boolean(
+    session?.run_id &&
+    (activated || watchOpen || (automatic && typeof window !== 'undefined' && 'Capacitor' in window)),
+  );
+  const day = session?.day_key,
+    cycle = session?.run_id;
+  const revision = session?.sync_rev,
+    watchState = session?.watch_state;
   const bridgeRef = useRef<WatchBridgeClient | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(nextNotice);
   const [queued, setQueued] = useState(pendingCount);
 
+  useEffect(() => {
+    if (reviewed?.key) vibrate('error');
+  }, [reviewed?.key, vibrate]);
   useEffect(() => {
     const refreshReview = (event: StorageEvent) => {
       if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(nextNotice());
@@ -112,48 +136,134 @@ export default function HoyPage() {
   }, [refetch]);
 
   useEffect(() => {
-    if (!id) return;
-    const bridge = new WatchBridgeClient(id, {
-      onHeartRate: (hr) => setHrLive(hr),
-      onEvents: (events) => {
-        if (!events.length) return;
-        void api('/api/watch', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'events', events }),
-        }).then((res) => {
-          if (res.ok) void refetch();
-        });
-      },
-    });
-    bridgeRef.current = bridge;
-    void bridge.connect().then(() => {
-      if (bridge.hasNativeShell()) setTransportLabel('Bluetooth reloj');
+    if (!id || !useBridge) return;
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    void import('@/lib/watchBridge').then(({ WatchBridgeClient, rememberLink }) => {
+      if (cancelled) return;
+      activate(true);
+      const bridge = new WatchBridgeClient(id, {
+        onReady: () => readyBridge((n) => n + 1),
+        onLink: setTransportLabel,
+        onHeartRate: (hr) => setHrLive(hr),
+        onEvents: (events) => {
+          if (!events.length) return;
+          try {
+            setQueued(enqueueWatch(events, id));
+            void flush().then((result) => {
+              setQueued(result.remaining);
+              setReviewed(nextNotice());
+              if (!result.remaining) void refetch();
+            });
+          } catch {
+            setActionError('El reloj conservará los registros. Revisa el espacio del móvil.');
+          }
+        },
+      });
+      bridgeRef.current = bridge;
+      const unsubscribe = onWatchReceipt((r) => {
+        void bridge.acknowledge(r).catch(() => setTransportLabel('Aviso pendiente'));
+      });
+      void bridge
+        .connect()
+        .then(async () => {
+          if (cancelled) return;
+          readyBridge((n) => n + 1);
+          const link = await bridge.status();
+          if (link?.connected && !cancelled) {
+            rememberLink(id, 'native', link.name ?? 'Reloj enlazado');
+            setTransportLabel(link.name ?? 'Reloj enlazado');
+          }
+        })
+        .catch(() => setTransportLabel('Revisa el enlace con el reloj'));
+      stop = () => {
+        unsubscribe();
+        bridge.dispose();
+        bridgeRef.current = null;
+      };
     });
     return () => {
-      bridge.dispose();
-      bridgeRef.current = null;
+      cancelled = true;
+      stop?.();
     };
-  }, [id, refetch]);
+  }, [id, refetch, useBridge]);
 
+  const [adjusted, setAdjusted] = useState<{ key: string; until: number }>();
+  const syncedTimer = useRef('');
   const watchSnapshot = useMemo(() => {
-    if (!session) return null;
-    const done = session.items.reduce((n, it) => n + it.done.length, 0);
-    const swaps = session.items.filter((it) => it.ex_id !== it.original_ex_id).length;
-    const wSig = session.warmup?.state === 'done' ? 2 : session.warmup?.state === 'skipped' ? 1 : 0;
-    const rev = 1 + done * 10 + swaps * 3 + wSig + (session.closed ? 1 : 0);
-    return toWatchSnapshot(session, rev);
-  }, [session]);
+    if (!session || !useBridge) return null;
+    const snap = toWatchSnapshot(session);
+    snap.session_id = sessionKey(decodeURIComponent(id), snap);
+    if (adjusted && adjusted.key === snap.session_id + ':' + snap.rest_set && snap.editable)
+      snap.rest_until = adjusted.until;
+    return snap;
+  }, [session, id, useBridge, adjusted]);
+  useEffect(() => {
+    if (!watchSnapshot?.rest_set) return;
+    const key = watchSnapshot.session_id + ':' + watchSnapshot.rest_set;
+    const change = (e: Event) => setAdjusted({ key, until: (e as CustomEvent<number>).detail });
+    const seconds = Math.ceil(((watchSnapshot.rest_until ?? 0) - Date.now()) / 1000);
+    if (syncedTimer.current !== key && seconds > 0 && seconds <= 900) timer.start(seconds);
+    syncedTimer.current = key;
+    window.addEventListener('gym:rest', change);
+    return () => window.removeEventListener('gym:rest', change);
+  }, [watchSnapshot, timer]);
 
   useEffect(() => {
-    if (!watchSnapshot) return;
-    const t = window.setTimeout(() => {
-      void bridgeRef.current?.publishSnapshot(watchSnapshot).then((mode) => {
-        if (mode === 'native') setTransportLabel('Bluetooth reloj');
-        else if (mode === 'realtime') setTransportLabel('Tiempo real');
-      });
-    }, 250);
-    return () => window.clearTimeout(t);
-  }, [watchSnapshot]);
+    const bridge = bridgeRef.current;
+    bridge?.setAutomatic(automatic);
+    if (automatic) void bridge?.reconnect().catch(() => setTransportLabel('Sensor fuera de alcance'));
+    if (!automatic || !bridge || !watchSnapshot || queued || reviewed) return;
+    const push = () => {
+      if (!document.hidden && !pendingCount())
+        void bridge.publishSnapshot(watchSnapshot).catch(() => setTransportLabel('Enlace pendiente'));
+    };
+    const handle = window.setTimeout(push, 180);
+    document.addEventListener('visibilitychange', push);
+    window.addEventListener('online', push);
+    return () => {
+      clearTimeout(handle);
+      document.removeEventListener('visibilitychange', push);
+      window.removeEventListener('online', push);
+    };
+  }, [automatic, bridgeEpoch, watchSnapshot, queued, reviewed]);
+
+  // Solo el propietario puede consultar la versión. Ningún registro viaja por un canal público.
+  useEffect(() => {
+    if (!automatic || !useBridge || !date || !cycle || !day || session?.closed || queued) return;
+    const params = new URLSearchParams({ date, day, run: cycle, format: 'revision' });
+    const ac = new AbortController();
+    let busy = false;
+    const check = async () => {
+      if (busy || document.hidden || !navigator.onLine || pendingCount()) return;
+      busy = true;
+      const result = await api<{ rev: number; state: string }>('/api/watch?' + params, { signal: ac.signal });
+      if (
+        result.ok &&
+        !ac.signal.aborted &&
+        (result.data.rev !== revision || result.data.state !== watchState)
+      )
+        await refetch();
+      busy = false;
+    };
+    const timer = setInterval(() => void check(), watchOpen ? 6500 : 30000);
+    return () => {
+      clearInterval(timer);
+      ac.abort();
+    };
+  }, [
+    automatic,
+    useBridge,
+    date,
+    cycle,
+    day,
+    session?.closed,
+    queued,
+    revision,
+    watchState,
+    refetch,
+    watchOpen,
+  ]);
 
   const sendOrQueue = async (mutationId: string, url: string, method: 'PATCH' | 'POST', body: unknown) => {
     try {
@@ -168,7 +278,7 @@ export default function HoyPage() {
     const result = await flush();
     setQueued(result.remaining);
     setReviewed(nextNotice());
-    if (result.reviewed && !result.remaining) void refetch();
+    if (!result.remaining) void refetch();
     setActionError(result.reviewed && !result.remaining ? null : (result.error ?? null));
     return result;
   };
@@ -201,9 +311,36 @@ export default function HoyPage() {
 
   const handleSet = (exId: string, set: SetLog) => {
     setActionError(null);
-    const hr = bridgeRef.current?.currentSetHr();
+    const hr = set.revision === undefined ? bridgeRef.current?.currentSetHr() : undefined;
     const enrichedSet: SetLog = hr?.hr_avg ? { ...hr, ...set } : set;
-    bridgeRef.current?.resetSetHrWindow();
+    if (set.revision === undefined)
+      bridgeRef.current?.endSet(Date.parse(set.done_at), (value) => {
+        if (account !== id) return;
+        try {
+          setQueued(
+            enqueue({
+              id: 'pulse-' + set.id,
+              url: '/api/watch',
+              method: 'PATCH',
+              body: {
+                action: 'recovery',
+                value,
+                id: set.id,
+                done_at: set.done_at,
+                date: session.date,
+                day_key: session.day_key,
+                run_id: session.run_id,
+              },
+            }),
+          );
+          void flush().then((res) => {
+            setQueued(res.remaining);
+            setReviewed(nextNotice());
+          });
+        } catch {
+          setActionError('No se guardó la lectura de pulso.');
+        }
+      });
     mutate((prev) =>
       prev
         ? {
@@ -212,25 +349,63 @@ export default function HoyPage() {
               it.ex_id === exId
                 ? {
                     ...it,
-                    done: [...it.done.filter((s) => s.id !== enrichedSet.id), enrichedSet].sort(
-                      (a, b) => a.set_idx - b.set_idx,
-                    ),
+                    done: [
+                      ...it.done.filter((s) => s.id !== enrichedSet.id),
+                      { ...enrichedSet, revision: (enrichedSet.revision ?? 0) + 1, confirmed: false },
+                    ].sort((a, b) => a.set_idx - b.set_idx),
                   }
                 : it,
             ),
           }
         : prev,
     );
-    void sendOrQueue(enrichedSet.id, '/api/session', 'PATCH', {
-      action: 'set',
-      date: session.date,
-      day_key: session.day_key,
-      set: enrichedSet,
-    }).then((result) => {
-      if (session.closed && result && !result.remaining) void refetch();
-    });
+    void sendOrQueue(
+      enrichedSet.id,
+      enrichedSet.source === 'watch' ? '/api/watch' : '/api/session',
+      'PATCH',
+      {
+        action: 'set',
+        date: session.date,
+        day_key: session.day_key,
+        set: enrichedSet,
+      },
+    );
   };
 
+  const handleUndo = (s: SetLog) => {
+    const item = session.items.find((i) => i.ex_id === s.ex_id);
+    if (!item || !session.editable) return;
+
+    mutate((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items
+              .map((it) => {
+                if (item.split === 'previous' && it.original_ex_id === item.original_ex_id) {
+                  const delta = it.ex_id === s.ex_id ? -1 : it.split === 'current' ? 1 : 0;
+                  return {
+                    ...it,
+                    prediction: { ...it.prediction, sets: it.prediction.sets + delta },
+                    done: it.done.filter((x) => x.id !== s.id),
+                  };
+                }
+                return { ...it, done: it.done.filter((x) => x.id !== s.id) };
+              })
+              .filter((it) => it.prediction.sets > 0),
+          }
+        : prev,
+    );
+    void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
+      action: 'undo',
+      revision: s.revision ?? 0,
+      day_key: session.day_key,
+      date: session.date,
+      id: s.id,
+    }).then((result) => {
+      if (item.split && result && !result.remaining) void refetch();
+    });
+  };
   const handleSwap = async (fromId: string, toId: string, permanent: boolean) => {
     const target = session.items.find((it) => it.ex_id === fromId);
     if (!navigator.onLine) {
@@ -241,7 +416,7 @@ export default function HoyPage() {
       setActionError('Espera a que se guarden las series antes de cambiar de máquina.');
       return;
     }
-    if (target?.done.length || target?.split) {
+    if (target?.done.length || target?.split || watchOpen) {
       const result = await api('/api/session', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -256,7 +431,12 @@ export default function HoyPage() {
       if (result.ok) {
         setActionError(null);
         await refetch();
-      } else setActionError(result.error.status ? result.error.message : 'No se confirmó el cambio. Actualiza el turno al recuperar la conexión.');
+      } else
+        setActionError(
+          result.error.status
+            ? result.error.message
+            : 'No se confirmó el cambio. Actualiza el turno al recuperar la conexión.',
+        );
       return;
     }
     const origId = target?.original_ex_id ?? fromId;
@@ -453,6 +633,13 @@ export default function HoyPage() {
         </div>
       )}
 
+      {closedInfo && doneSets > 0 && !session.retroactive && (
+        <p className="text-xs text-[var(--muted)]" role="status">
+          {queued || reviewed
+            ? 'Quedan registros pendientes en el móvil'
+            : doneSets + ' series guardadas en el servidor'}
+        </p>
+      )}
       {closedInfo && <SessionSummary session={session} actions={<Share session={session} />} />}
 
       {session.correctable && (
@@ -516,36 +703,7 @@ export default function HoyPage() {
               if (res.ok) await refetch();
               else setActionError(res.error.message);
             }}
-            onUndo={(s) => {
-              mutate((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      items: prev.items
-                        .map((it) => {
-                          if (item.split === 'previous' && it.original_ex_id === item.original_ex_id) {
-                            const delta = it.ex_id === s.ex_id ? -1 : it.split === 'current' ? 1 : 0;
-                            return {
-                              ...it,
-                              prediction: { ...it.prediction, sets: it.prediction.sets + delta },
-                              done: it.done.filter((x) => x.id !== s.id),
-                            };
-                          }
-                          return { ...it, done: it.done.filter((x) => x.id !== s.id) };
-                        })
-                        .filter((it) => it.prediction.sets > 0),
-                    }
-                  : prev,
-              );
-              void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
-                action: 'undo',
-                day_key: session.day_key,
-                date: session.date,
-                id: s.id,
-              }).then((result) => {
-                if (item.split && result && !result.remaining) void refetch();
-              });
-            }}
+            onUndo={handleUndo}
             onSwap={handleSwap}
           />
         )}
@@ -573,17 +731,33 @@ export default function HoyPage() {
         }}
       />
 
-      {watchSnapshot && (
+      {watchSnapshot && watchOpen && (
         <WatchSyncSheet
           open={watchOpen}
           snapshot={watchSnapshot}
           bpm={hrLive?.bpm ?? null}
-          hrAvg={hrLive?.avg ?? null}
-          hrPeak={hrLive?.peak ?? null}
-          transportLabel={transportLabel}
-          onPushNow={async () =>
-            (await bridgeRef.current?.publishSnapshot(watchSnapshot)) ?? 'local'
+          account={id}
+          key={watchSnapshot.session_id}
+          prefs={session.watch ?? { platform: 'apple', auto_sync: false }}
+          onPrefs={(prefs) => {
+            pause(!prefs.auto_sync);
+            mutate((old) => (old ? { ...old, watch: prefs } : old));
+          }}
+          transportLabel={
+            reviewed
+              ? 'Por revisar'
+              : queued
+                ? navigator.onLine
+                  ? 'Guardando…'
+                  : 'Pendiente'
+                : automatic
+                  ? transportLabel
+                  : 'Manual'
           }
+          onPushNow={async () => {
+            if (pendingCount() || reviewed) throw Error('Resuelve primero los registros pendientes.');
+            return (await bridgeRef.current?.publishSnapshot(watchSnapshot, true)) ?? 'local';
+          }}
           onConnectBle={async () => {
             if (!bridgeRef.current) throw new Error('Inicia tu turno primero.');
             return bridgeRef.current.connectHeartRateBle();
@@ -598,26 +772,10 @@ export default function HoyPage() {
             });
           }}
           onLogSet={handleSet}
-          onUndoSet={(s) => {
-            mutate((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    items: prev.items.map((it) => ({ ...it, done: it.done.filter((x) => x.id !== s.id) })),
-                  }
-                : prev,
-            );
-            void sendOrQueue('undo-' + s.id, '/api/session', 'PATCH', {
-              action: 'undo',
-              day_key: session.day_key,
-              date: session.date,
-              id: s.id,
-            });
-          }}
+          onUndoSet={handleUndo}
           onSwap={(origId, toId) => void handleSwap(origId, toId, false)}
           onImported={() => {
             void refetch();
-            void celebrate(sex, 'session');
           }}
           onClose={() => setWatchOpen(false)}
         />

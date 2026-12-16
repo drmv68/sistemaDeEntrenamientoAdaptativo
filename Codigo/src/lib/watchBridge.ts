@@ -1,89 +1,24 @@
 'use client';
-import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
-import type { WatchEvent, WatchPlatform, WatchSessionSnapshot } from '@/types/contracts';
-
-export interface WatchTransportStatus {
-  mode: 'native_ble' | 'realtime' | 'local' | 'ble_hr';
-  label: string;
-  connected: boolean;
-  bpm: number | null;
-  hrAvg: number | null;
-  hrPeak: number | null;
-}
-
-export const WATCH_PLATFORMS: Record<
-  WatchPlatform,
-  {
-    name: string;
-    short: string;
-    liveMode: 'native' | 'export' | 'ble';
-    hint: string;
-  }
-> = {
-  apple: {
-    name: 'Apple Watch',
-    short: 'watchOS · Bluetooth + Tiempo real',
-    liveMode: 'native',
-    hint: 'Sincroniza en vivo vía puente iOS (WCSession) o modo pantalla viva sin perder progreso.',
-  },
-  wearos: {
-    name: 'Samsung / Wear OS',
-    short: 'Galaxy Watch · Pixel Watch',
-    liveMode: 'native',
-    hint: 'Enlace directo con relojes Wear OS (Data Layer) y actualización en tiempo real.',
-  },
-  garmin: {
-    name: 'Garmin',
-    short: 'Fenix · Forerunner · Venu · Instinct',
-    liveMode: 'export',
-    hint: 'Exportación automática a formato .FIT o Intervals.icu y lectura de tu sesión terminada.',
-  },
-  coros: {
-    name: 'COROS',
-    short: 'Pace · Apex · Vertix',
-    liveMode: 'export',
-    hint: 'Archivo .FIT o texto estructurado Intervals.icu con tus pesos y descansos reales.',
-  },
-  huawei: {
-    name: 'Huawei Watch',
-    short: 'GT · Watch Ultimate · HarmonyOS',
-    liveMode: 'native',
-    hint: 'Usa modo Tarjeta Viva en muñeca/celular o banda BLE de pulso durante el entrenamiento.',
-  },
-  ble_hr: {
-    name: 'Banda / Reloj Bluetooth HR',
-    short: 'Web Bluetooth (0x180D)',
-    liveMode: 'ble',
-    hint: 'Lee tu pulso cardíaco (BPM) en directo durante cada serie y descanso en navegadores compatibles.',
-  },
-};
+import { recoveryWindows, type PulseSample, type Recovery } from '@/engines/cardio';
+import { readPref, writePref } from '@/lib/clientPrefs';
+import { sessionKey } from '@/engines/WatchSyncEngine';
+import type { WatchEvent, WatchSessionSnapshot } from '@/types/contracts';
 
 type NativeWatchPlugin = {
+  status?: () => Promise<{ connected: boolean; name?: string }>;
   updateContext?: (opts: { snapshot: WatchSessionSnapshot }) => Promise<void>;
   sendMessage?: (opts: { payload: unknown }) => Promise<void>;
   addListener?: (
     event: 'watchEvent',
-    cb: (data: { events?: WatchEvent[]; snapshot?: WatchSessionSnapshot }) => void,
+    cb: (data: { ready?: boolean; events?: WatchEvent[]; snapshot?: WatchSessionSnapshot }) => void,
   ) => Promise<{ remove: () => void }>;
 };
 
 function nativePlugin(): NativeWatchPlugin | null {
   if (typeof window === 'undefined') return null;
-  const cap = (window as unknown as { Capacitor?: { Plugins?: { WatchBridge?: NativeWatchPlugin } } }).Capacitor;
+  const cap = (window as unknown as { Capacitor?: { Plugins?: { WatchBridge?: NativeWatchPlugin } } })
+    .Capacitor;
   return cap?.Plugins?.WatchBridge ?? null;
-}
-
-let realtimeClient: ReturnType<typeof createClient> | null = null;
-function getRealtimeClient() {
-  if (realtimeClient || typeof window === 'undefined') return realtimeClient;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return null;
-  realtimeClient = createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  return realtimeClient;
 }
 
 export function bleHeartRateSupported(): boolean {
@@ -97,26 +32,64 @@ export function parseBleHeartRate(value: DataView): number | null {
   if (value.byteLength < 2) return null;
   const flags = value.getUint8(0);
   const uint16 = (flags & 0x01) !== 0;
-  const bpm = uint16 && value.byteLength >= 3 ? value.getUint16(1, true) : value.getUint8(1);
+  if ((uint16 && value.byteLength < 3) || (flags & 6) === 4) return null;
+  const bpm = uint16 ? value.getUint16(1, true) : value.getUint8(1);
   return bpm >= 30 && bpm <= 240 ? bpm : null;
 }
 
 type BridgeListeners = {
-  onSnapshot?: (snapshot: WatchSessionSnapshot) => void;
+  onReady?: () => void;
+  onLink?: (label: string) => void;
   onEvents?: (events: WatchEvent[]) => void;
-  onHeartRate?: (hr: { bpm: number; avg: number; peak: number }) => void;
+  onHeartRate?: (hr: { bpm: number; avg: number; peak: number } | null) => void;
 };
 
-/**
- * Puente único ligero entre la web Next.js, Bluetooth BLE HR, Supabase Realtime y
- * el cascarón nativo Capacitor (Apple Watch WCSession / Wear OS Data Layer).
- */
+interface Characteristic extends EventTarget {
+  value?: DataView;
+  startNotifications(): Promise<unknown>;
+  stopNotifications(): Promise<unknown>;
+}
+interface Device extends EventTarget {
+  id: string;
+  name?: string;
+  gatt: {
+    connect(): Promise<{
+      getPrimaryService(id: number): Promise<{ getCharacteristic(id: number): Promise<Characteristic> }>;
+    }>;
+    disconnect(): void;
+  };
+}
+type Bluetooth = { requestDevice(options: unknown): Promise<Device>; getDevices?(): Promise<Device[]> };
+function bluetooth() {
+  return (navigator as unknown as { bluetooth: Bluetooth }).bluetooth;
+}
+type Link = { name: string; time: number; id: string };
+export function linkHistory(account: string) {
+  const value = readPref<Link[]>('gym.devices:' + account);
+  return Array.isArray(value) ? value : [];
+}
+export function rememberLink(account: string, id: string, name: string) {
+  writePref(
+    'gym.devices:' + account,
+    [{ name, id, time: Date.now() }, ...linkHistory(account).filter((d) => d.id !== id)].slice(0, 5),
+  );
+}
+
 export class WatchBridgeClient {
-  private channel: RealtimeChannel | null = null;
-  private bc: BroadcastChannel | null = null;
+  private assessment?: { end: number; points: PulseSample[]; commit: (value: Recovery) => void };
+  private disposed = false;
+  private last = '';
+  private automatic = false;
+  private manualUntil = 0;
+
   private nativeSub: { remove: () => void } | null = null;
-  private bleCharacteristic: { stopNotifications?: () => Promise<void> } | null = null;
-  private hrSamples: number[] = [];
+  private ch?: Characteristic;
+  private device?: Device;
+  private generation = 0;
+  private expired?: ReturnType<typeof setTimeout>;
+  private retry?: ReturnType<typeof setTimeout>;
+  private attempts = 0;
+  private hrSamples: { at: number; bpm: number }[] = [];
   private listeners: BridgeListeners = {};
   readonly accountId: string;
 
@@ -126,144 +99,175 @@ export class WatchBridgeClient {
   }
 
   async connect() {
-    if (typeof window === 'undefined' || !this.accountId) return;
-
-    // 1) Canal local instantáneo entre pestañas / PWA del mismo dispositivo
-    if ('BroadcastChannel' in window && !this.bc) {
-      this.bc = new BroadcastChannel(`gym.watch:${this.accountId}`);
-      this.bc.onmessage = (e) => {
-        const msg = e.data as { kind?: string; snapshot?: WatchSessionSnapshot; events?: WatchEvent[] };
-        if (msg?.kind === 'snapshot' && msg.snapshot) this.listeners.onSnapshot?.(msg.snapshot);
-        if (msg?.kind === 'events' && msg.events?.length) this.listeners.onEvents?.(msg.events);
-      };
-    }
-
-    // 2) Puente nativo (Capacitor -> Apple Watch WatchConnectivity / Wear OS Data Layer)
+    if (this.disposed || !this.accountId) return;
     const plugin = nativePlugin();
     if (plugin?.addListener && !this.nativeSub) {
-      this.nativeSub = await plugin.addListener('watchEvent', (data) => {
-        if (data.snapshot) this.listeners.onSnapshot?.(data.snapshot);
-        if (data.events?.length) this.listeners.onEvents?.(data.events);
+      const sub = await plugin.addListener('watchEvent', (data) => {
+        if (this.disposed || (!this.automatic && Date.now() > this.manualUntil)) return;
+        if (data.ready && this.automatic) {
+          this.last = '';
+          this.listeners.onReady?.();
+        }
+        if (Array.isArray(data.events) && data.events.length) this.listeners.onEvents?.(data.events);
       });
-    }
-
-    // 3) Supabase Realtime WebSocket (tiempo real multi-dispositivo si está configurada la clave pública)
-    const sb = getRealtimeClient();
-    if (sb && !this.channel) {
-      const room = `gym-watch-${this.accountId}`;
-      this.channel = sb
-        .channel(room)
-        .on('broadcast', { event: 'snapshot' }, ({ payload }) => {
-          const snap = (payload as { snapshot?: WatchSessionSnapshot })?.snapshot;
-          if (snap) this.listeners.onSnapshot?.(snap);
-        })
-        .on('broadcast', { event: 'events' }, ({ payload }) => {
-          const evs = (payload as { events?: WatchEvent[] })?.events;
-          if (evs?.length) this.listeners.onEvents?.(evs);
-        })
-        .subscribe();
+      if (this.disposed) sub.remove();
+      else this.nativeSub = sub;
     }
   }
 
-  hasNativeShell(): boolean {
-    return Boolean(nativePlugin());
+  setAutomatic(enabled: boolean) {
+    this.automatic = enabled;
+    if (!enabled) {
+      this.last = '';
+      this.manualUntil = 0;
+    }
   }
 
-  async publishSnapshot(snapshot: WatchSessionSnapshot): Promise<'native' | 'realtime' | 'local'> {
-    this.bc?.postMessage({ kind: 'snapshot', snapshot });
+  async acknowledge(receipt: unknown) {
+    if (!this.disposed) await nativePlugin()?.sendMessage?.({ payload: { kind: 'receipt', receipt } });
+  }
 
+  hasNativeShell() {
+    return Boolean(nativePlugin()?.updateContext);
+  }
+  async status() {
+    return nativePlugin()?.status?.();
+  }
+
+  async publishSnapshot(snapshot: WatchSessionSnapshot, manual = false): Promise<'native' | 'local'> {
+    if (
+      this.disposed ||
+      (!this.automatic && !manual) ||
+      !snapshot.session_id ||
+      snapshot.session_id !== sessionKey(decodeURIComponent(this.accountId), snapshot) ||
+      snapshot.exercises.some((e) => e.done.some((s) => s.confirmed === false))
+    )
+      return 'local';
     const plugin = nativePlugin();
-    if (plugin) {
-      try {
-        await plugin.updateContext?.({ snapshot });
-        await plugin.sendMessage?.({ payload: { kind: 'snapshot', snapshot } });
-        return 'native';
-      } catch {
-        /* fallback a realtime/local */
-      }
-    }
-
-    if (this.channel) {
-      try {
-        await this.channel.send({ type: 'broadcast', event: 'snapshot', payload: { snapshot } });
-        return 'realtime';
-      } catch {
-        /* fallback local */
-      }
-    }
-    return 'local';
+    if (!plugin?.updateContext) return 'local';
+    const signature = JSON.stringify({ ...snapshot, updated_at: undefined });
+    if (!manual && this.last === signature) return 'local';
+    if (manual) this.manualUntil = Date.now() + 15000;
+    await plugin.updateContext({ snapshot });
+    this.last = signature;
+    return 'native';
   }
 
-  async connectHeartRateBle(): Promise<{ deviceName: string }> {
-    if (!bleHeartRateSupported()) {
-      throw new Error(
-        'Este navegador no soporta Bluetooth web. En iPhone usa la app compañera o descarga el archivo .FIT.',
-      );
+  private reset = () => {
+    clearTimeout(this.expired);
+    this.assessment = undefined;
+    this.hrSamples = [];
+    this.listeners.onHeartRate?.(null);
+  };
+  private measure = () => {
+    const v = this.ch?.value;
+    const bpm = v ? parseBleHeartRate(v) : null;
+    if (!bpm) return;
+    const at = Date.now(),
+      previous = this.hrSamples.at(-1);
+    if (previous && at - previous.at < 2000 && Math.abs(previous.bpm - bpm) > 35) return;
+    if (this.assessment) {
+      if (at <= this.assessment.end + 94000 && this.assessment.points.length < 600)
+        this.assessment.points.push({ at, bpm });
+      if (at >= this.assessment.end + 94000) this.finishRecovery();
     }
-    type BleNav = {
-      bluetooth: {
-        requestDevice: (opts: { filters: { services: number[] }[] }) => Promise<{
-          name?: string;
-          gatt?: {
-            connect: () => Promise<{
-              getPrimaryService: (id: number) => Promise<{
-                getCharacteristic: (id: number) => Promise<{
-                  startNotifications: () => Promise<void>;
-                  stopNotifications: () => Promise<void>;
-                  addEventListener: (
-                    name: string,
-                    fn: (e: { target: { value?: DataView } }) => void,
-                  ) => void;
-                }>;
-              }>;
-            }>;
-          };
-        }>;
-      };
-    };
-    const nav = navigator as unknown as BleNav;
-    const device = await nav.bluetooth.requestDevice({ filters: [{ services: [0x180d] }] });
-    const server = await device.gatt?.connect();
-    if (!server) throw new Error('No se pudo conectar al sensor Bluetooth.');
+    this.hrSamples.push({ at, bpm });
+    this.hrSamples = this.hrSamples.filter((s) => at - s.at <= 90000).slice(-200);
+    clearTimeout(this.expired);
+    this.expired = setTimeout(this.reset, 10000);
+    const { hr_avg, hr_peak } = this.currentSetHr();
+    this.listeners.onHeartRate?.({ bpm, avg: hr_avg ?? bpm, peak: hr_peak ?? bpm });
+  };
+  private detach() {
+    clearTimeout(this.retry);
+    this.device?.removeEventListener('gattserverdisconnected', this.lost);
+    this.ch?.removeEventListener('characteristicvaluechanged', this.measure);
+    void this.ch?.stopNotifications().catch(() => {});
+    this.ch = undefined;
+    this.reset();
+  }
+  private lost = () => {
+    this.detach();
+    this.listeners.onLink?.('Sensor desconectado');
+    if (!this.device || this.disposed || !this.automatic || this.attempts >= 5) return;
+    const device = this.device;
+    this.retry = setTimeout(
+      () => {
+        if (this.automatic && !this.disposed) void this.attach(device).catch(this.lost);
+      },
+      Math.min(30000, 1500 * 2 ** this.attempts++),
+    );
+  };
+  async reconnect() {
+    if (!bleHeartRateSupported() || !this.automatic || this.device || this.disposed) return;
+    const last = linkHistory(this.accountId).find((d) => d.id.startsWith('ble:'));
+    if (!last) return;
+    const devices = await bluetooth().getDevices?.();
+    const previous = devices?.find((d) => 'ble:' + d.id === last.id);
+    if (previous && !this.device && this.automatic && !this.disposed) await this.attach(previous);
+  }
+  async connectHeartRateBle() {
+    if (!bleHeartRateSupported()) throw Error('Este dispositivo no permite leer el sensor desde la web.');
+    const device = await bluetooth().requestDevice({ filters: [{ services: [0x180d] }] });
+    return this.attach(device);
+  }
+  private async attach(device: Device) {
+    if (this.disposed) throw Error('Se cerró la conexión.');
+    const generation = ++this.generation;
+    this.detach();
+    if (this.device && this.device !== device) this.device.gatt.disconnect();
+    this.device = device;
+    const server = await device.gatt.connect();
     const service = await server.getPrimaryService(0x180d);
     const ch = await service.getCharacteristic(0x2a37);
-    this.bleCharacteristic = ch;
-    ch.addEventListener('characteristicvaluechanged', (ev) => {
-      const dv = ev.target?.value;
-      if (!dv) return;
-      const bpm = parseBleHeartRate(dv);
-      if (bpm === null) return;
-      this.hrSamples = [...this.hrSamples.slice(-59), bpm];
-      const avg = Math.round(this.hrSamples.reduce((a, b) => a + b, 0) / this.hrSamples.length);
-      const peak = Math.max(...this.hrSamples);
-      this.listeners.onHeartRate?.({ bpm, avg, peak });
-    });
     await ch.startNotifications();
-    return { deviceName: device.name || 'Sensor de pulso BLE' };
+    if (generation !== this.generation || this.disposed) {
+      if (this.device !== device || this.disposed) device.gatt.disconnect();
+      throw Error('Cambió el dispositivo.');
+    }
+    this.ch = ch;
+    ch.addEventListener('characteristicvaluechanged', this.measure);
+    device.addEventListener('gattserverdisconnected', this.lost);
+    this.attempts = 0;
+    const deviceName = device.name ?? 'Sensor de pulso';
+    rememberLink(this.accountId, 'ble:' + device.id, deviceName);
+    this.listeners.onLink?.(deviceName);
+    return { deviceName };
   }
-
+  private finishRecovery(cutoff = Infinity) {
+    const pending = this.assessment;
+    this.assessment = undefined;
+    if (!pending) return;
+    const value = recoveryWindows(
+      pending.end,
+      pending.points.filter((s) => s.at <= cutoff),
+    );
+    if (value) pending.commit(value);
+  }
+  endSet(end: number, commit: (value: Recovery) => void) {
+    this.finishRecovery(end - 45000);
+    if (this.currentSetHr().hr_avg)
+      this.assessment = { end, commit, points: this.hrSamples.filter((p) => p.at >= end - 4000) };
+    this.resetSetHrWindow();
+  }
   resetSetHrWindow() {
     this.hrSamples = [];
   }
-
   currentSetHr(): { hr_avg?: number; hr_peak?: number } {
-    if (!this.hrSamples.length) return {};
+    const samples = this.hrSamples.filter((s) => Date.now() - s.at <= 45000);
+    if (samples.length < 3 || Date.now() - samples.at(-1)!.at > 10000) return {};
     return {
-      hr_avg: Math.round(this.hrSamples.reduce((a, b) => a + b, 0) / this.hrSamples.length),
-      hr_peak: Math.max(...this.hrSamples),
+      hr_avg: Math.round(samples.reduce((sum, s) => sum + s.bpm, 0) / samples.length),
+      hr_peak: Math.max(...samples.map((s) => s.bpm)),
     };
   }
-
   dispose() {
-    this.bc?.close();
-    this.bc = null;
+    this.disposed = true;
+    this.generation++;
+    this.listeners = {};
     this.nativeSub?.remove();
-    this.nativeSub = null;
-    void this.bleCharacteristic?.stopNotifications?.().catch(() => {});
-    this.bleCharacteristic = null;
-    if (this.channel) {
-      void getRealtimeClient()?.removeChannel(this.channel);
-      this.channel = null;
-    }
+    this.detach();
+    this.device?.gatt.disconnect();
+    this.device = undefined;
   }
 }

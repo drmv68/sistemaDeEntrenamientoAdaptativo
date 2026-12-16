@@ -6,7 +6,8 @@ import { isStrength } from './units';
 export function best(sets: SetLog[]) {
   const values = new Map<string, number>();
   for (const s of sets) {
-    if (!isStrength(s.ex_id) || s.kg <= 0 || s.reps <= 0 || s.reps > E1RM_REP_CAP) continue;
+    if (s.confirmed === false || !isStrength(s.ex_id) || s.kg <= 0 || s.reps <= 0 || s.reps > E1RM_REP_CAP)
+      continue;
     // Comparación homogénea, incluso si el usuario decidió omitir su esfuerzo.
     values.set(s.ex_id, Math.max(values.get(s.ex_id) ?? 0, epley(s.kg, s.reps)));
   }

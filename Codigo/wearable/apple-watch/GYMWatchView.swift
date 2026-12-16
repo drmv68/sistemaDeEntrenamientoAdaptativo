@@ -1,3 +1,4 @@
+import WatchKit
 import Foundation
 import HealthKit
 import SwiftUI
@@ -10,7 +11,7 @@ struct WatchSetLog: Codable, Identifiable {
   let set_idx: Int
   let kg: Double
   let reps: Int
-  let rir: Int
+  let rir: Double
   let pain: Int
   let tech: Int
   let hr_avg: Int?
@@ -33,7 +34,7 @@ struct WatchExerciseCard: Codable, Identifiable {
   let target_sets: Int
   let target_reps: Int
   let target_kg: Double
-  let target_rir: Int
+  let target_rir: Double
   let rest_s: Int
   let reason_simple: String
   let tempo_hint: String?
@@ -42,193 +43,221 @@ struct WatchExerciseCard: Codable, Identifiable {
   var done: [WatchSetLog]
 }
 
-struct WatchWarmup: Codable {
-  var state: String? // "done" | "skipped"
+struct WatchSessionSnapshot: Codable {
+    let session_id, date, day_key, run_id, updated_at: String
+    let rev: Int
+    let closed, editable: Bool
+    let rest_until: Double?
+    let deleted_ids: [String]?
+    let exercises: [WatchExerciseCard]
 }
 
-struct WatchSessionSnapshot: Codable {
-  let rev: Int
-  let date: String
-  let day_key: String
-  let day_label: String
-  let run_id: String
-  let daily_mode: String
-  var warmup: WatchWarmup
-  var exercises: [WatchExerciseCard]
+private struct Event: Codable {
+    let type = "set"
+    let confirmed = true
+    let session_id, device_id, event_id, recorded_at, date, day_key, run_id: String
+    let set: WatchSetLog
 }
 
 @MainActor
 final class GymWatchStore: NSObject, ObservableObject, WCSessionDelegate {
-  @Published var snapshot: WatchSessionSnapshot?
-  @Published var liveBpm: Int = 0
-  @Published var restRemaining: Int = 0
-  private var hrWindow: [Int] = []
-  private var restTimer: Timer?
-  private let healthStore = HKHealthStore()
-  private var workoutSession: HKWorkoutSession?
+    @Published private(set) var snapshot: WatchSessionSnapshot?
+    @Published private var pending: [Event] = []
+    @Published var status = ""
+    @Published var bpm: Int?
+    @Published var deadline = Date.distantPast
+    private let defaults = UserDefaults.standard
+    private let health = HKHealthStore()
+    private var query: HKQuery?
+    private var samples: [(Date,Int)] = []
+    private var device = ""
+    private let iso = ISO8601DateFormatter()
+    private var lastPush = Date.distantPast
+    private var running = false
 
-  override init() {
-    super.init()
-    if WCSession.isSupported() {
-      WCSession.default.delegate = self
-      WCSession.default.activate()
-    }
-  }
-
-  /// Fusión NO destructiva: nunca borra series locales al recibir rev+1 desde la web.
-  func mergeIncoming(_ incoming: WatchSessionSnapshot) {
-    guard let local = snapshot,
-          local.date == incoming.date,
-          local.day_key == incoming.day_key,
-          local.run_id == incoming.run_id else {
-      snapshot = incoming
-      return
-    }
-    if incoming.rev < local.rev { return }
-
-    var merged = incoming
-    for i in merged.exercises.indices {
-      let exId = merged.exercises[i].ex_id
-      let localDone = local.exercises.first(where: { $0.ex_id == exId })?.done ?? []
-      var byId = Dictionary(uniqueKeysWithValues: localDone.map { ($0.id, $0) })
-      for s in merged.exercises[i].done { byId[s.id] = s }
-      merged.exercises[i].done = byId.values.sorted { $0.set_idx < $1.set_idx }
-    }
-    if merged.warmup.state == nil { merged.warmup = local.warmup }
-    snapshot = merged
-  }
-
-  func sendWatchEvent(_ event: [String: Any]) {
-    let payload: [String: Any] = ["events": [event]]
-    if WCSession.default.isReachable {
-      WCSession.default.sendMessage(payload, replyHandler: nil, errorHandler: { _ in
-        WCSession.default.transferUserInfo(payload)
-      })
-    } else {
-      WCSession.default.transferUserInfo(payload)
-    }
-  }
-
-  func logSet(exIdx: Int, kg: Double, reps: Int) {
-    guard var snap = snapshot, exIdx < snap.exercises.count else { return }
-    let ex = snap.exercises[exIdx]
-    let avgHr = hrWindow.isEmpty ? nil : hrWindow.reduce(0, +) / hrWindow.count
-    let peakHr = hrWindow.max()
-    hrWindow.removeAll()
-
-    let setId = UUID().uuidString.lowercased()
-    let iso = ISO8601DateFormatter().string(from: Date())
-    let newSet = WatchSetLog(
-      id: setId,
-      ex_id: ex.ex_id,
-      set_idx: ex.done.count + 1,
-      kg: kg,
-      reps: reps,
-      rir: ex.target_rir,
-      pain: 0,
-      tech: 4,
-      hr_avg: avgHr,
-      hr_peak: peakHr,
-      source: "watch",
-      done_at: iso
-    )
-    snap.exercises[exIdx].done.append(newSet)
-    snapshot = snap
-    startRest(seconds: ex.rest_s)
-
-    var setDict: [String: Any] = [
-      "id": setId, "ex_id": ex.ex_id, "set_idx": newSet.set_idx,
-      "kg": kg, "reps": reps, "rir": ex.target_rir, "pain": 0, "tech": 4,
-      "effort_reported": false, "source": "watch", "done_at": iso
-    ]
-    if let avgHr { setDict["hr_avg"] = avgHr }
-    if let peakHr { setDict["hr_peak"] = peakHr }
-    sendWatchEvent(["type": "set", "date": snap.date, "day_key": snap.day_key, "run_id": snap.run_id, "set": setDict])
-  }
-
-  func startRest(seconds: Int) {
-    restTimer?.invalidate()
-    restRemaining = seconds
-    restTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-      Task { @MainActor in
-        guard let self else { return }
-        if self.restRemaining > 1 {
-          self.restRemaining -= 1
-        } else {
-          self.restRemaining = 0
-          self.restTimer?.invalidate()
-          WKInterfaceDevice.current().play(.notification)
+    override init() {
+        super.init()
+        device = defaults.string(forKey:"device") ?? UUID().uuidString
+        defaults.set(device,forKey:"device")
+        if let data = defaults.data(forKey:"pending") {
+            pending = (try? JSONDecoder().decode([Event].self,from:data)) ?? []
         }
-      }
+        if let data = defaults.data(forKey:"snapshot") {
+            snapshot = try? JSONDecoder().decode(WatchSessionSnapshot.self,from:data)
+        }
+        if let stored = defaults.object(forKey:"until") as? Date { deadline = stored }
+        if WCSession.isSupported() {
+            WCSession.default.delegate = self
+            WCSession.default.activate()
+        }
     }
-  }
 
-  nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
-
-  nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-    if let raw = try? JSONSerialization.data(withJSONObject: applicationContext),
-       let snap = try? JSONDecoder().decode(WatchSessionSnapshot.self, from: raw) {
-      Task { @MainActor in self.mergeIncoming(snap) }
+    private var active: [Event] { pending.filter { $0.session_id == snapshot?.session_id } }
+    func done(_ card: WatchExerciseCard) -> Int {
+        let extra = active.filter { e in
+            e.set.ex_id == card.ex_id && !(snapshot?.deleted_ids ?? []).contains(e.set.id)
+              && !card.done.contains(where: { $0.set_idx == e.set.set_idx })
+        }
+        return card.done.count + extra.count
     }
-  }
+    func log(_ card: WatchExerciseCard, _ kg: Double, _ reps: Int) {
+        guard let s = snapshot, s.editable, !s.closed, done(card) < card.target_sets,
+              kg >= 0, kg <= 1000, (1...100).contains(reps) else { return }
+        let id = UUID().uuidString, now = Date(), time = iso.string(from:now)
+        let hr = samples.filter { now.timeIntervalSince($0.0) < 45 }.map { $0.1 }
+        let reliable = hr.count >= 3 && now.timeIntervalSince(samples.last?.0 ?? .distantPast) < 10
+        let set = WatchSetLog(id:id,ex_id:card.ex_id,set_idx:done(card)+1,kg:kg,reps:reps,
+            rir:card.target_rir.rounded(),pain:0,tech:4,hr_avg:reliable ? hr.reduce(0,+)/hr.count : nil,
+            hr_peak:reliable ? hr.max() : nil,source:"watch",done_at:time)
+        let e = Event(session_id:s.session_id,device_id:device,event_id:id,recorded_at:time,
+                      date:s.date,day_key:s.day_key,run_id:s.run_id,set:set)
+        pending.append(e)
+        defaults.set(try? JSONEncoder().encode(pending),forKey:"pending")
+        samples.removeAll()
+        setDeadline(done(card) < card.target_sets ? now.addingTimeInterval(Double(card.rest_s)) : .distantPast)
+        status = "Pendiente"
+        WKInterfaceDevice.current().play(.click)
+        push()
+    }
+    private func setDeadline(_ time:Date) {
+        deadline = time
+        running = time > Date()
+        defaults.set(time,forKey:"until")
+    }
+    func tick() {
+        if running && deadline <= Date() { running = false; deadline = .distantPast; WKInterfaceDevice.current().play(.notification) }
+        if Date().timeIntervalSince(samples.last?.0 ?? .distantPast) > 10 { bpm = nil }
+        if !active.isEmpty && Date().timeIntervalSince(lastPush) >= 15 { push() }
+    }
+    private func push() {
+        let link = WCSession.default
+        guard link.activationState == .activated, !active.isEmpty,
+              let data = try? JSONEncoder().encode(Array(active.prefix(50))),
+              let json = String(data:data,encoding:.utf8) else { return }
+        lastPush = Date()
+        if link.isReachable { link.sendMessage(["events":json],replyHandler:nil) }
+        else { try? link.updateApplicationContext(["events":json]) }
+    }
+    private func receive(_ json:String, isReceipt:Bool) {
+        let data = Data(json.utf8)
+        if isReceipt {
+            guard let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  let receipt = obj["receipt"] as? [String:Any],
+                  receipt["device_id"] as? String == device,
+                  let id = receipt["event_id"] as? String,
+                  let index = pending.firstIndex(where: { $0.event_id == id && $0.session_id == receipt["session_id"] as? String })
+                  else { return }
+            let ok = receipt["ok"] as? Bool == true
+            // La copia local cuenta hasta ver la serie en la instantánea del servidor.
+            if !ok {
+                pending.remove(at:index)
+                defaults.set(try? JSONEncoder().encode(pending),forKey:"pending")
+            }
+            status = ok ? "Guardado" : "Revisa Hoy"
+            WKInterfaceDevice.current().play(ok ? .success : .failure)
+            return
+        }
+        guard let next = try? JSONDecoder().decode(WatchSessionSnapshot.self,from:data) else { return }
+        if let old = snapshot {
+            if old.session_id == next.session_id && old.rev > next.rev { return }
+            if old.updated_at > next.updated_at && (old.session_id != next.session_id || old.rev == next.rev) { return }
+        }
+        snapshot = next
+        defaults.set(data,forKey:"snapshot")
+        let ids = Set(next.exercises.flatMap { $0.done.map { $0.id } } + (next.deleted_ids ?? []))
+        pending.removeAll { $0.session_id == next.session_id && ids.contains($0.set.id) }
+        defaults.set(try? JSONEncoder().encode(pending),forKey:"pending")
+        if active.isEmpty || next.closed { setDeadline(Date(timeIntervalSince1970:(next.rest_until ?? 0)/1000)) }
+        if next.closed { stopHeart() }
+        status = active.isEmpty ? "Al día" : "Pendiente"
+        push()
+    }
+    private nonisolated func route(_ message:[String:Any]) {
+        let receipt = message["receipt"] as? String
+        guard let json = receipt ?? (message["snapshot"] as? String) else { return }
+        Task { @MainActor in self.receive(json,isReceipt:receipt != nil) }
+    }
+    nonisolated func session(_ session:WCSession, activationDidCompleteWith state:WCSessionActivationState, error:Error?) {
+        if state == .activated { route(session.receivedApplicationContext) }
+    }
+    nonisolated func sessionReachabilityDidChange(_ session:WCSession) {
+        if session.isReachable { Task { @MainActor in self.push() } }
+    }
+    nonisolated func session(_ session:WCSession, didReceiveApplicationContext context:[String:Any]) { route(context) }
+    nonisolated func session(_ session:WCSession, didReceiveMessage message:[String:Any]) { route(message) }
+    nonisolated func session(_ session:WCSession, didReceiveUserInfo userInfo:[String:Any]) { route(userInfo) }
+
+    func stopHeart() {
+        if let query { health.stop(query) }
+        query = nil; samples.removeAll(); bpm = nil
+    }
+    func startHeart() async {
+        guard query == nil, HKHealthStore.isHealthDataAvailable(),
+              let type = HKObjectType.quantityType(forIdentifier:.heartRate) else { return }
+        do { try await health.requestAuthorization(toShare:[],read:[type]) }
+        catch { status = "Pulso no disponible"; return }
+        let pred = HKQuery.predicateForSamples(withStart:Date(),end:nil)
+        let handler: (HKAnchoredObjectQuery,[HKSample]?,[HKDeletedObject]?,HKQueryAnchor?,Error?) -> Void = { [weak self] _, batch, _, _, _ in
+            let rows = (batch as? [HKQuantitySample] ?? []).map {
+                ($0.endDate,Int($0.quantity.doubleValue(for:HKUnit.count().unitDivided(by:.minute())).rounded()))
+            }
+            Task { @MainActor in
+                guard let self, self.query != nil else { return }
+                for (time,value) in rows where (30...240).contains(value) && abs(time.timeIntervalSinceNow) < 10 {
+                    if let prev = self.samples.last, time <= prev.0 { continue }
+                    self.bpm = value
+                    self.samples.append((time,value))
+                    self.samples = Array(self.samples.suffix(100))
+                }
+            }
+        }
+        let q = HKAnchoredObjectQuery(type:type,predicate:pred,anchor:nil,limit:HKObjectQueryNoLimit,resultsHandler:handler)
+        q.updateHandler = handler
+        query = q; health.execute(q)
+    }
 }
 
 struct GYMWatchView: View {
-  @StateObject private var store = GymWatchStore()
-  @State private var index = 0
-  @State private var crownKg: Double = 40
-  @State private var reps: Int = 10
+    @StateObject private var store = GymWatchStore()
+    @State private var index = 0
+    @State private var kg = 0.0
+    @State private var reps = 1
+    @Environment(\.scenePhase) private var phase
 
-  var body: some View {
-    if let snap = store.snapshot, !snap.exercises.isEmpty {
-      let safeIdx = min(index, snap.exercises.count - 1)
-      let card = snap.exercises[safeIdx]
-      ScrollView {
-        VStack(alignment: .leading, spacing: 8) {
-          HStack {
-            Text("\(safeIdx + 1)/\(snap.exercises.count)")
-              .font(.caption2).foregroundStyle(.secondary)
-            Spacer()
-            if store.liveBpm > 0 {
-              Label("\(store.liveBpm)", systemImage: "heart.fill")
-                .font(.caption2).foregroundStyle(.pink)
+    var body: some View {
+        if let snap = store.snapshot, !snap.exercises.isEmpty {
+            let idx = min(index,snap.exercises.count-1)
+            let card = snap.exercises[idx]
+            let n = store.done(card)
+            ScrollView {
+                VStack(alignment:.leading,spacing:6) {
+                    Text("\(idx+1)/\(snap.exercises.count) · \(store.status)").font(.caption2)
+                    Text(card.name).font(.headline)
+                    Text(card.reason_simple).font(.caption2)
+                    if snap.closed || !snap.editable { Text("Turno cerrado") }
+                    else if n >= card.target_sets { Text("Completado ✓") }
+                    else {
+                        Stepper("\(kg.formatted()) kg",value:$kg,in:0...1000,step:max(0.01,card.step_kg))
+                        Stepper("\(reps) reps",value:$reps,in:1...100)
+                        Button("✓ Serie \(n+1)/\(card.target_sets)") { store.log(card,kg,reps) }.tint(.mint)
+                    }
+                    if store.deadline > Date() { Text(store.deadline,style:.timer).monospacedDigit() }
+                    if let bpm = store.bpm { Text("♥ \(bpm)") }
+                    else if snap.editable { Button("Leer pulso") { Task { await store.startHeart() } } }
+                    HStack {
+                        Button("←") { index = idx-1 }.disabled(idx==0)
+                        Button("→") { index = idx+1 }.disabled(idx+1>=snap.exercises.count)
+                    }
+                }
             }
-          }
-          Text(card.name).font(.headline).lineLimit(2)
-          Text(card.reason_simple).font(.caption2).foregroundStyle(.mint)
-          if let tempo = card.tempo_hint {
-            Text(tempo).font(.caption2).foregroundStyle(.secondary)
-          }
-          HStack {
-            Stepper("\(Int(crownKg)) kg", value: $crownKg, in: 0...400, step: max(0.5, card.step_kg))
-            Stepper("\(reps) r", value: $reps, in: 1...60)
-          }
-          .focusable()
-          .digitalCrownRotation($crownKg, from: 0, through: 400, by: max(0.5, card.step_kg))
-
-          Button("✓ Serie \(card.done.count + 1)/\(card.target_sets)") {
-            WKInterfaceDevice.current().play(.success)
-            store.logSet(exIdx: safeIdx, kg: crownKg, reps: reps)
-          }
-          .buttonStyle(.borderedProminent).tint(.mint)
-
-          if store.restRemaining > 0 {
-            HStack {
-              Text("Descanso \(store.restRemaining)s").font(.caption2.monospacedDigit())
-              Spacer()
-              Button("+15s") { store.restRemaining += 15 }.font(.caption2)
+            .task(id:snap.session_id) { index = snap.exercises.firstIndex(where:{store.done($0)<$0.target_sets}) ?? 0 }
+            .task(id:snap.session_id+card.ex_id+String(n)) { kg = card.done.last?.kg ?? card.target_kg; reps = card.target_reps }
+            .task(id:phase) {
+                while phase == .active && !Task.isCancelled {
+                    store.tick()
+                    try? await Task.sleep(nanoseconds:1_000_000_000)
+                }
             }
-          }
-        }
-        .padding(.horizontal, 4)
-      }
-      .onAppear {
-        crownKg = card.done.last?.kg ?? card.target_kg
-        reps = card.target_reps
-      }
-    } else {
-      Text("Abre Hoy en el celular para sincronizar tu rutina.")
-        .font(.footnote).multilineTextAlignment(.center).padding()
+        } else { Text("Abre Hoy en el celular para sincronizar.") }
     }
-  }
 }
