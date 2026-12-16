@@ -1,4 +1,5 @@
 import 'server-only';
+import { AppError } from '@/lib/http';
 import {
   buildFitWorkout,
   buildIntervalsText,
@@ -9,19 +10,16 @@ import {
 import { planService } from '@/services/planService';
 import { sessionService } from '@/services/sessionService';
 import { userRepo } from '@/services/userRepo';
-import type {
-  WatchEvent,
-  WatchImportSummary,
-  WatchPrefs,
-  WatchSessionSnapshot,
-} from '@/types/contracts';
+import type { WatchEvent, WatchImportSummary, WatchPrefs, WatchSessionSnapshot } from '@/types/contracts';
 
 const DEFAULT_WATCH_PREFS: WatchPrefs = {
   platform: 'apple',
   auto_sync: true,
 };
 
-function computeRev(snapshot: Pick<WatchSessionSnapshot, 'exercises' | 'warmup' | 'daily_mode' | 'closed'>): number {
+function computeRev(
+  snapshot: Pick<WatchSessionSnapshot, 'exercises' | 'warmup' | 'daily_mode' | 'closed'>,
+): number {
   const doneCount = snapshot.exercises.reduce((n, ex) => n + ex.done.length, 0);
   const swapSig = snapshot.exercises.filter((ex) => ex.ex_id !== ex.original_ex_id).length;
   const warmupSig = snapshot.warmup.state === 'done' ? 2 : snapshot.warmup.state === 'skipped' ? 1 : 0;
@@ -68,11 +66,7 @@ export const watchService = {
     return next;
   },
 
-  async applyBatch(
-    userId: string,
-    events: readonly WatchEvent[],
-    opts?: { date?: string; dayKey?: string },
-  ) {
+  async applyBatch(userId: string, events: readonly WatchEvent[], opts?: { date?: string; dayKey?: string }) {
     const ordered = reconcileWatchEvents(events);
     let lastDate = opts?.date;
     let lastDayKey = opts?.dayKey;
@@ -136,13 +130,44 @@ export const watchService = {
     opts?: { date?: string; dayKey?: string },
   ): Promise<WatchImportSummary> {
     const { snapshot } = await this.getState(userId, opts);
-    return parseFitActivity(bytes, snapshot);
+    try {
+      return parseFitActivity(bytes, snapshot);
+    } catch (e) {
+      throw new AppError('invalid_fit', e instanceof Error ? e.message : 'Archivo inválido.', 400);
+    }
   },
 
   async confirmImport(
     userId: string,
-    input: { date?: string; day_key: string; adjustments: { ex_id: string; kg: number; reps: number }[] },
+    input: {
+      date: string;
+      day_key: string;
+      run_id: string;
+      bytes_base64: string;
+      selections: { id: string; ex_id: string }[];
+    },
   ) {
-    return sessionService.completeRetroactive(userId, input);
+    const preview = await this.previewFitImport(userId, Buffer.from(input.bytes_base64, 'base64'), {
+      date: input.date,
+      dayKey: input.day_key,
+    });
+    const chosen = new Map(input.selections.map((s) => [s.id, s.ex_id]));
+    const sets = preview.measurements
+      .filter((m) => chosen.has(m.id))
+      .map((m) => ({
+        ...m,
+        ex_id: chosen.get(m.id)!,
+        set_idx: 1,
+        revision: 1,
+        source: 'watch_import' as const,
+        confirmed: true,
+        effort_reported: false,
+        rir: 0,
+        pain: 0 as const,
+        tech: 4 as const,
+      }));
+    if (!sets.length || sets.length !== input.selections.length)
+      throw new AppError('fit_selection', 'Selecciona series reales sin repetir.', 400);
+    return sessionService.importMeasured(userId, { ...input, activity: preview.activity_id, sets });
   },
 };

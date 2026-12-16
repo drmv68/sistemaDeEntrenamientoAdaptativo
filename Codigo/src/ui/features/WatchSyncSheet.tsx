@@ -1,19 +1,8 @@
 'use client';
-import {
-  Check,
-  Copy,
-  Download,
-  HeartPulse,
-  Radio,
-  Upload,
-  Watch,
-} from 'lucide-react';
+import { Check, Copy, Download, HeartPulse, Radio, Upload, Watch } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/apiClient';
-import {
-  bleHeartRateSupported,
-  WATCH_PLATFORMS,
-} from '@/lib/watchBridge';
+import { bleHeartRateSupported, WATCH_PLATFORMS } from '@/lib/watchBridge';
 import type {
   SetLog,
   WatchImportSummary,
@@ -23,7 +12,7 @@ import type {
 } from '@/types/contracts';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
 import { Button } from '@/ui/primitives/Button';
-import { NumberStepper } from '@/ui/primitives/NumberStepper';
+import { isStrength } from '@/engines/units';
 import { WatchActiveCard } from './WatchActiveCard';
 
 export interface WatchSyncSheetProps {
@@ -80,7 +69,8 @@ export function WatchSyncSheet({
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
   const [importPreview, setImportPreview] = useState<WatchImportSummary | null>(null);
-  const [importEdits, setImportEdits] = useState<Record<string, { kg: number; reps: number }>>({});
+  const [importEdits, setImportEdits] = useState<Record<string, string>>({});
+  const fileData = useRef('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -159,6 +149,11 @@ export function WatchSyncSheet({
     setError('');
     setMsg('');
     try {
+      setImportPreview(null);
+      if (file.size > 1875000) {
+        setError('El archivo supera 1,8 MB.');
+        return;
+      }
       const buf = await file.arrayBuffer();
       const res = await api<WatchImportSummary>('/api/watch', {
         method: 'POST',
@@ -174,9 +169,8 @@ export function WatchSyncSheet({
         return;
       }
       setImportPreview(res.data);
-      const map: Record<string, { kg: number; reps: number }> = {};
-      for (const ex of res.data.matched_exercises) map[ex.ex_id] = { kg: ex.kg, reps: ex.reps };
-      setImportEdits(map);
+      fileData.current = toBase64(buf);
+      setImportEdits({});
     } finally {
       setBusy(false);
     }
@@ -187,18 +181,18 @@ export function WatchSyncSheet({
     setBusy(true);
     setError('');
     try {
-      const adjustments = importPreview.matched_exercises.map((ex) => ({
-        ex_id: ex.ex_id,
-        kg: importEdits[ex.ex_id]?.kg ?? ex.kg,
-        reps: importEdits[ex.ex_id]?.reps ?? ex.reps,
-      }));
+      const selections = Object.entries(importEdits)
+        .filter(([, v]) => v)
+        .map(([id, ex_id]) => ({ id, ex_id }));
       const res = await api<{ ok: true }>('/api/watch', {
         method: 'POST',
         body: JSON.stringify({
           action: 'import_confirm',
           date: snapshot.date,
           day_key: snapshot.day_key,
-          adjustments,
+          selections,
+          run_id: snapshot.run_id,
+          bytes_base64: fileData.current,
         }),
       });
       if (!res.ok) {
@@ -391,41 +385,40 @@ export function WatchSyncSheet({
                     {importPreview.laps} bloques
                   </p>
                   <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
-                    {importPreview.matched_exercises.map((ex) => {
-                      const val = importEdits[ex.ex_id] ?? { kg: ex.kg, reps: ex.reps };
-                      return (
-                        <div
-                          key={ex.ex_id}
-                          className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5"
+                    {!importPreview.measurements.length && (
+                      <p className="text-xs">
+                        Sin series con peso y repeticiones medidos. El pulso por sí solo no actualiza tu
+                        fuerza.
+                      </p>
+                    )}
+                    {importPreview.measurements.map((m) => (
+                      <label key={m.id} className="block text-xs">
+                        {m.done_at.slice(11, 16)} UTC · {m.kg} kg × {m.reps}
+                        <select
+                          className="block w-full bg-[var(--card)] p-2"
+                          value={importEdits[m.id] ?? ''}
+                          onChange={(ev) => setImportEdits({ ...importEdits, [m.id]: ev.target.value })}
                         >
-                          <p className="truncate text-xs font-semibold text-[var(--text)]">{ex.name}</p>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <NumberStepper
-                              label="Peso"
-                              value={val.kg}
-                              step={2.5}
-                              unit="kg"
-                              onChange={(kg) =>
-                                setImportEdits((prev) => ({ ...prev, [ex.ex_id]: { ...val, kg } }))
-                              }
-                            />
-                            <NumberStepper
-                              label="Reps"
-                              value={val.reps}
-                              step={1}
-                              min={1}
-                              max={100}
-                              onChange={(reps) =>
-                                setImportEdits((prev) => ({ ...prev, [ex.ex_id]: { ...val, reps } }))
-                              }
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
+                          <option value="">Omitir esta serie</option>
+                          {snapshot.exercises
+                            .filter((x) => isStrength(x.ex_id))
+                            .map((x) => (
+                              <option key={x.ex_id} value={x.ex_id}>
+                                {x.name}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    ))}
                   </div>
-                  <Button full size="sm" loading={busy} onClick={() => void confirmFitImport()}>
-                    Confirmar y actualizar mi progreso
+                  <Button
+                    full
+                    size="sm"
+                    disabled={busy || !Object.values(importEdits).some(Boolean) || snapshot.closed}
+                    loading={busy}
+                    onClick={() => void confirmFitImport()}
+                  >
+                    Confirmar series elegidas · revisar antes de terminar
                   </Button>
                 </div>
               )}

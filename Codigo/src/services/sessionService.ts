@@ -515,6 +515,100 @@ export const sessionService = {
     return { ok: true };
   },
 
+  // Una sola escritura condicional para todo el archivo. El cierre normal es el único que aprende.
+  async importMeasured(
+    userId: string,
+    input: { date: string; day_key: string; run_id: string; activity: string; sets: SetLog[] },
+  ) {
+    const { date, day_key, run_id, activity, sets } = input;
+    const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
+      loadActiveContext(userId, date, day_key),
+      userRepo.getLogs(userId, { date }),
+      userRepo.getExercises(),
+    ]);
+    const existing = logs.find(
+      (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === day_key,
+    );
+    const previous = logs.find((l) => l.log_obj.fit_activity === activity);
+    if (
+      previous &&
+      previous.id === existing?.id &&
+      sets.length === previous.log_obj.sets.length &&
+      sets.every(
+        (s, i) => s.id === previous.log_obj.sets[i]?.id && s.ex_id === previous.log_obj.sets[i]?.ex_id,
+      ) &&
+      run_id === (user.state_obj.run_id ?? plan.id)
+    )
+      return { ok: true };
+    if (
+      !sets.length ||
+      previous ||
+      existing?.closed_at ||
+      existing?.log_obj.sets.length ||
+      run_id !== (user.state_obj.run_id ?? plan.id)
+    )
+      throw new AppError(
+        'fit_conflict',
+        'El turno ya tiene registros o esta actividad ya se importó. Revisa tus series.',
+        409,
+      );
+    const deload =
+      plan.plan_obj.deload_weeks.includes(week) ||
+      Boolean(
+        user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until),
+      );
+    const items = buildSessionItems(
+      user,
+      plan,
+      week,
+      turn,
+      date,
+      deload,
+      existing,
+      exercises,
+      overrides,
+      goal,
+    );
+    const targets: NonNullable<SessionLog['log_obj']['targets']> = {},
+      swaps = { ...existing?.log_obj.swaps };
+    const counts = new Map<string, number>();
+    for (const set of sets) {
+      const item = items.find((i) => i.ex_id === set.ex_id);
+      set.set_idx = (counts.get(set.ex_id) ?? 0) + 1;
+      if (!item || !isStrength(item.ex_id) || set.set_idx > item.prediction.sets)
+        throw new AppError('fit_slot', 'Revisa el ejercicio y el número de series.', 409);
+      counts.set(set.ex_id, set.set_idx);
+      set.rir = item.prediction.rir;
+      targets[item.original_ex_id] = {
+        plan: item.plan,
+        prediction: item.prediction,
+        effective_id: item.ex_id,
+      };
+      swaps[item.original_ex_id] = item.ex_id;
+    }
+    await userRepo.upsertLog({
+      ...(existing?.id ? { id: existing.id } : {}),
+      user_id: userId,
+      plan_id: plan.id,
+      session_date: date,
+      week_num: week,
+      day_key,
+      status: existing?.status ?? null,
+      closed_at: null,
+      log_obj: {
+        ...existing?.log_obj,
+        run_id: user.state_obj.run_id,
+        fit_activity: activity,
+        ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
+        sets,
+        swaps,
+        targets,
+        checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
+      },
+    });
+    return { ok: true };
+  },
+
   async saveSet(
     userId: string,
     input: { date?: string; run_id?: string; day_key: string; set: SetLog },
@@ -779,6 +873,7 @@ export const sessionService = {
         for (let idx = 1; idx <= item.prediction.sets; idx++) {
           const s: SetLog = {
             id: crypto.randomUUID(),
+            confirmed: Boolean(adj),
             ex_id: item.ex_id,
             set_idx: idx,
             kg,

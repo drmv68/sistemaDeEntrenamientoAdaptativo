@@ -168,6 +168,10 @@ export interface Plan {
 
 // ---------- Registros ----------
 export interface SetLog {
+  confirmed?: boolean;
+  revision?: number;
+  device_id?: string;
+  event_id?: string;
   id: string; // uuid generado en cliente (idempotencia)
   ex_id: string;
   set_idx: number;
@@ -191,6 +195,7 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  fit_activity?: string;
   deload?: boolean;
   // Prescripción aplicada al comenzar. No recalcular tras un ajuste para la próxima visita.
   targets?: Record<string, { plan: PlanItem; prediction: Prediction; effective_id?: string }>;
@@ -411,7 +416,8 @@ export interface WatchImportSummary {
   avg_hr: number | null;
   max_hr: number | null;
   laps: number;
-  matched_exercises: { ex_id: string; name: string; kg: number; reps: number; hr_avg?: number }[];
+  activity_id: string;
+  measurements: { id: string; kg: number; reps: number; done_at: string }[];
 }
 
 export type ApiResult<T> =

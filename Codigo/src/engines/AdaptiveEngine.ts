@@ -26,6 +26,7 @@ import type {
   PredictionAction,
   SetLog,
 } from '@/types/contracts';
+import { validateTrainingEvidence } from './evidence';
 import { BaseEngine } from './BaseEngine';
 import { EffortInferenceEngine } from './EffortInferenceEngine';
 import { addDays, clamp, epley, linearSlope, loadFor, roundTo, sd, weeksBetween } from './math';
@@ -85,9 +86,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     technique: PlanItem['technique'] = 'normal',
     planItem?: PlanItem,
   ): ExerciseMemory | undefined {
-    const valid = sets
-      .filter((s) => isStrength(s.ex_id) && s.reps > 0 && s.kg > 0)
-      .sort((a, b) => a.set_idx - b.set_idx);
+    const valid = sets.filter(validateTrainingEvidence).sort((a, b) => a.set_idx - b.set_idx);
     if (valid.length === 0) return prev;
 
     const last = valid[valid.length - 1]!;

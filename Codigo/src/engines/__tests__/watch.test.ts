@@ -143,10 +143,9 @@ describe('WatchSyncEngine + FitWorkoutEngine + BLE HR', () => {
     const actualCrc = bytes[dataEnd]! | (bytes[dataEnd + 1]! << 8);
     expect(actualCrc).toBe(expectedCrc);
 
-    const parsed = parseFitActivity(bytes, snap);
-    expect(parsed.matched_exercises).toHaveLength(1);
-    expect(parsed.matched_exercises[0]!.kg).toBe(60);
-
+    expect(() => parseFitActivity(bytes, snap)).toThrow(/rutina/);
+    bytes[40] = bytes[40]! ^ 1;
+    expect(() => parseFitActivity(bytes, snap)).toThrow(/dañado/);
     expect(() => parseFitActivity(new Uint8Array([1, 2, 3]), snap)).toThrow();
 
     const text = buildIntervalsText(snap);

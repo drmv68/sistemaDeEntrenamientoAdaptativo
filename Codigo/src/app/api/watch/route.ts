@@ -78,15 +78,14 @@ const PostWatchSchema = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('import_confirm'),
-    date: z.iso.date().optional(),
+    date: z.iso.date(),
     day_key: z.string().min(1),
-    adjustments: z.array(
-      z.object({
-        ex_id: z.string().min(1),
-        kg: z.number().min(0).max(1000),
-        reps: z.number().int().min(1).max(100),
-      }),
-    ),
+    run_id: z.string().min(1),
+    bytes_base64: z.string().min(16).max(2500000),
+    selections: z
+      .array(z.object({ id: z.string(), ex_id: z.string().min(1) }))
+      .min(1)
+      .max(200),
   }),
 ]);
 
@@ -134,7 +133,11 @@ export const POST = withErrors(async (req: Request) => {
   const body = await req.json().catch(() => null);
   const parsed = PostWatchSchema.safeParse(body);
   if (!parsed.success) {
-    throw new AppError('bad_watch_payload', parsed.error.issues[0]?.message ?? 'Datos de reloj inválidos.', 400);
+    throw new AppError(
+      'bad_watch_payload',
+      parsed.error.issues[0]?.message ?? 'Datos de reloj inválidos.',
+      400,
+    );
   }
 
   const d = parsed.data;
@@ -149,7 +152,11 @@ export const POST = withErrors(async (req: Request) => {
     try {
       return ok(await watchService.previewFitImport(userId, bytes, { date: d.date, dayKey: d.day_key }));
     } catch (e) {
-      throw new AppError('invalid_fit', e instanceof Error ? e.message : 'No se pudo leer el archivo .FIT.', 400);
+      throw new AppError(
+        'invalid_fit',
+        e instanceof Error ? e.message : 'No se pudo leer el archivo .FIT.',
+        400,
+      );
     }
   }
   return ok(await watchService.confirmImport(userId, d));

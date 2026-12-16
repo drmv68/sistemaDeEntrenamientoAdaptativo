@@ -78,6 +78,36 @@ import { sessionService } from '@/services/sessionService';
 import { progressService } from '@/services/progressService';
 
 describe('F6 — sessionService, progressService & apiClient', () => {
+  it('importa solo las series elegidas del archivo de actividad del SDK Garmin y espera al cierre', async () => {
+    const { watchService } = await import('@/services/watchService');
+    const { bytes } = await watchService.exportFit('dani');
+    await expect(watchService.previewFitImport('dani', bytes)).rejects.toMatchObject({ code: 'invalid_fit' });
+    expect(storedLogs).toHaveLength(0);
+    const bytes_base64 =
+      'DgLnUlAAAAAuRklUaS5AAAAAAAMAAQIBAoQEBIYABAEAnKqCRUEAAOEABAUBAgQChAMChP4EhgEB6AMJANiqgkVCAAASAAQCBIYIBIYQAQIRAQICnKqCRcDUAQCXrIOj';
+    const preview = await watchService.previewFitImport('dani', Buffer.from(bytes_base64, 'base64'));
+    expect(preview.measurements).toMatchObject([{ kg: 62.5, reps: 9 }]);
+    const snap = (await watchService.getState('dani')).snapshot;
+    const ex_id = snap.exercises[0]!.ex_id;
+    const input = {
+      date: snap.date,
+      day_key: snap.day_key,
+      run_id: snap.run_id,
+      bytes_base64,
+      selections: [{ id: preview.measurements[0]!.id, ex_id }],
+    };
+    await expect(watchService.confirmImport('dani', { ...input, selections: [] })).rejects.toMatchObject({
+      code: 'fit_selection',
+    });
+    await watchService.confirmImport('dani', input);
+    await watchService.confirmImport('dani', input);
+    expect(storedLogs[0]?.log_obj.sets).toMatchObject([
+      { kg: 62.5, source: 'watch_import', confirmed: true },
+    ]);
+    expect(savedState.e1rm_map).toEqual({});
+    await sessionService.close('dani', input);
+    expect(Object.keys(savedState.e1rm_map)).toEqual([ex_id]);
+  });
   it('valida la cuenta y el ciclo del reloj y conserva una sola serie con la hora original', async () => {
     const watch = await import('@/app/api/watch/route');
     const ex = (await sessionService.getToday('dani')).items[0]!;
