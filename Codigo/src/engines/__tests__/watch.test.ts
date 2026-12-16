@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildFitWorkout,
   buildIntervalsText,
@@ -8,7 +8,7 @@ import {
   reconcileWatchEvents,
   toWatchSnapshot,
 } from '@/engines';
-import { parseBleHeartRate } from '@/lib/watchBridge';
+import { parseBleHeartRate, WatchBridgeClient } from '@/lib/watchBridge';
 import type { SessionDTO, SetLog } from '@/types/contracts';
 
 const mockSet = (over: Partial<SetLog> = {}): SetLog => ({
@@ -157,4 +157,27 @@ describe('WatchSyncEngine + FitWorkoutEngine + BLE HR', () => {
     buf16.setUint16(1, 168, true);
     expect(parseBleHeartRate(buf16)).toBe(168);
   });
+});
+
+it('respeta envío manual, identidad de cuenta, desconexión y actualizaciones sin cambios', async () => {
+  const updateContext = vi.fn();
+  vi.stubGlobal('window', { Capacitor: { Plugins: { WatchBridge: { updateContext } } } });
+  const snap = toWatchSnapshot(mockSession());
+  snap.session_id = JSON.stringify(['A', snap.run_id, snap.date, snap.day_key]);
+  const bridge = new WatchBridgeClient('A');
+  try {
+    await bridge.publishSnapshot(snap);
+    await bridge.publishSnapshot({ ...snap, session_id: 'otra' }, true);
+    expect(updateContext).not.toHaveBeenCalled();
+    await bridge.publishSnapshot(snap, true);
+    bridge.setAutomatic(true);
+    await bridge.publishSnapshot({ ...snap, updated_at: 'later' });
+    expect(updateContext).toHaveBeenCalledTimes(1);
+    await bridge.publishSnapshot({ ...snap, rev: 2 });
+    bridge.dispose();
+    await bridge.publishSnapshot(snap, true);
+    expect(updateContext).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

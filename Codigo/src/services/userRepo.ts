@@ -25,7 +25,12 @@ const EXERCISE_TTL_MS = 5 * 60_000;
 let exCache: { at: number; map: Map<string, Exercise> } | null = null;
 
 function mergeState(raw: Partial<UserState> | null | undefined): UserState {
-  return { ...emptyUserState(), ...(raw ?? {}) };
+  const state = { ...emptyUserState(), ...(raw ?? {}) };
+  if (state.watch) {
+    const { platform, auto_sync, device_name } = state.watch;
+    state.watch = { platform, auto_sync, device_name };
+  }
+  return state;
 }
 
 function toUserRow(row: Record<string, unknown>): UserPublic {
@@ -116,6 +121,29 @@ export const userRepo = {
       .maybeSingle();
     if (error) throw error;
     if (!data) conflict();
+  },
+
+  async watchRevision(userId: string, date: string, day: string, run: string) {
+    const db = getSupabase();
+    const [log, user] = await Promise.all([
+      db
+        .from('logs')
+        .select('day_key,rev:log_obj->>sync_rev')
+        .eq('user_id', userId)
+        .eq('session_date', date)
+        .in('day_key', [day, storageKey(day, run)]),
+      db
+        .from('users')
+        .select('state:state_obj->>revision,warm:state_obj->>warmup_rev,run:state_obj->>run_id')
+        .eq('id', userId)
+        .single(),
+    ]);
+    if (log.error || user.error) throw log.error ?? user.error;
+    const matching = log.data.find((l) => l.day_key === storageKey(day, user.data.run ?? undefined));
+    return {
+      rev: 1 + Number(matching?.rev ?? 0) + Number(user.data.warm ?? 0),
+      state: user.data.state ?? '',
+    };
   },
 
   async getLogs(

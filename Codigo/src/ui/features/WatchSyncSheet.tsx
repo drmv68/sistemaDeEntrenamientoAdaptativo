@@ -1,28 +1,25 @@
 'use client';
 import { Check, Copy, Download, HeartPulse, Radio, Upload, Watch } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '@/lib/apiClient';
-import { bleHeartRateSupported, WATCH_PLATFORMS } from '@/lib/watchBridge';
-import type {
-  SetLog,
-  WatchImportSummary,
-  WatchPlatform,
-  WatchPrefs,
-  WatchSessionSnapshot,
-} from '@/types/contracts';
+import { buildIntervalsText } from '@/engines/FitWorkoutEngine';
+import { bleHeartRateSupported } from '@/lib/watchBridge';
+import type { SetLog, WatchImportSummary, WatchPrefs, WatchSessionSnapshot } from '@/types/contracts';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
 import { Button } from '@/ui/primitives/Button';
 import { isStrength } from '@/engines/units';
 import { WatchActiveCard } from './WatchActiveCard';
 
 export interface WatchSyncSheetProps {
+  prefs: WatchPrefs;
+  onPrefs: (prefs: WatchPrefs) => void;
   open: boolean;
   snapshot: WatchSessionSnapshot;
   bpm: number | null;
   hrAvg: number | null;
   hrPeak: number | null;
   transportLabel: string;
-  onPushNow: () => Promise<'native' | 'realtime' | 'local'>;
+  onPushNow: () => Promise<'native' | 'local'>;
   onConnectBle: () => Promise<{ deviceName: string }>;
   onWarmupState: (state: 'done' | 'skipped') => void;
   onLogSet: (exId: string, set: SetLog) => void;
@@ -31,8 +28,6 @@ export interface WatchSyncSheetProps {
   onImported: () => void;
   onClose: () => void;
 }
-
-const PLATFORMS: WatchPlatform[] = ['apple', 'wearos', 'garmin', 'coros', 'huawei', 'ble_hr'];
 
 function toBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -46,6 +41,8 @@ function toBase64(buf: ArrayBuffer): string {
 
 export function WatchSyncSheet({
   open,
+  prefs,
+  onPrefs,
   snapshot,
   bpm,
   hrAvg,
@@ -61,8 +58,7 @@ export function WatchSyncSheet({
   onClose,
 }: WatchSyncSheetProps) {
   const [tab, setTab] = useState<'live' | 'export'>('live');
-  const [prefs, setPrefs] = useState<WatchPrefs>({ platform: 'apple', auto_sync: true });
-  const [intervalsText, setIntervalsText] = useState('');
+  const intervalsText = buildIntervalsText(snapshot);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bleBusy, setBleBusy] = useState(false);
@@ -73,43 +69,23 @@ export function WatchSyncSheet({
   const fileData = useRef('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    const t = window.setTimeout(() => {
-      setError('');
-      setMsg('');
-      setCopied(false);
-      setImportPreview(null);
-    }, 0);
-    void api<{ snapshot: WatchSessionSnapshot; prefs: WatchPrefs; intervals_text: string }>(
-      `/api/watch?date=${encodeURIComponent(snapshot.date)}&day=${encodeURIComponent(snapshot.day_key)}`,
-    ).then((res) => {
-      if (!active || !res.ok) return;
-      setPrefs(res.data.prefs);
-      setIntervalsText(res.data.intervals_text);
-    });
-    return () => {
-      active = false;
-      window.clearTimeout(t);
-    };
-  }, [open, snapshot.date, snapshot.day_key]);
-
   const updatePrefs = async (next: WatchPrefs) => {
-    setPrefs(next);
+    setBusy(true);
     setMsg('');
+    setError('');
+    if (!next.auto_sync) onPrefs(next);
     const res = await api<{ prefs: WatchPrefs }>('/api/watch', {
       method: 'POST',
       body: JSON.stringify({ action: 'prefs', prefs: next }),
     });
-    if (res.ok) {
-      setPrefs(res.data.prefs);
-      setMsg(
-        next.auto_sync
-          ? `${WATCH_PLATFORMS[next.platform].name} listo · sincronización automática activa.`
-          : 'Preferencia de reloj guardada.',
-      );
+    setBusy(false);
+    if (!res.ok) {
+      onPrefs(prefs);
+      setError(res.error.message);
+      return;
     }
+    onPrefs(res.data.prefs);
+    setMsg('Preferencia guardada.');
   };
 
   const pushNow = async () => {
@@ -120,11 +96,11 @@ export function WatchSyncSheet({
       const mode = await onPushNow();
       setMsg(
         mode === 'native'
-          ? 'Enviado directo al reloj por enlace local.'
-          : mode === 'realtime'
-            ? 'Actualizado en tiempo real en tus dispositivos.'
-            : 'Tarjeta actualizada localmente. En iPhone requiere la app compañera o exportar .FIT.',
+          ? 'Tarjeta enviada al enlace. El reloj la recibirá al conectarse.'
+          : 'Sin enlace nativo. Puedes usar esta tarjeta o exportar el archivo.',
       );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Revisa la conexión.');
     } finally {
       setBusy(false);
     }
@@ -207,8 +183,6 @@ export function WatchSyncSheet({
     }
   };
 
-  const info = WATCH_PLATFORMS[prefs.platform];
-
   return (
     <BottomSheet open={open} onClose={onClose} title="Reloj y Tarjeta Viva">
       <div className="space-y-3.5">
@@ -280,6 +254,7 @@ export function WatchSyncSheet({
                 </span>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => void updatePrefs({ ...prefs, auto_sync: !prefs.auto_sync })}
                   className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold cursor-pointer ${
                     prefs.auto_sync
@@ -287,28 +262,12 @@ export function WatchSyncSheet({
                       : 'bg-[var(--card)] text-[var(--muted)]'
                   }`}
                 >
-                  Auto-sync: {prefs.auto_sync ? 'Activo' : 'Manual'}
+                  Sincronización: {prefs.auto_sync ? 'Activo' : 'Manual'}
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
-                {PLATFORMS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => void updatePrefs({ ...prefs, platform: p })}
-                    className={`min-h-[38px] rounded-xl border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
-                      prefs.platform === p
-                        ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted)]'
-                    }`}
-                  >
-                    {WATCH_PLATFORMS[p].name.split(' ')[0]}
-                  </button>
-                ))}
-              </div>
-              <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-                <strong className="text-[var(--text-soft)]">{info.name}:</strong> {info.hint}
+              <p className="text-xs text-[var(--muted)]">
+                {transportLabel} · El enlace se detecta al abrir la aplicación compañera.
               </p>
             </div>
 

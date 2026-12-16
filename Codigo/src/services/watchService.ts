@@ -19,13 +19,10 @@ const DEFAULT_WATCH_PREFS: WatchPrefs = {
 
 export const watchService = {
   async getState(userId: string, opts?: { date?: string; dayKey?: string }) {
-    const [session, user] = await Promise.all([
-      sessionService.getToday(userId, opts),
-      userRepo.getPublic(userId),
-    ]);
+    const session = await sessionService.getToday(userId, opts);
     const snapshot: WatchSessionSnapshot = toWatchSnapshot(session);
     snapshot.session_id = sessionKey(userId, snapshot);
-    const prefs: WatchPrefs = user?.state_obj.watch ?? DEFAULT_WATCH_PREFS;
+    const prefs: WatchPrefs = session.watch ?? DEFAULT_WATCH_PREFS;
     return {
       snapshot,
       prefs,
@@ -50,7 +47,6 @@ export const watchService = {
       platform: prefs.platform,
       auto_sync: prefs.auto_sync,
       ...(prefs.device_name?.trim() ? { device_name: prefs.device_name.trim().slice(0, 60) } : {}),
-      ...(prefs.intervals_key?.trim() ? { intervals_key: prefs.intervals_key.trim().slice(0, 80) } : {}),
     };
     await userRepo.saveState(userId, { ...user.state_obj, watch: next });
     return next;

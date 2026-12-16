@@ -44,7 +44,6 @@ const PostWatchSchema = z.discriminatedUnion('action', [
       platform: z.enum(['apple', 'wearos', 'garmin', 'coros', 'huawei', 'ble_hr']),
       auto_sync: z.boolean(),
       device_name: z.string().max(60).optional(),
-      intervals_key: z.string().max(80).optional(),
     }),
   }),
   z.object({
@@ -79,6 +78,21 @@ export const GET = withErrors(async (req: Request) => {
   const dayKey = url.searchParams.get('day') ?? undefined;
   const format = url.searchParams.get('format') ?? 'json';
 
+  if (format === 'revision') {
+    if (!req.headers.get('x-gym-account'))
+      throw new AppError('missing_account', 'Abre tu cuenta para sincronizar.', 400);
+    const { userRepo } = await import('@/services/userRepo');
+    return ok(
+      await userRepo.watchRevision(
+        userId,
+        z.iso.date().parse(date),
+        key.parse(dayKey),
+        key.parse(url.searchParams.get('run')),
+      ),
+      200,
+      { 'Cache-Control': 'private, no-store' },
+    );
+  }
   if (format === 'fit') {
     const { filename, bytes } = await watchService.exportFit(userId, { date, dayKey });
     return new NextResponse(new Uint8Array(bytes), {

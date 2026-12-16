@@ -75,7 +75,6 @@ export interface WatchPrefs {
   platform: WatchPlatform;
   auto_sync: boolean;
   device_name?: string;
-  intervals_key?: string;
 }
 
 export interface UserState {
@@ -281,6 +280,8 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  watch?: WatchPrefs;
+  watch_state?: string;
   sync_rev?: number;
   deleted_ids?: string[];
   warmup?: import('@/lib/warmup').Warmup;

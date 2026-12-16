@@ -420,6 +420,8 @@ export const sessionService = {
       week,
       weeks_total: plan.weeks_total,
       day_key: dayKey,
+      watch: user.state_obj.watch ?? { platform: 'apple', auto_sync: true },
+      watch_state: user.state_obj.revision ?? '',
       sync_rev: 1 + (log?.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0),
       deleted_ids: log?.log_obj.deleted_ids,
       day_label: dayLabelFor(date, dayKey, turn.slot, turn.merged),
