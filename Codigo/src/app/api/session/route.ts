@@ -25,6 +25,14 @@ const CheckInSchema = z.object({
 
 const PatchSchema = z.discriminatedUnion('action', [
   z.object({
+    action: z.literal('switch_equipment'),
+    date: z.iso.date(),
+    day_key: z.string().min(1),
+    run_id: z.string().min(1),
+    from: z.string().min(1),
+    to: z.string().min(1),
+  }),
+  z.object({
     action: z.literal('warmup'),
     date: z.iso.date(),
     day_key: z.string().min(1).max(100),
@@ -122,6 +130,7 @@ export const PATCH = withErrors(async (req: Request) => {
   }
 
   const d = parsed.data;
+  if (d.action === 'switch_equipment') return ok(await sessionService.switchEquipment(userId, d));
   if (d.action === 'warmup') return ok(await sessionService.saveWarmup(userId, d));
   if (d.action === 'undo') return ok(await sessionService.undo(userId, d));
   if (d.action === 'set') return ok(await sessionService.saveSet(userId, d));

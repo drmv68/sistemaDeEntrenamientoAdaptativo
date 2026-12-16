@@ -77,6 +77,71 @@ import { sessionService } from '@/services/sessionService';
 import { progressService } from '@/services/progressService';
 
 describe('F6 — sessionService, progressService & apiClient', () => {
+  it('separa máquinas y pesos al cambiar después de iniciar, incluso al corregir la máquina anterior', async () => {
+    const turn = { date: '2026-12-14', day_key: 'lun_am', run_id: vacPlan.id };
+    const read = async () => (await sessionService.getToday('dani')).items;
+    const orig = (await read()).find(
+      (i) => i.substitutes.length && i.plan.technique === 'normal' && i.prediction.sets > 1,
+    )!;
+    expect(orig).toBeDefined();
+    const from = orig.ex_id,
+      to = orig.substitutes[0]!.id;
+    const set = {
+      id: 'a',
+      ex_id: from,
+      set_idx: 1,
+      kg: 20,
+      reps: 9,
+      tech: 4 as const,
+      pain: 0 as const,
+      rir: 2,
+      done_at: new Date().toISOString(),
+    };
+    savedState.e1rm_map[to] = {
+      updated: '2026-12-07',
+      last_kg: 77,
+      last_reps: [8],
+      last_tech: 4,
+      last_pain: 0,
+      last_complete: false,
+      last_rir: 2,
+      samples: [],
+      ewma: 95,
+      e1rm: 95,
+      sd: 0,
+      slope: 0,
+      drops_in_row: 0,
+    };
+    await sessionService.saveSet('dani', { ...turn, set });
+    await expect(sessionService.switchEquipment('dani', { ...turn, from, to: 'nada' })).rejects.toMatchObject(
+      { code: 'swap_not_allowed' },
+    );
+    await sessionService.switchEquipment('dani', { ...turn, from, to });
+    const parts = async () => (await read()).filter((i) => i.original_ex_id === orig.original_ex_id);
+    expect(await parts()).toMatchObject([
+      { ex_id: from, done: [{ kg: 20 }], prediction: { sets: 1 } },
+      { ex_id: to, done: [], prediction: { sets: orig.prediction.sets - 1, kg: 77 } },
+    ]);
+    await sessionService.saveSet('dani', { ...turn, set: { ...set, ex_id: to, kg: 77, id: 'b' } });
+    await sessionService.saveSet('dani', { ...turn, set: { ...set, kg: 22 } });
+    expect(await parts()).toMatchObject([
+      { ex_id: from, done: [{ kg: 22 }] },
+      { ex_id: to, done: [{ kg: 77 }], prediction: { kg: 77 } },
+    ]);
+    await expect(
+      sessionService.saveSet('dani', { ...turn, set: { ...set, id: 'x', set_idx: 2 } }),
+    ).rejects.toMatchObject({ code: 'bad_slot' });
+    const before = structuredClone(storedLogs);
+    await sessionService.undo('dani', { ...turn, id: 'a' });
+    expect(await parts()).toMatchObject([{ ex_id: to, prediction: { sets: orig.prediction.sets } }]);
+    storedLogs = before;
+    await sessionService.close('dani', turn);
+    expect(savedState.e1rm_map[from]).toMatchObject({ last_complete: false, last_kg: 22 });
+    expect(savedState.e1rm_map[to]).toMatchObject({ last_complete: false, last_kg: 77 });
+    await expect(sessionService.switchEquipment('dani', { ...turn, from, to })).rejects.toMatchObject({
+      code: 'locked',
+    });
+  });
   it('aplica la racha solo al ejercicio con evidencia y congela su objetivo al iniciar', async () => {
     vi.setSystemTime(new Date('2026-12-21T15:00Z'));
     const shift = { date: '2026-12-21', day_key: 'lun_am' };

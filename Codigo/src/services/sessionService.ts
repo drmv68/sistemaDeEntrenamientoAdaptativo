@@ -231,92 +231,117 @@ function buildSessionItems(
     const out: SessionItemDTO[] = [];
     const recent =
       goal === 'muscle' && !isDeload ? strongRun(user.state_obj.recentTraining, date) : undefined;
+    const segments = log?.log_obj.segments ?? [];
+    const byExercise = new Map<string, SetLog[]>();
+    for (const set of log?.log_obj.sets ?? []) {
+      const group = byExercise.get(set.ex_id) ?? [];
+      group.push(set);
+      byExercise.set(set.ex_id, group);
+    }
+    const scheduled = plan.plan_obj.deload_weeks.includes(week);
     for (const baseItem of planItems) {
-      const scheduled = plan.plan_obj.deload_weeks.includes(week);
       const applied = applyOverride(baseItem, turn.key, isDeload ? undefined : overrides?.overrides_obj);
       const adapted = applied.adapted;
-      const frozen = log?.log_obj.targets?.[baseItem.ex_id];
-      const item = frozen?.plan ?? applied.effective;
-      const swappedId =
-        log?.log_obj.swaps[item.ex_id] ??
-        (user.state_obj.temporary?.date === date ? user.state_obj.temporary.swaps[item.ex_id] : undefined) ??
-        user.state_obj.custom_swaps[item.ex_id] ??
-        item.ex_id;
-      const ex = exercises.get(swappedId) ?? exercises.get(item.ex_id);
-      if (!ex) continue;
-
-      const mem = user.state_obj.e1rm_map[ex.id];
-      const stepKg = user.state_obj.step_overrides[ex.id] ?? ex.step_kg;
-      const goalRir = Math.max(item.rir, GOAL_PROFILES[goal].rir_floor);
-      const baseRes = baseline.compute({
-        exercise: ex,
-        memory: mem,
-        target: { reps: item.rep_min, rir: goalRir },
-        stepOverride: stepKg,
-      });
-      const basePrediction =
-        frozen?.prediction ??
-        adaptive.predict(item, mem, baseRes.kg, {
-          scheduled,
-          is_deload: isDeload,
-          step_kg: stepKg,
-          substitutes: ex.meta_obj.substitutes,
+      const orig = baseItem.ex_id;
+      const previous = segments.filter((part) => part.plan.ex_id === orig);
+      const used = previous.reduce((n, part) => n + (byExercise.get(part.ex_id)?.length ?? 0), 0);
+      const active =
+        log?.log_obj.swaps[orig] ??
+        (user.state_obj.temporary?.date === date ? user.state_obj.temporary.swaps[orig] : undefined) ??
+        user.state_obj.custom_swaps[orig] ??
+        orig;
+      const saved = log?.log_obj.targets?.[orig];
+      for (const part of [...previous, undefined]) {
+        const ex = exercises.get(part?.ex_id ?? active) ?? exercises.get(orig);
+        if (!ex) continue;
+        const done = (byExercise.get(ex.id) ?? []).sort((a, b) => a.set_idx - b.set_idx);
+        const frozen =
+          part ?? (done.length && (!saved?.effective_id || saved.effective_id === ex.id) ? saved : undefined);
+        const item = frozen?.plan ?? previous[0]?.plan ?? applied.effective;
+        const mem = user.state_obj.e1rm_map[ex.id];
+        const stepKg = user.state_obj.step_overrides[ex.id] ?? ex.step_kg;
+        const goalRir = Math.max(item.rir, GOAL_PROFILES[goal].rir_floor);
+        const baseRes = baseline.compute({
+          exercise: ex,
+          memory: mem,
+          target: { reps: item.rep_min, rir: goalRir },
+          stepOverride: stepKg,
         });
+        const basePrediction =
+          frozen?.prediction ??
+          adaptive.predict(item, mem, baseRes.kg, {
+            scheduled,
+            is_deload: isDeload,
+            step_kg: stepKg,
+            substitutes: ex.meta_obj.substitutes,
+          });
 
-      if (!frozen && baseRes.source === 'transfer' && basePrediction.action === 'new')
-        basePrediction.reason_simple =
-          'Estimación basada en tus ejercicios similares. Ajusta el peso si hace falta.';
-      const basis =
-        !frozen && !isDeload && mem && (basePrediction.action === 'up' || basePrediction.action === 'reps_up')
-          ? {
-              base: basePrediction,
-              lastKg: mem.last_kg,
-              tech: mem.last_pain === 0 && mem.last_complete !== false ? mem.last_tech : 0,
-              limit: item.rep_max,
-              extraRep:
-                item.technique === 'normal' &&
-                !adapted &&
-                !log?.log_obj.retroactive &&
-                roomForExtra(mem, basePrediction, recent?.get(ex.id)),
-            }
-          : undefined;
-      const prediction = basis
-        ? dailyAdjustment(basis, log?.log_obj.reported ? log.log_obj.checkin : undefined)
-        : basePrediction;
-      const done = (log?.log_obj.sets ?? [])
-        .filter((s) => s.ex_id === ex.id)
-        .sort((a, b) => a.set_idx - b.set_idx);
-
-      out.push({
-        ex_id: ex.id,
-        original_ex_id: item.ex_id,
-        name: ex.name,
-        is_compound: ex.is_compound,
-        chip: primaryMuscle(ex),
-        interval: medianInterval(mem?.intervals ?? []),
-        plan: item,
-        prediction,
-        basis,
-        step_kg: stepKg,
-        layer1: {
-          tip: PlainLanguageAdapter.layer1(item, ex),
-          ...(ex.meta_obj.media_query ? { media_query: ex.meta_obj.media_query } : {}),
-        },
-        layer2: {
-          ...PlainLanguageAdapter.layer2({ ...item, rir: prediction.rir }, ex, mem),
-          e1rm: mem?.e1rm ?? null,
-        },
-        substitutes: [...new Set([item.ex_id, ...(exercises.get(item.ex_id)?.meta_obj.substitutes ?? [])])]
-          .filter(
-            (id) => exercises.has(id) && !planItems.some((other) => other !== baseItem && other.ex_id === id),
-          )
-          .map((sid) => ({ id: sid, name: exercises.get(sid)?.name ?? sid }))
-          .filter((s) => s.id !== ex.id),
-        ...(adapted ? { adapted } : {}),
-        ...(mem?.inferred_rir !== undefined ? { inferred_rir: mem.inferred_rir } : {}),
-        done,
-      });
+        if (!frozen && baseRes.source === 'transfer' && basePrediction.action === 'new')
+          basePrediction.reason_simple =
+            'Estimación basada en tus ejercicios similares. Ajusta el peso si hace falta.';
+        const basis =
+          !frozen &&
+          !isDeload &&
+          mem &&
+          (basePrediction.action === 'up' || basePrediction.action === 'reps_up')
+            ? {
+                base: basePrediction,
+                lastKg: mem.last_kg,
+                tech: mem.last_pain === 0 && mem.last_complete !== false ? mem.last_tech : 0,
+                limit: item.rep_max,
+                extraRep:
+                  item.technique === 'normal' &&
+                  !previous.length &&
+                  !adapted &&
+                  !log?.log_obj.retroactive &&
+                  roomForExtra(mem, basePrediction, recent?.get(ex.id)),
+              }
+            : undefined;
+        const prediction = basis
+          ? dailyAdjustment(basis, log?.log_obj.reported ? log.log_obj.checkin : undefined)
+          : basePrediction;
+        const split = previous.length > 0;
+        const allocated = part ? done.length : (previous[0]?.prediction.sets ?? prediction.sets) - used;
+        out.push({
+          ...(split ? { split: part ? ('previous' as const) : ('current' as const) } : {}),
+          ex_id: ex.id,
+          original_ex_id: item.ex_id,
+          name: ex.name,
+          is_compound: ex.is_compound,
+          chip: primaryMuscle(ex),
+          interval: medianInterval(mem?.intervals ?? []),
+          plan: item,
+          prediction: split ? { ...prediction, sets: allocated } : prediction,
+          basis: split ? undefined : basis,
+          step_kg: stepKg,
+          layer1: {
+            tip: PlainLanguageAdapter.layer1(item, ex),
+            ...(ex.meta_obj.media_query ? { media_query: ex.meta_obj.media_query } : {}),
+          },
+          layer2: {
+            ...PlainLanguageAdapter.layer2({ ...item, rir: prediction.rir }, ex, mem),
+            e1rm: mem?.e1rm ?? null,
+          },
+          substitutes: part
+            ? []
+            : [...new Set([item.ex_id, ...(exercises.get(item.ex_id)?.meta_obj.substitutes ?? [])])]
+                .filter(
+                  (id) =>
+                    exercises.has(id) && !planItems.some((other) => other !== baseItem && other.ex_id === id),
+                )
+                .map((sid) => ({ id: sid, name: exercises.get(sid)?.name ?? sid }))
+                .filter(
+                  (s) =>
+                    s.id !== ex.id && !segments.some((seg) => seg.ex_id === s.id) && !byExercise.has(s.id),
+                ),
+          ...(adapted ? { adapted } : {}),
+          ...(mem?.inferred_rir !== undefined ? { inferred_rir: mem.inferred_rir } : {}),
+          done,
+        });
+      }
     }
+    const occupied = new Set(out.map((i) => i.ex_id));
+    for (const i of out) i.substitutes = i.substitutes.filter((s) => !occupied.has(s.id));
     return out;
   } finally {
     baseline.dispose();
@@ -434,6 +459,62 @@ export const sessionService = {
     return { saved: true };
   },
 
+  // El cambio parcial pertenece solo a este turno. Se conserva cada bloque para corregirlo después.
+  async switchEquipment(
+    userId: string,
+    input: { date: string; day_key: string; run_id: string; from: string; to: string },
+  ) {
+    const { date, day_key, from, to } = input;
+    const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
+      loadActiveContext(userId, date, day_key),
+      userRepo.getLogs(userId, { date }),
+      userRepo.getExercises(),
+    ]);
+    const log = logs.find(
+      (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === day_key,
+    );
+    if (
+      (user.state_obj.run_id ?? plan.id) !== input.run_id ||
+      !log ||
+      log.closed_at ||
+      log.log_obj.pending_close
+    )
+      throw new AppError('locked', 'El turno cambió o ya terminó.', 409);
+    const state = user.state_obj;
+    const deload =
+      plan.plan_obj.deload_weeks.includes(week) ||
+      Boolean(state.deload_flag && (!state.deload_until || date <= state.deload_until));
+    const items = buildSessionItems(user, plan, week, turn, date, deload, log, exercises, overrides, goal);
+    const item = items.find((i) => i.ex_id === from);
+    if (
+      !item ||
+      (!item.done.length && !item.split) ||
+      item.done.length >= item.prediction.sets ||
+      !item.substitutes.some((s) => s.id === to) ||
+      item.plan.technique !== 'normal'
+    )
+      throw new AppError(
+        'swap_not_allowed',
+        'Revisa las series pendientes y elige un sustituto disponible.',
+        409,
+      );
+    const orig = item.original_ex_id;
+    const segments = [...(log.log_obj.segments ?? [])];
+    if (item.done.length) {
+      const total = items
+        .filter((i) => i.original_ex_id === orig)
+        .reduce((sum, i) => sum + i.prediction.sets, 0);
+      segments.push({ ex_id: from, plan: item.plan, prediction: { ...item.prediction, sets: total } });
+    }
+    const targets = { ...log.log_obj.targets };
+    delete targets[orig];
+    await userRepo.upsertLog({
+      ...log,
+      log_obj: { ...log.log_obj, segments, targets, swaps: { ...log.log_obj.swaps, [orig]: to } },
+    });
+    return { ok: true };
+  },
+
   async saveSet(
     userId: string,
     input: { date?: string; run_id?: string; day_key: string; set: SetLog },
@@ -479,6 +560,7 @@ export const sessionService = {
     const item = allowed.find((it) => it.ex_id === input.set.ex_id);
     if (
       !item ||
+      (item.split === 'previous' && !original) ||
       input.set.set_idx > item.prediction.sets ||
       prevSets.some(
         (s) => s.id !== input.set.id && s.ex_id === input.set.ex_id && s.set_idx === input.set.set_idx,
@@ -505,11 +587,22 @@ export const sessionService = {
         sets: nextSets,
         targets: {
           ...existing?.log_obj.targets,
-          [item.original_ex_id]: { plan: item.plan, prediction: item.prediction },
+          ...(item.split === 'previous'
+            ? {}
+            : {
+                [item.original_ex_id]: {
+                  plan: item.plan,
+                  prediction: item.prediction,
+                  effective_id: item.ex_id,
+                },
+              }),
         },
         checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
         ...(existing?.log_obj.body_kg !== undefined ? { body_kg: existing.log_obj.body_kg } : {}),
-        swaps: { ...existing?.log_obj.swaps, [item.original_ex_id]: item.ex_id },
+        swaps: {
+          ...existing?.log_obj.swaps,
+          ...(item.split === 'previous' ? {} : { [item.original_ex_id]: item.ex_id }),
+        },
       },
       closed_at: existing?.closed_at ?? null,
     });
@@ -530,14 +623,28 @@ export const sessionService = {
     if (log.log_obj.sets.some((s) => s.ex_id === target.ex_id && s.set_idx > target.set_idx)) {
       throw new AppError('not_last', 'Deshaz primero la última serie.');
     }
-    await userRepo.upsertLog({
-      ...log,
-      log_obj: {
-        ...log.log_obj,
-        targets: log.log_obj.sets.length === 1 ? undefined : log.log_obj.targets,
-        sets: log.log_obj.sets.filter((s) => s.id !== target.id),
-      },
-    });
+    const sets = log.log_obj.sets.filter((s) => s.id !== target.id);
+    const swaps = { ...log.log_obj.swaps };
+    const targets = { ...log.log_obj.targets };
+    const parts = log.log_obj.segments ?? [];
+    const segments = parts.filter((p) => sets.some((s) => s.ex_id === p.ex_id));
+    const released = parts.find((p) => p.ex_id === target.ex_id);
+    if (released && !segments.some((p) => p.plan.ex_id === released.plan.ex_id)) {
+      const current = targets[released.plan.ex_id];
+      if (current)
+        targets[released.plan.ex_id] = {
+          ...current,
+          prediction: { ...current.prediction, sets: released.prediction.sets },
+        };
+    }
+    if (!sets.some((s) => s.ex_id === target.ex_id)) {
+      for (const [orig, id] of Object.entries(swaps)) {
+        if (id !== target.ex_id) continue;
+        delete targets[orig];
+        if (!segments.some((p) => p.plan.ex_id === orig)) delete swaps[orig];
+      }
+    }
+    await userRepo.upsertLog({ ...log, log_obj: { ...log.log_obj, targets, swaps, sets, segments } });
     return { ok: true };
   },
 
@@ -914,7 +1021,7 @@ export const sessionService = {
           prev,
           sets,
           date,
-          target?.prediction.sets ?? Infinity,
+          target?.split ? Infinity : (target?.prediction.sets ?? Infinity),
           target?.plan.technique,
           target ? { ...target.plan, rir: target.prediction.rir } : undefined,
         );
@@ -925,7 +1032,7 @@ export const sessionService = {
             0,
           );
 
-        if (rawPrev && sessionMax > 0) {
+        if (rawPrev && sessionMax > 0 && !target?.split) {
           if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {
             records.push(target?.name ?? exId);
           }
@@ -934,11 +1041,15 @@ export const sessionService = {
         }
 
         if (updated && updated !== prev) {
+          if (target?.split) {
+            updated.drops_in_row = prev?.drops_in_row ?? 0;
+            updated.stagnant_sessions = prev?.stagnant_sessions ?? 0;
+          }
           updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
           saveInferredEffort(sets, updated);
           nextMap[exId] = updated;
           // Auto-adaptar sparse diff en user_plan_overrides (solo fuera de descarga y si existe en el plan)
-          if (target && !isDeloadSession && !existing.log_obj.retroactive) {
+          if (target && !target.split && !isDeloadSession && !existing.log_obj.retroactive) {
             const baseItem = baseByOrigId.get(target.original_ex_id) ?? target.plan;
             const ovKey = turn.key + ':' + target.original_ex_id;
             const original = nextOverrides[ovKey] ?? nextOverrides[target.original_ex_id];
@@ -991,6 +1102,7 @@ export const sessionService = {
       const evidence = turnEvidence(
         targets,
         !isDeloadSession &&
+          !existing.log_obj.segments?.length &&
           !existing.log_obj.retroactive &&
           existing.log_obj.reported === true &&
           dailyState(existing.log_obj.checkin) === 'push' &&

@@ -360,15 +360,19 @@ export function ExerciseCard({
           >
             {COPY.session.somethingWrong}
           </button>
-          {!disabled && !doneCount && item.substitutes.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setSwapOpen(true)}
-              className="text-[var(--faint)] hover:text-[var(--muted)] cursor-pointer"
-            >
-              {COPY.session.busy}
-            </button>
-          )}
+          {!disabled &&
+            !completed &&
+            !editing &&
+            (!doneCount || item.plan.technique === 'normal') &&
+            item.substitutes.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSwapOpen(true)}
+                className="text-[var(--faint)] hover:text-[var(--muted)] cursor-pointer"
+              >
+                {COPY.session.busy}
+              </button>
+            )}
         </div>
 
         {issueOpen && (
@@ -442,6 +446,7 @@ export function ExerciseCard({
       </Card>
 
       <SwapSheet
+        partial={Boolean(doneCount || item.split)}
         open={swapOpen}
         onClose={() => setSwapOpen(false)}
         exerciseName={item.name}

@@ -180,7 +180,8 @@ export interface CheckIn {
 export interface LogObj {
   deload?: boolean;
   // Prescripción aplicada al comenzar. No recalcular tras un ajuste para la próxima visita.
-  targets?: Record<string, { plan: PlanItem; prediction: Prediction }>;
+  targets?: Record<string, { plan: PlanItem; prediction: Prediction; effective_id?: string }>;
+  segments?: { ex_id: string; plan: PlanItem; prediction: Prediction }[];
   declined?: string[];
   confirmed?: string[];
   retroactive?: boolean;
@@ -233,6 +234,7 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  split?: 'previous' | 'current';
   interval?: number | null;
   basis?: { base: Prediction; lastKg: number; tech: number; limit: number; extraRep?: boolean };
   is_compound?: boolean;

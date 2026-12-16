@@ -6,13 +6,14 @@ import { Button } from '@/ui/primitives/Button';
 
 export interface SwapSheetProps {
   open: boolean;
+  partial?: boolean;
   onClose: () => void;
   exerciseName: string;
   substitutes: { id: string; name: string }[];
   onSwap: (toExId: string, permanent: boolean) => void;
 }
 
-export function SwapSheet({ open, onClose, exerciseName, substitutes, onSwap }: SwapSheetProps) {
+export function SwapSheet({ partial, open, onClose, exerciseName, substitutes, onSwap }: SwapSheetProps) {
   const [permanent, setPermanent] = useState(false);
   return (
     <BottomSheet open={open} onClose={onClose} title={`Cambiar ${exerciseName}`}>
@@ -20,26 +21,32 @@ export function SwapSheet({ open, onClose, exerciseName, substitutes, onSwap }: 
         <p className="text-xs text-[var(--muted)]">
           {COPY.session.busy}: elige un equivalente directo para este músculo.
         </p>
-        <div className="grid grid-cols-2 gap-2">
-          {['Solo hoy', 'Siempre en este plan'].map((label, i) => {
-            const active = permanent === Boolean(i);
-            return (
-              <button
-                key={i}
-                type="button"
-                aria-pressed={active}
-                className={`min-h-[42px] rounded-xl border px-3 text-xs font-medium transition-colors cursor-pointer ${
-                  active
-                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
-                }`}
-                onClick={() => setPermanent(Boolean(i))}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        {partial ? (
+          <p className="text-xs text-[var(--accent)]">
+            Solo cambia lo que falta de este turno. Conservamos las series anteriores.
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            {['Solo hoy', 'Siempre en este plan'].map((label, i) => {
+              const active = permanent === Boolean(i);
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  aria-pressed={active}
+                  className={`min-h-[42px] rounded-xl border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+                  }`}
+                  onClick={() => setPermanent(Boolean(i))}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {substitutes.length === 0 ? (
           <p className="text-xs text-[var(--faint)]">Este ejercicio no tiene sustitutos configurados.</p>
         ) : (
@@ -51,7 +58,7 @@ export function SwapSheet({ open, onClose, exerciseName, substitutes, onSwap }: 
                 full
                 className="justify-between"
                 onClick={() => {
-                  onSwap(sub.id, permanent);
+                  onSwap(sub.id, !partial && permanent);
                   setPermanent(false);
                   onClose();
                 }}
