@@ -174,7 +174,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
       profile.allow_volume_boost &&
       (!memory.last_boost || weeksBetween(memory.last_boost, date) * 7 >= BOOST_COOLDOWN_DAYS) &&
       dailyState(checkin) !== 'protect' &&
-      (!existing?.updated_at || weeksBetween(existing.updated_at, date) * 7 >= BOOST_COOLDOWN_DAYS) &&
+      !memory.ceiling &&
       memory.last_complete !== false &&
       maxPain <= 1 &&
       minTech >= 4 &&

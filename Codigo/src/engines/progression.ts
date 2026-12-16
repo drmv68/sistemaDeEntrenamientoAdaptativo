@@ -12,7 +12,13 @@ const extra = {
   avanzado: { min: 4, fraction: 0.75, ceiling: 0.05 },
 };
 
-export function nextLoad(mem: ExerciseMemory, item: PlanItem, step: number, level: Level) {
+export function nextLoad(
+  mem: ExerciseMemory,
+  item: PlanItem,
+  step: number,
+  level: Level,
+  singleOnly = false,
+) {
   const first = roundTo((Math.floor(mem.last_kg / step + 1e-8) + 1) * step, step);
   const second = roundTo(first + step, step);
   const recent = mem.samples.slice(-12).filter((s) => Number.isFinite(s.e1rm) && s.e1rm > 0);
@@ -24,6 +30,7 @@ export function nextLoad(mem: ExerciseMemory, item: PlanItem, step: number, leve
   const rule = level === 'novato' ? null : extra[level];
   const test = support(second);
   const two =
+    !singleOnly &&
     rule &&
     test.total >= rule.min &&
     test.hits / test.total >= rule.fraction &&

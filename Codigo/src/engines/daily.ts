@@ -16,6 +16,16 @@ export function dailyState(check?: CheckIn) {
 export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, check?: CheckIn): Prediction {
   const { base, lastKg, tech, limit } = basis;
   const mode = dailyState(check);
+  if (base.bridge) {
+    if (mode !== 'protect' && !check?.pain) return base;
+    return {
+      ...base,
+      bridge: undefined,
+      action: 'hold',
+      reps: limit,
+      reason_simple: 'Hoy mantenemos el rango habitual sin repeticiones extra.',
+    };
+  }
   if (mode === 'protect' && base.action === 'up' && lastKg) {
     return {
       ...base,

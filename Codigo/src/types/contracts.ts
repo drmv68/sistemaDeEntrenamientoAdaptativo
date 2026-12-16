@@ -61,6 +61,7 @@ export interface ExerciseMemory {
   intervals?: number[];
   stagnant_sessions?: number;
   last_boost?: string;
+  ceiling?: { reps: number; sets: number; count: number };
   last_pain: number;
   last_tech: number;
   drops_in_row: number;
@@ -179,7 +180,8 @@ export interface CheckIn {
 export interface LogObj {
   deload?: boolean;
   // Prescripción aplicada al comenzar. No recalcular tras un ajuste para la próxima visita.
-  targets?: Record<string, { plan: PlanItem; prediction: Prediction }>;
+  targets?: Record<string, { plan: PlanItem; prediction: Prediction; effective_id?: string }>;
+  segments?: { ex_id: string; plan: PlanItem; prediction: Prediction }[];
   declined?: string[];
   confirmed?: string[];
   retroactive?: boolean;
@@ -220,6 +222,7 @@ export interface SessionLog {
 export type PredictionAction = 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
 
 export interface Prediction {
+  bridge?: boolean;
   evidence?: ReturnType<typeof import('@/engines/progression').nextLoad>['evidence'];
   kg: number;
   reps: number;
@@ -231,6 +234,7 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  split?: 'previous' | 'current';
   interval?: number | null;
   basis?: { base: Prediction; lastKg: number; tech: number; limit: number; extraRep?: boolean };
   is_compound?: boolean;

@@ -173,6 +173,32 @@ export default function HoyPage() {
 
   const handleSwap = async (fromId: string, toId: string, permanent: boolean) => {
     const target = session.items.find((it) => it.ex_id === fromId);
+    if (!navigator.onLine) {
+      setActionError('Necesitas conexión para cambiar de máquina.');
+      return;
+    }
+    if (pendingCount()) {
+      setActionError('Espera a que se guarden las series antes de cambiar de máquina.');
+      return;
+    }
+    if (target?.done.length || target?.split) {
+      const result = await api('/api/session', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          action: 'switch_equipment',
+          date: session.date,
+          day_key: session.day_key,
+          run_id: session.run_id,
+          from: fromId,
+          to: toId,
+        }),
+      });
+      if (result.ok) {
+        setActionError(null);
+        await refetch();
+      } else setActionError(result.error.status ? result.error.message : 'No se confirmó el cambio. Actualiza el turno al recuperar la conexión.');
+      return;
+    }
     const origId = target?.original_ex_id ?? fromId;
     const res = await api<{ ok: boolean }>('/api/plans', {
       method: 'PATCH',
@@ -425,7 +451,19 @@ export default function HoyPage() {
                 prev
                   ? {
                       ...prev,
-                      items: prev.items.map((it) => ({ ...it, done: it.done.filter((x) => x.id !== s.id) })),
+                      items: prev.items
+                        .map((it) => {
+                          if (item.split === 'previous' && it.original_ex_id === item.original_ex_id) {
+                            const delta = it.ex_id === s.ex_id ? -1 : it.split === 'current' ? 1 : 0;
+                            return {
+                              ...it,
+                              prediction: { ...it.prediction, sets: it.prediction.sets + delta },
+                              done: it.done.filter((x) => x.id !== s.id),
+                            };
+                          }
+                          return { ...it, done: it.done.filter((x) => x.id !== s.id) };
+                        })
+                        .filter((it) => it.prediction.sets > 0),
                     }
                   : prev,
               );
@@ -434,6 +472,8 @@ export default function HoyPage() {
                 day_key: session.day_key,
                 date: session.date,
                 id: s.id,
+              }).then((result) => {
+                if (item.split && result && !result.remaining) void refetch();
               });
             }}
             onSwap={handleSwap}

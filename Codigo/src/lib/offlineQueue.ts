@@ -107,7 +107,8 @@ async function drain(owner: string): Promise<SyncResult> {
       let item: Mutation;
       try {
         item = JSON.parse(raw);
-        if (!['/api/session', '/api/progress'].includes(item.url) || item.method !== 'PATCH') throw Error();
+        if (!['/api/session', '/api/progress', '/api/watch'].includes(item.url) || item.method !== 'PATCH')
+          throw Error();
       } catch {
         review(key, raw, 'Formato no válido');
         reviewed++;
