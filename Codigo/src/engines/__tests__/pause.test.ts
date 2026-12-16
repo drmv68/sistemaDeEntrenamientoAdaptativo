@@ -231,3 +231,20 @@ it('no marca declive cuando la fuerza es estable', () => {
     declining: false,
   });
 });
+
+import { intervalsByExercise, medianInterval, restStep } from '../pacing';
+it('incluye las caídas y los cambios de peso, separa ejercicios y calcula la mediana par', () => {
+  const logs = [0, 30, 90, 180, 330, 510, 1110, 1711].map((t, i) => ({
+    ...sets[0]!,
+    kg: 40 + i,
+    reps: 12 - i,
+    done_at: new Date(Date.parse(date) + 1000 * t).toISOString(),
+  }));
+  const times = intervalsByExercise(logs).get(item.ex_id)!;
+  expect(times).toEqual([30, 60, 90, 150, 180, 600]);
+  expect(medianInterval(times)).toBe(120);
+  expect(medianInterval([120])).toBeNull();
+  const step = { plan: item, ex_id: item.ex_id, is_compound: true, interval: 120 };
+  expect(restStep(step).seconds).toBe(item.rest_s - 15);
+  expect(restStep(step, { sleep_h: 4, energy: 1, pain: 0 }).seconds).toBe(item.rest_s + 20);
+});

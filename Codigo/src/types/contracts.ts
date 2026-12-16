@@ -58,6 +58,7 @@ export interface ExerciseMemory {
   last_rir: number;
   inferred_rir?: number;
   learned_rir?: number;
+  intervals?: number[];
   stagnant_sessions?: number;
   last_pain: number;
   last_tech: number;
@@ -227,6 +228,7 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  interval?: number | null;
   basis?: { base: Prediction; lastKg: number; tech: number; limit: number };
   is_compound?: boolean;
   ex_id: string;

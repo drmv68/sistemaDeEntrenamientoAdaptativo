@@ -1,4 +1,6 @@
 import 'server-only';
+import { intervalsByExercise, medianInterval } from '@/engines/pacing';
+import { weeklySets } from '@/engines/VolumeMatrixEngine';
 import { dailyAdjustment } from '@/engines/daily';
 import { CHECKIN_DEFAULTS, DROP_TOLERANCE, EDIT_WINDOW_H, GOAL_PROFILES } from '@/config/constants';
 import type { MuscleId } from '@/config/muscles';
@@ -282,6 +284,7 @@ function buildSessionItems(
         name: ex.name,
         is_compound: ex.is_compound,
         chip: primaryMuscle(ex),
+        interval: medianInterval(mem?.intervals ?? []),
         plan: item,
         prediction,
         basis,
@@ -843,18 +846,12 @@ export const sessionService = {
       const records: string[] = [];
 
       // Calcular alertas de volumen de esta semana para no recomendar +1 serie en zona roja
-      const weekSetsByEx: Record<string, number> = {};
-      for (const l of logs) {
-        if (
-          (l.id === existing.id || (l.closed_at && !l.log_obj.pending_close)) &&
-          l.week_num === week &&
-          belongs(l, user.state_obj)
-        ) {
-          for (const s of l.log_obj.sets) {
-            if (isStrength(s.ex_id)) weekSetsByEx[s.ex_id] = (weekSetsByEx[s.ex_id] ?? 0) + 1;
-          }
-        }
-      }
+      const weekSetsByEx = weeklySets(
+        logs.filter((l) => belongs(l, user.state_obj)),
+        week,
+        existing.id,
+      );
+      const cadence = intervalsByExercise(existing.log_obj.sets);
       const volEng = new VolumeMatrixEngine({
         exercises: [...exCatalog.values()],
         priority: plan.plan_obj.priority,
@@ -908,6 +905,7 @@ export const sessionService = {
         }
 
         if (updated) {
+          updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
           saveInferredEffort(sets, updated);
           nextMap[exId] = updated;
           // Auto-adaptar sparse diff en user_plan_overrides (solo fuera de descarga y si existe en el plan)

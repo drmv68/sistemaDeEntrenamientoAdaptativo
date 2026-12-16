@@ -1,13 +1,7 @@
 import { MUSCLE_LABEL } from '@/config/muscles';
 import { addDays, roundTo } from '@/engines/math';
 import { BaseEngine } from '@/engines/BaseEngine';
-import type {
-  Exercise,
-  MuscleId,
-  PlanItem,
-  Priority,
-  TurnMoveMode,
-} from '@/types/contracts';
+import type { Exercise, MuscleId, PlanItem, Priority, TurnMoveMode } from '@/types/contracts';
 
 export interface AdvisorDay {
   date: string;
@@ -26,6 +20,7 @@ export interface ScheduleAdvisorConfig {
   intervalSec: number | null; // mediana real de tiempo entre series (insights.interval)
   shifts: { turn: string; sessions: number; fire: number }[];
   hasLateFatigue: boolean;
+  high?: MuscleId[];
 }
 
 export interface ScheduleAdvisorInput {
@@ -73,10 +68,7 @@ export interface ScheduleAdvisorOutput {
 const DEFAULT_INTERVAL_SEC = 150;
 const MERGE_DURATION_LIMIT_MIN = 90;
 
-function muscleVector(
-  items: readonly PlanItem[],
-  exercises: Map<string, Exercise>,
-): Map<MuscleId, number> {
+function muscleVector(items: readonly PlanItem[], exercises: Map<string, Exercise>): Map<MuscleId, number> {
   const vec = new Map<MuscleId, number>();
   for (const item of items) {
     const ex = exercises.get(item.ex_id);
@@ -197,7 +189,10 @@ export class ScheduleAdvisorEngine extends BaseEngine<
         if (ov.pct > maxNeighborOverlap) maxNeighborOverlap = ov.pct;
         for (const m of ov.shared.slice(0, 2)) neighborMuscles.add(m);
       }
-      const neighborNames = [...neighborMuscles].slice(0, 3).map((m) => MUSCLE_LABEL[m]).join(', ');
+      const neighborNames = [...neighborMuscles]
+        .slice(0, 3)
+        .map((m) => MUSCLE_LABEL[m])
+        .join(', ');
 
       // Caso 1: Mismo día con dos turnos -> Intercambiar Mañana <-> Tarde
       if (isSameDay) {
@@ -261,7 +256,10 @@ export class ScheduleAdvisorEngine extends BaseEngine<
       const targetItems = availableTurns.flatMap((t) => t.items);
       const targetVec = muscleVector(targetItems, this.cfg.exercises);
       const directOverlap = muscleOverlapPct(srcVec, targetVec);
-      const sharedNames = directOverlap.shared.slice(0, 3).map((m) => MUSCLE_LABEL[m]).join(', ');
+      const sharedNames = directOverlap.shared
+        .slice(0, 3)
+        .map((m) => MUSCLE_LABEL[m])
+        .join(', ');
       const mergedItems = deduplicatedMerge(targetItems, srcTurn.items);
       const mergedMin = estimateMinutes(mergedItems, interval);
       const targetMin = estimateMinutes(targetItems, interval);
@@ -303,11 +301,18 @@ export class ScheduleAdvisorEngine extends BaseEngine<
 
       // Evaluar Unir en una sola sesión (Prioridad #3 — análisis estricto de riesgo)
       const mergeRiskReasons: string[] = [];
+      const overloaded = this.cfg.high?.filter((m) => targetVec.has(m));
+      if (overloaded?.length)
+        mergeRiskReasons.push(
+          'ya acumulaste muchas series esta semana para ' + overloaded.map((m) => MUSCLE_LABEL[m]).join(', '),
+        );
       if (directOverlap.pct >= 35) {
         mergeRiskReasons.push(`repite ${sharedNames || 'grupos musculares'} (${directOverlap.pct} %)`);
       }
       if (mergedMin > MERGE_DURATION_LIMIT_MIN) {
-        mergeRiskReasons.push(`duraría ~${mergedMin} min (supera tu umbral de ${MERGE_DURATION_LIMIT_MIN} min)`);
+        mergeRiskReasons.push(
+          `duraría ~${mergedMin} min (supera tu umbral de ${MERGE_DURATION_LIMIT_MIN} min)`,
+        );
       }
       if (this.cfg.hasLateFatigue && mergedItems.length >= 7) {
         mergeRiskReasons.push('tienes señales recientes de fatiga al final de sesiones largas');
@@ -317,7 +322,7 @@ export class ScheduleAdvisorEngine extends BaseEngine<
       }
 
       const mergeRisk: RiskLevel =
-        mergeRiskReasons.length >= 2 || directOverlap.pct >= 45 || mergedMin > 105
+        overloaded?.length || mergeRiskReasons.length >= 2 || directOverlap.pct >= 45 || mergedMin > 105
           ? 'high'
           : mergeRiskReasons.length === 1
             ? 'medium'
@@ -344,7 +349,9 @@ export class ScheduleAdvisorEngine extends BaseEngine<
         : [swapOption, mergeOption];
 
       const score =
-        swapRisk === 'low' ? 84 - Math.round(maxNeighborOverlap * 0.3) : 68 - Math.round(maxNeighborOverlap * 0.3);
+        swapRisk === 'low'
+          ? 84 - Math.round(maxNeighborOverlap * 0.3)
+          : 68 - Math.round(maxNeighborOverlap * 0.3);
 
       candidates.push({
         date: day.date,

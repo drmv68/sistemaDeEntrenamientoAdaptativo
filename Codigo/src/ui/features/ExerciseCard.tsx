@@ -57,6 +57,7 @@ const PAIN_HINTS: Record<Pain, string> = {
 };
 
 export interface ExerciseCardProps {
+  restSeconds?: number;
   item: SessionItemDTO;
   disabled?: boolean;
   correctable?: boolean;
@@ -68,6 +69,7 @@ export interface ExerciseCardProps {
 }
 
 export function ExerciseCard({
+  restSeconds,
   item,
   correctable,
   disabled = false,
@@ -146,7 +148,7 @@ export function ExerciseCard({
       setKg(null);
       setReps(null);
     } else {
-      if (doneCount + 1 < targetSets) timer.start(item.plan.rest_s);
+      if (doneCount + 1 < targetSets) timer.start(restSeconds ?? item.plan.rest_s);
       else timer.skip();
     }
     setPain(SET_DEFAULTS.pain);

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
 import { refreshDaily } from '@/engines/daily';
+import { restStep, SET_SECONDS } from '@/engines/pacing';
 import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
 import { celebrate } from '@/lib/confetti';
@@ -334,7 +335,10 @@ export default function HoyPage() {
             ≈{' '}
             {Math.ceil(
               session.items.reduce(
-                (t, it) => t + Math.max(0, it.prediction.sets - it.done.length) * (45 + it.plan.rest_s),
+                (t, it) =>
+                  t +
+                  Math.max(0, it.prediction.sets - it.done.length) *
+                    (SET_SECONDS + restStep(it, session.checkin).seconds),
                 0,
               ) / 60,
             )}{' '}
@@ -383,6 +387,7 @@ export default function HoyPage() {
         items={session.items}
         renderCard={(item) => (
           <ExerciseCard
+            restSeconds={restStep(item, session.checkin).seconds}
             key={[session.run_id, session.date, session.day_key, item.ex_id, item.adapted?.reason ?? ''].join(
               ':',
             )}

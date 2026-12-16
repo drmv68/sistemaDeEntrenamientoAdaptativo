@@ -1,4 +1,5 @@
 import 'server-only';
+import { weeklySets } from '@/engines/VolumeMatrixEngine';
 import { PROJECTION_WEEKS, STREAK_DAYS } from '@/config/constants';
 import { AdaptiveEngine, NutritionEngine, VolumeMatrixEngine, addDays } from '@/engines';
 import { fatigueSignals } from '@/engines/fatigue';
@@ -34,16 +35,12 @@ export const progressService = {
     const week = plan ? Math.min(plan.weeks_total, rawWeek) : rawWeek;
 
     // 1) Volumen semanal fraccional (series realizadas esta semana del plan activo)
-    const setsByEx: Record<string, number> = {};
-    for (const log of logs) {
-      if (log.log_obj.pending_close || log.week_num !== week) continue;
-      if (plan && !belongs(log, user.state_obj)) continue;
-      for (const s of log.log_obj.sets) {
-        if (!isStrength(s.ex_id)) continue;
-        setsByEx[s.ex_id] = (setsByEx[s.ex_id] ?? 0) + 1;
-      }
-    }
-
+    const setsByEx = weeklySets(
+      plan ? logs.filter((l) => belongs(l, user.state_obj)) : logs,
+      week,
+      undefined,
+      true,
+    );
     const volEngine = new VolumeMatrixEngine({
       exercises: Array.from(exercises.values()),
       priority: plan?.plan_obj.priority,
