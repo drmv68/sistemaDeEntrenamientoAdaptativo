@@ -121,3 +121,21 @@ it('un registro del reloj V1 no resucita su evaluación predeterminada al reenvi
   expect(resolveSyncConflict(previous, series[0]!)).toBe('replay');
   expect(resolveSyncConflict({ ...previous, pain: 3 }, series[0]!)).toBe('conflict');
 });
+
+it('V2 permite solo un salto tras dos sesiones confirmadas sin añadir series', () => {
+  const again = engine.updateMemory(mem, series, '2026-12-21', 3, 'normal', plan)!;
+  expect(engine.predict(plan, again, 40, ctx)).toMatchObject({ action: 'up', kg: 42.5, sets: 3 });
+  expect(again).toMatchObject({ last_pain: null, last_tech: null, stagnant_sessions: 0 });
+});
+it('V2 no acredita un día duplicado, carga variable, series incompletas o dolor', () => {
+  for (const [day, sets] of [
+    [date, series],
+    ['2026-12-21', series.slice(1)],
+    ['2026-12-21', series.map((s, i) => (i ? s : { ...s, kg: 35 }))],
+    ['2026-12-21', series.map((s) => ({ ...s, pain: 2 as const }))],
+    ['2026-12-21', series.map((s) => ({ ...s, confirmed: false }))],
+  ] as const) {
+    const again = engine.updateMemory(mem, sets, day, 3, 'normal', plan)!;
+    expect(engine.predict(plan, again, 40, ctx).action).not.toBe('up');
+  }
+});

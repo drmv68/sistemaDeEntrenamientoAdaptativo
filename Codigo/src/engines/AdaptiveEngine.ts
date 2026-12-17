@@ -159,6 +159,38 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
           }
         : undefined;
 
+    // Dos sesiones de reloj comparables acreditan rendimiento, jamás técnica o ausencia de dolor.
+    const watched =
+      planItem &&
+      valid.length === expectedSets &&
+      valid.length === sets.length &&
+      consistentLoad &&
+      !dropped &&
+      valid.every(
+        (s, i) =>
+          s.set_idx === i + 1 &&
+          s.source === 'watch' &&
+          s.confirmed === true &&
+          (s.pain === null || (validPain(s.pain) && s.pain <= 1)) &&
+          (s.tech === null || (validTech(s.tech) && s.tech >= TECH_MIN_PROGRESS)) &&
+          ((i > 0 && technique !== 'normal') || s.reps >= planItem.rep_max),
+      );
+    const watchTop = watched
+      ? {
+          sets: valid.length,
+          reps: planItem.rep_max,
+          technique,
+          count:
+            prev?.watchTop?.technique === technique &&
+            prev.watchTop.sets === valid.length &&
+            prev.watchTop.reps === planItem.rep_max &&
+            prev.last_kg === valid[0]!.kg &&
+            prev.updated < date
+              ? 2
+              : 1,
+        }
+      : undefined;
+
     const stagnant =
       prev && clean && Math.abs(sessionE1rm - prev.ewma) <= prev.ewma * 0.015
         ? (prev.stagnant_sessions ?? 0) + 1
@@ -179,6 +211,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       stagnant_sessions: stagnant,
       last_boost: prev?.last_boost,
       ceiling,
+      watchTop,
       intervals: prev?.intervals,
       last_pain: maxPain,
       last_tech: minTech,
@@ -302,6 +335,35 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
 
     // Una estimación de esfuerzo puede infraestimar la reserva. Nunca sustituir un dato declarado.
     const atTop = evalReps.every((r) => r >= item.rep_max);
+    const top = mem.watchTop;
+    if (
+      atTop &&
+      top &&
+      top.count >= 2 &&
+      top.technique === item.technique &&
+      top.sets === item.sets &&
+      top.reps === item.rep_max &&
+      mem.drops_in_row === 0 &&
+      (mem.last_pain === null || (known(pain) && pain <= 1)) &&
+      (mem.last_tech === null || (validTech(mem.last_tech) && mem.last_tech >= TECH_MIN_PROGRESS)) &&
+      (mem.last_pain === null || mem.last_tech === null) &&
+      (mem.effort_reported ? effectiveRir >= targetRir : effectiveRir >= Math.max(1, targetRir - 1))
+    ) {
+      const { kg, evidence } = nextLoad(
+        mem,
+        { ...item, rir: targetRir },
+        step_kg,
+        this.cfg.level ?? 'novato',
+        true,
+      );
+      if (step_kg < 5 || evidence.hits >= 2)
+        return {
+          ...make('up', kg, item.rep_min),
+          evidence,
+          reason_simple:
+            'Completaste dos sesiones al máximo del rango. Prueba un paso más si mantienes la técnica.',
+        };
+    }
     if (atTop && known(pain) && pain <= 1 && validTech(mem.last_tech) && mem.last_tech >= TECH_MIN_PROGRESS) {
       const repeated =
         mem.ceiling?.reps === item.rep_max && mem.ceiling.sets === item.sets && mem.ceiling.count >= 2;

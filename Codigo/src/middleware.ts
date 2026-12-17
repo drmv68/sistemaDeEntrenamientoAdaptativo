@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { COOKIE_NAME } from '@/config/constants';
 
 export const config = {
-  matcher: ['/hoy/:path*', '/progreso/:path*', '/planes/:path*', '/api/:path*'],
+  matcher: ['/reloj/:path*', '/hoy/:path*', '/progreso/:path*', '/planes/:path*', '/api/:path*'],
 };
 
 function getSecret(): Uint8Array | null {
@@ -14,6 +14,9 @@ function getSecret(): Uint8Array | null {
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  // Estas tres rutas autentican exclusivamente el token del reloj en el servidor.
+  if (['/api/watch/next', '/api/watch/sync', '/api/watch/hr-batch'].includes(pathname))
+    return NextResponse.next();
   if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) {
     return NextResponse.next();
   }

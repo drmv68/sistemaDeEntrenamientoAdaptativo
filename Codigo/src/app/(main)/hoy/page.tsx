@@ -1,25 +1,20 @@
 'use client';
-import { readPref, writePref } from '@/lib/clientPrefs';
+import { writePref } from '@/lib/clientPrefs';
 
 import { CalendarClock, Watch } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
 import { refreshDaily } from '@/engines/daily';
 import { restStep, SET_SECONDS } from '@/engines/pacing';
-import { ReadinessEngine, toWatchSnapshot } from '@/engines';
-import { api, account } from '@/lib/apiClient';
+import { ReadinessEngine } from '@/engines';
+import { api } from '@/lib/apiClient';
 import { celebrate } from '@/lib/confetti';
-import type { WatchBridgeClient } from '@/lib/watchBridge';
-import { sessionKey } from '@/engines/WatchSyncEngine';
-import dynamic from 'next/dynamic';
 import {
   discardNotice,
   downloadPending,
   downloadReviewed,
   enqueue,
-  enqueueWatch,
-  onWatchReceipt,
   flush,
   initOfflineSync,
   pendingCount,
@@ -45,9 +40,6 @@ import { Skeleton } from '@/ui/primitives/Skeleton';
 import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
 
-const WatchSyncSheet = dynamic(() => import('@/ui/features/WatchSyncSheet').then((m) => m.WatchSyncSheet), {
-  ssr: false,
-});
 export default function HoyPage() {
   const { sex, id } = useAccount();
   const ask = useConfirm();
@@ -83,22 +75,6 @@ export default function HoyPage() {
 
   const [closing, setClosing] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
-  const [watchOpen, setWatchOpen] = useState(false);
-  const [hrLive, setHrLive] = useState<{ bpm: number; avg: number; peak: number } | null>(null);
-  const [transportLabel, setTransportLabel] = useState('En este dispositivo');
-  const [activated, activate] = useState(() => Boolean(readPref('gym.devices:' + id)));
-  const [bridgeEpoch, readyBridge] = useState(0);
-  const [manualPause, pause] = useState(false);
-  const automatic = session?.watch?.auto_sync === true && !manualPause;
-  const useBridge = Boolean(
-    session?.run_id &&
-    (activated || watchOpen || (automatic && typeof window !== 'undefined' && 'Capacitor' in window)),
-  );
-  const day = session?.day_key,
-    cycle = session?.run_id;
-  const revision = session?.sync_rev,
-    watchState = session?.watch_state;
-  const bridgeRef = useRef<WatchBridgeClient | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(nextNotice);
   const [queued, setQueued] = useState(pendingCount);
@@ -111,15 +87,11 @@ export default function HoyPage() {
       if (event.key === null || event.key.startsWith('gym.review:')) setReviewed(nextNotice());
     };
     const onGoalUpdated = () => void refetch();
-    const onOpenWatch = () => setWatchOpen(true);
+
     window.addEventListener('storage', refreshReview);
     window.addEventListener(UI_EVENTS.goalUpdated, onGoalUpdated);
     window.addEventListener(UI_EVENTS.profileUpdated, onGoalUpdated);
-    window.addEventListener(UI_EVENTS.openWatch, onOpenWatch);
-    if (location.hash === '#reloj') {
-      window.setTimeout(() => setWatchOpen(true), 0);
-      history.replaceState(history.state, '', location.pathname + location.search);
-    }
+    if (location.hash === '#reloj') location.replace('/reloj');
     const stop = initOfflineSync((res) => {
       setQueued(res.remaining);
       setReviewed(nextNotice());
@@ -130,140 +102,10 @@ export default function HoyPage() {
       window.removeEventListener('storage', refreshReview);
       window.removeEventListener(UI_EVENTS.goalUpdated, onGoalUpdated);
       window.removeEventListener(UI_EVENTS.profileUpdated, onGoalUpdated);
-      window.removeEventListener(UI_EVENTS.openWatch, onOpenWatch);
+
       stop();
     };
   }, [refetch]);
-
-  useEffect(() => {
-    if (!id || !useBridge) return;
-    let cancelled = false;
-    let stop: (() => void) | undefined;
-    void import('@/lib/watchBridge').then(({ WatchBridgeClient, rememberLink }) => {
-      if (cancelled) return;
-      activate(true);
-      const bridge = new WatchBridgeClient(id, {
-        onReady: () => readyBridge((n) => n + 1),
-        onLink: setTransportLabel,
-        onHeartRate: (hr) => setHrLive(hr),
-        onEvents: (events) => {
-          if (!events.length) return;
-          try {
-            setQueued(enqueueWatch(events, id));
-            void flush().then((result) => {
-              setQueued(result.remaining);
-              setReviewed(nextNotice());
-              if (!result.remaining) void refetch();
-            });
-          } catch {
-            setActionError('El reloj conservará los registros. Revisa el espacio del móvil.');
-          }
-        },
-      });
-      bridgeRef.current = bridge;
-      const unsubscribe = onWatchReceipt((r) => {
-        void bridge.acknowledge(r).catch(() => setTransportLabel('Aviso pendiente'));
-      });
-      void bridge
-        .connect()
-        .then(async () => {
-          if (cancelled) return;
-          readyBridge((n) => n + 1);
-          const link = await bridge.status();
-          if (link?.connected && !cancelled) {
-            rememberLink(id, 'native', link.name ?? 'Reloj enlazado');
-            setTransportLabel(link.name ?? 'Reloj enlazado');
-          }
-        })
-        .catch(() => setTransportLabel('Revisa el enlace con el reloj'));
-      stop = () => {
-        unsubscribe();
-        bridge.dispose();
-        bridgeRef.current = null;
-      };
-    });
-    return () => {
-      cancelled = true;
-      stop?.();
-    };
-  }, [id, refetch, useBridge]);
-
-  const [adjusted, setAdjusted] = useState<{ key: string; until: number }>();
-  const syncedTimer = useRef('');
-  const watchSnapshot = useMemo(() => {
-    if (!session || !useBridge) return null;
-    const snap = toWatchSnapshot(session);
-    snap.session_id = sessionKey(decodeURIComponent(id), snap);
-    if (adjusted && adjusted.key === snap.session_id + ':' + snap.rest_set && snap.editable)
-      snap.rest_until = adjusted.until;
-    return snap;
-  }, [session, id, useBridge, adjusted]);
-  useEffect(() => {
-    if (!watchSnapshot?.rest_set) return;
-    const key = watchSnapshot.session_id + ':' + watchSnapshot.rest_set;
-    const change = (e: Event) => setAdjusted({ key, until: (e as CustomEvent<number>).detail });
-    const seconds = Math.ceil(((watchSnapshot.rest_until ?? 0) - Date.now()) / 1000);
-    if (syncedTimer.current !== key && seconds > 0 && seconds <= 900) timer.start(seconds);
-    syncedTimer.current = key;
-    window.addEventListener('gym:rest', change);
-    return () => window.removeEventListener('gym:rest', change);
-  }, [watchSnapshot, timer]);
-
-  useEffect(() => {
-    const bridge = bridgeRef.current;
-    bridge?.setAutomatic(automatic);
-    if (automatic) void bridge?.reconnect().catch(() => setTransportLabel('Sensor fuera de alcance'));
-    if (!automatic || !bridge || !watchSnapshot || queued || reviewed) return;
-    const push = () => {
-      if (!document.hidden && !pendingCount())
-        void bridge.publishSnapshot(watchSnapshot).catch(() => setTransportLabel('Enlace pendiente'));
-    };
-    const handle = window.setTimeout(push, 180);
-    document.addEventListener('visibilitychange', push);
-    window.addEventListener('online', push);
-    return () => {
-      clearTimeout(handle);
-      document.removeEventListener('visibilitychange', push);
-      window.removeEventListener('online', push);
-    };
-  }, [automatic, bridgeEpoch, watchSnapshot, queued, reviewed]);
-
-  // Solo el propietario puede consultar la versión. Ningún registro viaja por un canal público.
-  useEffect(() => {
-    if (!automatic || !useBridge || !date || !cycle || !day || session?.closed || queued) return;
-    const params = new URLSearchParams({ date, day, run: cycle, format: 'revision' });
-    const ac = new AbortController();
-    let busy = false;
-    const check = async () => {
-      if (busy || document.hidden || !navigator.onLine || pendingCount()) return;
-      busy = true;
-      const result = await api<{ rev: number; state: string }>('/api/watch?' + params, { signal: ac.signal });
-      if (
-        result.ok &&
-        !ac.signal.aborted &&
-        (result.data.rev !== revision || result.data.state !== watchState)
-      )
-        await refetch();
-      busy = false;
-    };
-    const timer = setInterval(() => void check(), watchOpen ? 6500 : 30000);
-    return () => {
-      clearInterval(timer);
-      ac.abort();
-    };
-  }, [
-    automatic,
-    useBridge,
-    date,
-    cycle,
-    day,
-    session?.closed,
-    queued,
-    revision,
-    watchState,
-    refetch,
-    watchOpen,
-  ]);
 
   const sendOrQueue = async (mutationId: string, url: string, method: 'PATCH' | 'POST', body: unknown) => {
     try {
@@ -311,36 +153,7 @@ export default function HoyPage() {
 
   const handleSet = (exId: string, set: SetLog) => {
     setActionError(null);
-    const hr = set.revision === undefined ? bridgeRef.current?.currentSetHr() : undefined;
-    const enrichedSet: SetLog = hr?.hr_avg ? { ...hr, ...set } : set;
-    if (set.revision === undefined)
-      bridgeRef.current?.endSet(Date.parse(set.done_at), (value) => {
-        if (account !== id) return;
-        try {
-          setQueued(
-            enqueue({
-              id: 'pulse-' + set.id,
-              url: '/api/watch',
-              method: 'PATCH',
-              body: {
-                action: 'recovery',
-                value,
-                id: set.id,
-                done_at: set.done_at,
-                date: session.date,
-                day_key: session.day_key,
-                run_id: session.run_id,
-              },
-            }),
-          );
-          void flush().then((res) => {
-            setQueued(res.remaining);
-            setReviewed(nextNotice());
-          });
-        } catch {
-          setActionError('No se guardó la lectura de pulso.');
-        }
-      });
+    const enrichedSet = set;
     mutate((prev) =>
       prev
         ? {
@@ -416,7 +229,7 @@ export default function HoyPage() {
       setActionError('Espera a que se guarden las series antes de cambiar de máquina.');
       return;
     }
-    if (target?.done.length || target?.split || watchOpen) {
+    if (target?.done.length || target?.split) {
       const result = await api('/api/session', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -611,14 +424,13 @@ export default function HoyPage() {
           </span>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setWatchOpen(true)}
+            <Link
+              href="/reloj"
               className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hi)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent-border)] cursor-pointer transition-colors"
             >
               <Watch size={12} className="text-[var(--accent)]" aria-hidden="true" />
-              {hrLive ? `♥ ${hrLive.bpm}` : 'Reloj'}
-            </button>
+              Reloj
+            </Link>
             {doneSets === 0 && (
               <button
                 type="button"
@@ -730,56 +542,6 @@ export default function HoyPage() {
           void celebrate(sex, 'session');
         }}
       />
-
-      {watchSnapshot && watchOpen && (
-        <WatchSyncSheet
-          open={watchOpen}
-          snapshot={watchSnapshot}
-          bpm={hrLive?.bpm ?? null}
-          account={id}
-          key={watchSnapshot.session_id}
-          prefs={session.watch ?? { platform: 'apple', auto_sync: false }}
-          onPrefs={(prefs) => {
-            pause(!prefs.auto_sync);
-            mutate((old) => (old ? { ...old, watch: prefs } : old));
-          }}
-          transportLabel={
-            reviewed
-              ? 'Por revisar'
-              : queued
-                ? navigator.onLine
-                  ? 'Guardando…'
-                  : 'Pendiente'
-                : automatic
-                  ? transportLabel
-                  : 'Manual'
-          }
-          onPushNow={async () => {
-            if (pendingCount() || reviewed) throw Error('Resuelve primero los registros pendientes.');
-            return (await bridgeRef.current?.publishSnapshot(watchSnapshot, true)) ?? 'local';
-          }}
-          onConnectBle={async () => {
-            if (!bridgeRef.current) throw new Error('Inicia tu turno primero.');
-            return bridgeRef.current.connectHeartRateBle();
-          }}
-          onWarmupState={(state) => {
-            mutate((prev) => (prev ? { ...prev, warmup: { ...prev.warmup, state } } : prev));
-            void sendOrQueue('warmup-' + session.day_key, '/api/session', 'PATCH', {
-              action: 'warmup',
-              day_key: session.day_key,
-              date: session.date,
-              change: { state },
-            });
-          }}
-          onLogSet={handleSet}
-          onUndoSet={handleUndo}
-          onSwap={(origId, toId) => void handleSwap(origId, toId, false)}
-          onImported={() => {
-            void refetch();
-          }}
-          onClose={() => setWatchOpen(false)}
-        />
-      )}
     </main>
   );
 }

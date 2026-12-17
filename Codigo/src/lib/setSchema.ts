@@ -17,3 +17,31 @@ export const SetSchema = z.object({
   source: z.enum(['web', 'watch']).optional(),
   done_at: z.iso.datetime({ offset: true }),
 });
+
+const decimal = z.union([
+  z.number(),
+  z
+    .string()
+    .trim()
+    .regex(/^\d+(?:[.,]\d+)?$/)
+    .transform((v) => Number(v.replace(',', '.'))),
+]);
+export const watchSessionId = z.string().regex(/^\d{4}-\d\d-\d\d\.[a-f0-9]{32}$/);
+export const watchSyncSchema = z
+  .object({
+    sessionId: watchSessionId,
+    exerciseId: z.string().max(160),
+    setIndex: decimal.pipe(z.number().int().min(0).max(20)),
+    revision: z.string().regex(/^[a-f0-9]{24}$/),
+    eventId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(512)
+      .refine((v) => Array.from(v).every((c) => c.charCodeAt(0) >= 32)),
+    action: z.enum(['start', 'confirm', 'adjust', 'undo', 'finish']),
+    weight: decimal.pipe(SetSchema.shape.kg).optional(),
+    reps: decimal.pipe(SetSchema.shape.reps).optional(),
+    forceConfirm: z.boolean().optional(),
+  })
+  .strict();

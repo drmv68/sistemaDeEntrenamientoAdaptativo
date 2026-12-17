@@ -61,6 +61,7 @@ export interface ExerciseMemory {
   intervals?: number[];
   stagnant_sessions?: number;
   last_boost?: string;
+  watchTop?: { reps: number; sets: number; technique: PlanItem['technique']; count: number };
   ceiling?: { reps: number; sets: number; count: number };
   last_pain: number | null;
   last_tech: number | null;
@@ -197,6 +198,8 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  watch_started?: boolean;
+  watch_marks?: string[];
   sync_rev?: number;
   deleted_ids?: string[];
   fit_activity?: string;
@@ -283,6 +286,8 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  watch_started?: boolean;
+  watch_marks?: string[];
   watch?: WatchPrefs;
   watch_state?: string;
   sync_rev?: number;

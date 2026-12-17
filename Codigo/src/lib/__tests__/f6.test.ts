@@ -742,3 +742,177 @@ it('avisa solo si coinciden pérdida rápida y descenso repetido reciente del pl
     vi.useRealTimers();
   }
 });
+
+vi.mock('@/lib/supabase', async () => {
+  const { createClient } = await import('@supabase/supabase-js');
+  const client = createClient('https://local.invalid', 'test-key', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: (...args: Parameters<typeof fetch>) => fetch(...args) },
+  });
+  return { getSupabase: () => client };
+});
+import { GET as next } from '@/app/api/watch/next/route';
+import { POST as sync } from '@/app/api/watch/sync/route';
+import { POST as pulse } from '@/app/api/watch/hr-batch/route';
+import { digest } from '@/lib/watchAuth';
+
+describe('V2 Atajos con sesión real del plan', () => {
+  const token = 'gym_' + 'a'.repeat(43);
+  const events = new Map<string, { receipt: unknown }>();
+  let revoked = false;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T15:00Z'));
+    storedLogs = [];
+    savedState = { ...mockUser.state_obj, e1rm_map: {}, run_id: 'ciclo-1' };
+    events.clear();
+    revoked = false;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      const url = new URL(input),
+        q = url.searchParams;
+      const data = init.body ? JSON.parse(String(init.body)) : null;
+      const one = (row: unknown) =>
+        Response.json(
+          new Headers(init.headers).get('accept')?.includes('vnd.pgrst.object') ? row : row ? [row] : [],
+        );
+      if (url.pathname.endsWith('/user_watch_tokens')) {
+        if (q.get('revoked_at') !== 'is.null' || q.get('token_hash') !== 'eq.' + digest(token) || revoked)
+          return one(null);
+        return one({ id: 'w1', user_id: 'dani' });
+      }
+      if (!url.pathname.endsWith('/watch_events')) throw Error('tabla inesperada');
+      if (init.method === 'POST') {
+        if (data.user_id !== 'dani') throw Error('cuenta equivocada');
+        events.set(data.event_id, data);
+      } else {
+        if (q.get('user_id') !== 'eq.dani') throw Error('cuenta equivocada');
+        const key = q.get('event_id')!.slice(3);
+        if (init.method === 'PATCH') Object.assign(events.get(key)!, data);
+        else return one(events.get(key));
+      }
+      return new Response(null, { status: 204 });
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const req = (body?: unknown) =>
+    new Request('https://example.org/api/watch', {
+      method: body ? 'POST' : 'GET',
+      headers: { authorization: 'Bearer ' + token },
+      body: JSON.stringify(body),
+    });
+  const read = async () => (await next(req())).json();
+  const input = (c: Record<string, unknown>, action: string) => ({
+    sessionId: c.sessionId,
+    exerciseId: c.exerciseId,
+    setIndex: c.setIndex,
+    revision: c.revision,
+    action,
+    eventId: action + '-' + c.revision,
+  });
+  const send = async (body: unknown) => (await sync(req(body))).json();
+  const start = async () => send(input(await read(), 'start'));
+  it('rechaza un token revocado o una cookie sin token antes de tocar la sesión', async () => {
+    revoked = true;
+    for (const route of [next, sync, pulse]) expect((await route(req())).status).toBe(401);
+    expect((await next(new Request('https://example.org'))).status).toBe(401);
+    expect(events.size).toBe(0);
+  });
+  it('entrega tarjetas planas de menos de 1 KB con inicio único y turno exacto', async () => {
+    const first = await read();
+    expect(first).toMatchObject({ needsStart: true, setIndex: 1, finished: false });
+    expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(1024);
+    const started = await start();
+    expect(started).toMatchObject({ status: 'ok', needsStart: false });
+    expect((await read()).revision).toBe(started.revision);
+    expect((await sync(req({ ...input(started, 'confirm'), setIndex: 2 }))).status).toBe(409);
+  });
+  it('rechaza otra sesión, revisión anterior, suplantación de cuenta y números inválidos', async () => {
+    const c = await start(),
+      body = input(c, 'confirm');
+    for (const overrides of [
+      { sessionId: '2026-12-14.' + 'f'.repeat(32) },
+      { revision: '0'.repeat(24) },
+      { exerciseId: 'otro' },
+    ])
+      expect((await sync(req({ ...body, ...overrides }))).status).toBe(409);
+    for (const overrides of [
+      { user_id: 'otra' },
+      { weight: null },
+      { weight: '' },
+      { reps: '8,2' },
+      { forceConfirm: 'true' },
+    ])
+      expect((await sync(req({ ...body, ...overrides }))).status).toBe(400);
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(0);
+  });
+  it('recorre el turno solo con las respuestas de sync y entrega la tarjeta para finalizar', async () => {
+    let c = await start();
+    const n = (await sessionService.getToday('dani')).items.reduce((sum, i) => sum + i.prediction.sets, 0);
+    for (let i = 0; i < n; i++) {
+      c = await send(input(c, 'confirm'));
+      expect(c.status).toBe('ok');
+      expect(Buffer.byteLength(JSON.stringify(c))).toBeLessThan(1024);
+    }
+    expect(c).toMatchObject({ setIndex: 0, exerciseId: '', finished: false, restSeconds: 0 });
+    expect(await send(input(c, 'finish'))).toMatchObject({ finished: true, status: 'ok' });
+  });
+  it('ajusta coma decimal y confirma un reintento una sola vez', async () => {
+    const action = { ...input(await start(), 'adjust'), weight: '82,5', reps: '10', forceConfirm: true };
+    const result = await send(action);
+    expect(result.status).toBe('ok');
+    expect(await send({ ...action, weight: 82.5 })).toEqual(result);
+    expect((await read()).revision).toBe(result.revision);
+    expect(storedLogs[0]?.log_obj.sets).toMatchObject([
+      { kg: 82.5, reps: 10, pain: null, tech: null, confirmed: true },
+    ]);
+    expect((await sync(req({ ...action, reps: 11 }))).status).toBe(409);
+  });
+  it('pide confirmación antes de guardar un valor atípico', async () => {
+    const body = { ...input(await start(), 'adjust'), weight: '800' };
+    expect(await send(body)).toMatchObject({ status: 'needs_confirmation' });
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(0);
+    expect((await send({ ...body, forceConfirm: true })).status).toBe('ok');
+  });
+  it('recupera el recibo tras un corte y deshace sin duplicar', async () => {
+    const body = input(await start(), 'confirm');
+    const c = await send(body);
+    events.get(body.eventId)!.receipt = { pending: true, restSeconds: c.restSeconds };
+    expect((await send(body)).revision).toBe(c.revision);
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(1);
+    expect(await send(input(c, 'undo'))).toMatchObject({ status: 'ok', setIndex: 1, needsStart: false });
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(0);
+  });
+  it('cierra una vez, permite el segundo turno y conserva la memoria al recibir pulso', async () => {
+    const c = await send(input(await start(), 'confirm'));
+    const finish = input(c, 'finish');
+    expect(await send(finish)).toMatchObject({ finished: true, status: 'ok' });
+    const before = structuredClone(savedState);
+    expect((await read()).sessionId).not.toBe(c.sessionId);
+    expect((await send(finish)).finished).toBe(true);
+    const samples = [0, 30, 60, 90].flatMap((t, i) =>
+      [-2, -1, 0].map((d) => ({
+        ts: new Date(Date.now() + (t + d) * 1000).toISOString(),
+        bpm: 150 - i * 10,
+      })),
+    );
+    vi.setSystemTime(new Date('2026-12-14T15:02Z'));
+    const body = {
+      sessionId: c.sessionId,
+      timestampsText: samples.map((p) => p.ts).join('\r\n'),
+      bpmText: samples.map((p) => p.bpm).join('\n'),
+    };
+    expect(await (await pulse(req(body))).json()).toEqual({ status: 'ok', matched: 1, updated: 1 });
+    expect(storedLogs[0]?.log_obj.sets[0]?.recovery).toEqual({ end: 150, s30: 140, s60: 130, s90: 120 });
+    expect(await (await pulse(req({ samples }))).json()).toMatchObject({ matched: 1, updated: 0 });
+    expect(savedState).toEqual(before);
+  });
+  it('rechaza listas desiguales y evita mover una línea vacía', async () => {
+    for (const bpmText of ['150', '150\n\n145'])
+      expect(
+        (await pulse(req({ timestampsText: '2026-12-14T14:00:00Z\n2026-12-14T14:00:01Z', bpmText }))).status,
+      ).toBe(400);
+  });
+});

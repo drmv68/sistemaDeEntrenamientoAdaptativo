@@ -413,14 +413,13 @@ function OpenDrawer() {
               type="button"
               onClick={() => {
                 setDrawerOpen(false);
-                if (pathname === '/hoy') window.dispatchEvent(new CustomEvent(UI_EVENTS.openWatch));
-                else router.push('/hoy#reloj');
+                router.push('/reloj');
               }}
               className="flex w-full min-h-[44px] items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-xs text-[var(--text)] cursor-pointer hover:bg-[var(--surface)]"
             >
               <span className="flex items-center gap-2">
                 <Watch size={14} className="text-[var(--accent)]" />
-                Reloj y tarjeta viva (.FIT / BLE)
+                Mi reloj
               </span>
               <span className="text-[11px] text-[var(--muted)]">Abrir</span>
             </button>

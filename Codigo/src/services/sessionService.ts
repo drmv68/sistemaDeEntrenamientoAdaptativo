@@ -350,8 +350,66 @@ function buildSessionItems(
   }
 }
 
+// El marcador viaja en la misma escritura condicional que la acción. Permite recuperar
+// el recibo si la conexión se corta entre guardar el turno y responder al Atajo.
+type WatchWrite = { mark: string; state: string; rev: number };
+function watchChange(write: WatchWrite | undefined, user: UserPublic, log?: SessionLog) {
+  if (!write) return {};
+  if (
+    log?.closed_at ||
+    log?.log_obj.pending_close ||
+    (user.state_obj.revision ?? '') !== write.state ||
+    1 + (log?.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0) !== write.rev
+  )
+    throw new AppError('changed', 'Abre de nuevo la tarjeta.', 409);
+  return { watch_started: true, watch_marks: [...(log?.log_obj.watch_marks ?? []).slice(-63), write.mark] };
+}
+
 export const sessionService = {
-  async getToday(userId: string, opts?: { date?: string; dayKey?: string }): Promise<SessionDTO> {
+  async startWatch(
+    userId: string,
+    input: { date: string; day_key: string; run_id: string; watch: WatchWrite },
+  ) {
+    const { date, day_key } = input;
+    const [{ user, plan, week }, logs] = await Promise.all([
+      loadActiveContext(userId, date, day_key),
+      userRepo.getLogs(userId, { date }),
+    ]);
+    const log = logs.find((l) => belongs(l, user.state_obj) && l.day_key === day_key);
+    if (
+      (user.state_obj.run_id ?? plan.id) !== input.run_id ||
+      log?.log_obj.watch_started ||
+      log?.log_obj.sets.length
+    )
+      throw new AppError('changed', 'Abre de nuevo la tarjeta.', 409);
+    await userRepo.upsertLog({
+      ...(log?.id ? { id: log.id } : {}),
+      user_id: userId,
+      plan_id: plan.id,
+      week_num: week,
+      day_key,
+      session_date: date,
+      closed_at: null,
+      status: log?.status ?? null,
+      log_obj: {
+        sets: [],
+        swaps: {},
+        checkin: { ...CHECKIN_DEFAULTS },
+        run_id: user.state_obj.run_id,
+        ...log?.log_obj,
+        ...watchChange(input.watch, user, log),
+      },
+    });
+  },
+  async getToday(
+    userId: string,
+    opts?: {
+      date?: string;
+      dayKey?: string;
+      watch?: boolean;
+      matchTurn?: (run: string, key: string) => boolean;
+    },
+  ): Promise<SessionDTO> {
     const date = opts?.date ?? todayBogota();
     const user = await userRepo.getPublic(userId);
     if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
@@ -359,6 +417,7 @@ export const sessionService = {
     const { active_plan_id, plan_start_date, day_moves, turn_moves, deload_flag, deload_until } =
       user.state_obj;
     if (!active_plan_id || !plan_start_date) return emptySession(date, true);
+    if (opts?.watch && date < plan_start_date) return emptySession(date, false);
 
     const [plan, overrides] = await Promise.all([
       planService.getPlan(active_plan_id),
@@ -380,18 +439,30 @@ export const sessionService = {
       };
     }
 
-    const turn = (opts?.dayKey ? resolved.find((t) => t.key === opts.dayKey) : resolved[0]) ?? resolved[0]!;
-    const dayKey = turn.key;
     const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
 
     const [logs, exercises] = await Promise.all([
-      userRepo.getLogs(userId, { dates: [date, addDays(date, -7)] }),
+      userRepo.getLogs(userId, opts?.watch ? { date } : { dates: [date, addDays(date, -7)] }),
       userRepo.getExercises(),
     ]);
 
-    const log = logs.find(
-      (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === dayKey,
+    const current = new Map(
+      logs.filter((l) => belongs(l, user.state_obj) && l.session_date === date).map((l) => [l.day_key, l]),
     );
+    const open = (t: ResolvedTurn) => !current.get(t.key)?.closed_at;
+    const active = (t: ResolvedTurn) => {
+      const obj = current.get(t.key)?.log_obj;
+      return open(t) && (obj?.watch_started || obj?.sets.length);
+    };
+    const selectTurn = () => {
+      if (opts?.matchTurn)
+        return resolved.find((t) => opts.matchTurn?.(user.state_obj.run_id ?? plan.id, t.key));
+      if (opts?.dayKey) return resolved.find((t) => t.key === opts.dayKey);
+      if (opts?.watch) return resolved.find(active) ?? resolved.find(open) ?? resolved.at(-1);
+    };
+    const turn = selectTurn() ?? resolved[0]!;
+    const dayKey = turn.key;
+    const log = current.get(dayKey);
     const summary =
       log?.closed_at && !log.log_obj.pending_close
         ? {
@@ -421,6 +492,9 @@ export const sessionService = {
       weeks_total: plan.weeks_total,
       day_key: dayKey,
       watch: user.state_obj.watch ?? { platform: 'apple', auto_sync: true },
+      ...(opts?.watch
+        ? { watch_started: log?.log_obj.watch_started, watch_marks: log?.log_obj.watch_marks }
+        : {}),
       watch_state: user.state_obj.revision ?? '',
       sync_rev: 1 + (log?.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0),
       deleted_ids: log?.log_obj.deleted_ids,
@@ -687,7 +761,7 @@ export const sessionService = {
 
   async saveSet(
     userId: string,
-    input: { date?: string; run_id?: string; day_key: string; set: SetLog },
+    input: { date?: string; run_id?: string; day_key: string; set: SetLog; watch?: WatchWrite },
     following: readonly SetLog[] = [],
   ): Promise<{ ok: true }> {
     const date = input.date ?? todayBogota();
@@ -703,6 +777,7 @@ export const sessionService = {
     const existing = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
     );
+    const marker = watchChange(input.watch, user, existing);
     const prevSets = existing?.log_obj.sets ?? [];
     const original = prevSets.find((s) => s.id === input.set.id);
     if (
@@ -798,6 +873,7 @@ export const sessionService = {
         ...existing?.log_obj,
         ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
         run_id: user.state_obj.run_id,
+        ...marker,
         sets: nextSets,
         targets: {
           ...existing?.log_obj.targets,
@@ -826,7 +902,14 @@ export const sessionService = {
 
   async undo(
     userId: string,
-    input: { date: string; day_key: string; run_id: string; id: string; revision?: number },
+    input: {
+      date: string;
+      day_key: string;
+      run_id: string;
+      id: string;
+      revision?: number;
+      watch?: WatchWrite;
+    },
   ) {
     const { user, plan } = await loadActiveContext(userId, input.date, input.day_key);
     const log = (await userRepo.getLogs(userId, { date: input.date })).find(
@@ -870,6 +953,7 @@ export const sessionService = {
       ...log,
       log_obj: {
         ...log.log_obj,
+        ...watchChange(input.watch, user, log),
         deleted_ids: [...(log.log_obj.deleted_ids ?? []), target.id],
         targets,
         swaps,
@@ -1107,7 +1191,7 @@ export const sessionService = {
 
   async close(
     userId: string,
-    input: { date?: string; run_id?: string; day_key: string; revision?: number },
+    input: { date?: string; run_id?: string; day_key: string; revision?: number; watch?: WatchWrite },
     correction?: SetLog,
   ): Promise<{ status: Readiness; next: { deload_triggered: boolean; message: string } }> {
     const date = input.date ?? todayBogota();
@@ -1126,6 +1210,7 @@ export const sessionService = {
     if (!existing?.log_obj.sets.length) {
       throw new AppError('no_sets', 'Registra al menos una serie antes de terminar la sesión.', 400);
     }
+    const closeMarker = watchChange(input.watch, user, existing);
     const retry = Boolean(existing.log_obj.pending_close);
     if (
       input.revision !== undefined &&
@@ -1416,6 +1501,7 @@ export const sessionService = {
           log_obj: {
             ...existing.log_obj,
             ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
+            ...closeMarker,
             deload: isDeloadSession,
             declined: [...declined],
             records,

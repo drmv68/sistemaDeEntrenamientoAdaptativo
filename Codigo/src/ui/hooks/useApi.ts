@@ -148,13 +148,20 @@ export function useApi<T>(path: string | null, opts: UseApiOptions = {}) {
   useEffect(() => {
     if (!path) return;
     void load();
+    let lastFocus = 0;
     const onFocus = () => {
-      if (document.visibilityState === 'visible') void load();
+      if (document.visibilityState === 'visible' && Date.now() - lastFocus > 500) {
+        lastFocus = Date.now();
+        void load();
+      }
     };
     if (revalidateOnFocus) window.addEventListener('focus', onFocus);
+    if (revalidateOnFocus && path.startsWith('/api/session'))
+      document.addEventListener('visibilitychange', onFocus);
     return () => {
       abortRef.current?.abort();
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
     };
   }, [path, revalidateOnFocus, load]);
 
