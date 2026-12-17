@@ -46,12 +46,38 @@ vi.mock('@/services/userRepo', () => ({
     saveState: vi.fn(async (_id: string, next) => {
       savedState = next;
     }),
-    getLogs: vi.fn(async () => storedLogs),
+    getLogs: vi.fn(async (_id: string, opts?: { offset?: number }) =>
+      structuredClone(
+        opts?.offset === undefined ? storedLogs : storedLogs.slice(opts.offset, opts.offset + 250),
+      ),
+    ),
+    commitClose: vi.fn(
+      async (input: Parameters<typeof import('@/services/userRepo').userRepo.commitClose>[0]) => {
+        const { log, changes } = input;
+        const outcome = changes
+          ? 'applied'
+          : savedState.receipts?.includes(log.log_obj.receipt!)
+            ? 'replay'
+            : 'history';
+        const full = {
+          ...log,
+          id: log.id ?? crypto.randomUUID(),
+          log_obj: {
+            ...log.log_obj,
+            history_only: outcome === 'history',
+            sync_rev: (log.log_obj.sync_rev ?? 0) + 1,
+          },
+        };
+        storedLogs = [full, ...storedLogs.filter((l) => l.id !== full.id)];
+        if (changes) savedState = { ...savedState, ...changes };
+        return outcome;
+      },
+    ),
     upsertLog: vi.fn(async (log: Omit<SessionLog, 'id'> & { id?: string }) => {
       const full: SessionLog = {
         ...log,
         log_obj: { ...log.log_obj, sync_rev: (log.log_obj.sync_rev ?? 0) + 1 },
-        id: log.id ?? 'log-1',
+        id: log.id ?? crypto.randomUUID(),
       };
       storedLogs = [
         full,
@@ -106,7 +132,14 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     await watchService.confirmImport('dani', input);
     await watchService.confirmImport('dani', input);
     expect(storedLogs[0]?.log_obj.sets).toMatchObject([
-      { kg: 62.5, source: 'watch_import', confirmed: true },
+      {
+        kg: 62.5,
+        source: 'watch_import',
+        confirmed: true,
+        tech: null,
+        pain: null,
+        confidence_level: 'import_confirmed',
+      },
     ]);
     expect(savedState.e1rm_map).toEqual({});
     await sessionService.close('dani', input);
@@ -231,7 +264,14 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       rir: 0,
       done_at: new Date().toISOString(),
     };
-    const event = { action: 'set', run_id: vacPlan.id, date: '2026-12-14', day_key: 'lun_am', set };
+    const event = {
+      action: 'set',
+      confirmed: true,
+      run_id: vacPlan.id,
+      date: '2026-12-14',
+      day_key: 'lun_am',
+      set,
+    };
     const send = async (body: unknown, account = 'dani') =>
       (
         await watch.PATCH(
@@ -242,6 +282,8 @@ describe('F6 — sessionService, progressService & apiClient', () => {
           }),
         )
       ).status;
+    expect(await send({ ...event, confirmed: undefined })).toBe(400);
+    expect(await send({ ...event, set: { ...set, done_at: '2026-12-13T18:00:00Z' } })).toBe(400);
     expect(await send({ ...event, confirmed: false })).toBe(400);
     expect(await send({ ...event, set: { ...set, confirmed: false } })).toBe(400);
     expect(await send({ ...event, set: { ...set, source: 'watch_import' } })).toBe(400);
@@ -256,7 +298,14 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       await send({ ...event, set: { ...set, revision: 1, kg: 32, done_at: '2026-12-14T17:00:00Z' } }),
     ).toBe(200);
     expect(storedLogs[0]?.log_obj.sets).toMatchObject([
-      { kg: 32, done_at: set.done_at, rir: ex.prediction.rir },
+      {
+        kg: 32,
+        done_at: set.done_at,
+        rir: ex.prediction.rir,
+        tech: null,
+        pain: null,
+        confidence_level: 'watch_confirmed',
+      },
     ]);
     expect(await send(event)).toBe(409);
     expect(await send({ ...event, set: { ...set, id: 'gap', set_idx: 3 } })).toBe(409);
@@ -384,6 +433,115 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     await sessionService.close('dani', shift);
     expect(savedState.recentTraining).toMatchObject([{ date: shift.date, good: false }]);
   });
+  const scope = { date: '2026-12-14', day_key: 'lun_am', run_id: vacPlan.id };
+  async function measured(kg = 30, date = scope.date) {
+    const ex_id = (await sessionService.getToday('dani', { date, dayKey: scope.day_key })).items[0]!.ex_id;
+    const set = {
+      ex_id,
+      id: 'measurement-' + date,
+      kg,
+      reps: 9,
+      set_idx: 1,
+      tech: null,
+      pain: null,
+      rir: 2,
+      done_at: date + 'T13:00:00Z',
+      source: 'watch' as const,
+      effort_reported: false,
+    };
+    await sessionService.saveSet('dani', { ...scope, date, set });
+    return set;
+  }
+
+  it('un evento antiguo tras un fallo de cierre no borra los 50 kg de la semana posterior', async () => {
+    const early = await measured();
+    const log = storedLogs[0]!;
+    log.closed_at = early.done_at;
+    log.log_obj.pending_close = true;
+    log.log_obj.prior = { memory: {}, flag: false, until: null };
+    log.log_obj.receipt = 'interrupted';
+    const later = '2026-12-21';
+    vi.setSystemTime(new Date(later + 'T15:00:00Z'));
+    const subsequent = await measured(50, later);
+    expect(subsequent.ex_id).toEqual(early.ex_id);
+    await sessionService.close('dani', { ...scope, date: later });
+    const before = structuredClone(savedState);
+    await sessionService.saveSet('dani', { ...scope, set: early });
+    expect(savedState.e1rm_map[early.ex_id]?.last_kg).toBe(50);
+    expect(savedState).toEqual(before);
+    expect(storedLogs).toHaveLength(2);
+    expect(storedLogs.find((x) => x.session_date === scope.date)?.log_obj).toMatchObject({
+      history_only: true,
+      pending_close: false,
+    });
+  });
+
+  it('reintentar una sesión ya aplicada solo retira la marca pendiente', async () => {
+    await measured();
+    await sessionService.close('dani', scope);
+    storedLogs[0]!.log_obj.pending_close = true;
+    const before = structuredClone(savedState);
+    await sessionService.close('dani', scope);
+    expect(savedState).toEqual(before);
+    expect(storedLogs[0]!.log_obj.pending_close).toBe(false);
+  });
+
+  it('si la RPC falla el turno se conserva abierto y reintentar aplica una sola muestra', async () => {
+    const { userRepo } = await import('@/services/userRepo');
+    const set = await measured();
+    const before = structuredClone(storedLogs);
+    vi.mocked(userRepo.commitClose).mockRejectedValueOnce(new Error('rollback'));
+    await expect(sessionService.close('dani', scope)).rejects.toThrow('rollback');
+    expect(storedLogs).toEqual(before);
+    expect(savedState.e1rm_map).toEqual({});
+    await sessionService.close('dani', scope);
+    await sessionService.close('dani', scope);
+    expect(savedState.e1rm_map[set.ex_id]?.samples).toHaveLength(1);
+  });
+
+  it('una sugerencia no confirmada no agrega muestras ni activa récords', async () => {
+    await measured();
+    storedLogs[0]!.log_obj.sets[0]!.confirmed = false;
+    await sessionService.close('dani', scope);
+    expect(savedState.e1rm_map).toEqual({});
+    expect(storedLogs[0]!.log_obj.records).toEqual([]);
+  });
+
+  it('el registro retroactivo sugerido conserva procedencia y no crea fuerza', async () => {
+    await sessionService.completeRetroactive('dani', scope);
+    expect(savedState.e1rm_map).toEqual({});
+    expect(storedLogs[0]!.log_obj.sets[0]).toMatchObject({
+      confirmed: false,
+      tech: null,
+      pain: null,
+      confidence_level: 'estimated',
+    });
+  });
+
+  it('la auditoría encuentra un ejercicio más allá del registro 250 sin escribir memoria', async () => {
+    const set = await measured();
+    await sessionService.close('dani', scope);
+    const old = storedLogs[0]!;
+    storedLogs.unshift(
+      ...Array.from({ length: 250 }, (_, i) => ({
+        ...old,
+        id: 'other-' + i,
+        log_obj: { ...old.log_obj, sets: [] },
+      })),
+    );
+    const before = structuredClone(savedState);
+    const route = await import('@/app/api/progress/route');
+    const result = await route.GET(
+      new Request('https://example.org/api/progress?audit_exercise=' + set.ex_id),
+    );
+    expect((await result.json()).data).toMatchObject({
+      preview: true,
+      truncated: false,
+      candidate: { last_kg: 30 },
+    });
+    expect(savedState).toEqual(before);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });

@@ -12,7 +12,6 @@ import {
   Timer,
 } from 'lucide-react';
 import { useState } from 'react';
-import { SET_DEFAULTS } from '@/config/constants';
 import { MUSCLE_LABEL } from '@/config/muscles';
 import { unitFor } from '@/engines/units';
 import type { Pain, SetLog, Tech, WatchSessionSnapshot } from '@/types/contracts';
@@ -60,8 +59,8 @@ export function WatchActiveCard({
 
   const [manualKg, setManualKg] = useState<number | null>(null);
   const [manualReps, setManualReps] = useState<number | null>(null);
-  const [pain, setPain] = useState<Pain>(SET_DEFAULTS.pain);
-  const [tech, setTech] = useState<Tech>(SET_DEFAULTS.tech);
+  const [pain, setPain] = useState<Pain | null>(null);
+  const [tech, setTech] = useState<Tech | null>(null);
   const [showRamps, setShowRamps] = useState(false);
   const [showSwap, setShowSwap] = useState(false);
   const [showFeel, setShowFeel] = useState(false);
@@ -89,8 +88,8 @@ export function WatchActiveCard({
     setShowSwap(false);
     setShowRamps(false);
     setShowFeel(false);
-    setPain(SET_DEFAULTS.pain);
-    setTech(SET_DEFAULTS.tech);
+    setPain(null);
+    setTech(null);
   };
 
   const handleCompleteSet = () => {
@@ -116,8 +115,8 @@ export function WatchActiveCard({
     onLogSet(card.ex_id, setLog);
     if (doneCount + 1 < card.target_sets) timer.start(card.rest_s);
     else timer.skip();
-    setPain(SET_DEFAULTS.pain);
-    setTech(SET_DEFAULTS.tech);
+    setPain(null);
+    setTech(null);
     setShowFeel(false);
   };
 

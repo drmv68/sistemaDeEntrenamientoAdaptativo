@@ -1,3 +1,4 @@
+import { todayBogota } from '@/lib/calendar';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { AppError, ok, requireUserId, withErrors } from '@/lib/http';
@@ -144,10 +145,23 @@ export const PATCH = withErrors(async (req: Request) => {
     return ok({ event_id: event.event_id, session_id: event.session_id, device_id: event.device_id });
   }
   const parsed = PatchSetSchema.safeParse(body);
-  if (!parsed.success)
+  if (
+    !parsed.success ||
+    (!parsed.data.confirmed && !parsed.data.set.confirmed) ||
+    (!parsed.data.set.revision && todayBogota(new Date(parsed.data.set.done_at)) !== parsed.data.date)
+  )
     throw new AppError('bad_watch_set', 'Revisa la fecha, el turno y los datos de la serie del reloj.', 400);
   return ok(
-    await sessionService.saveSet(userId, { ...parsed.data, set: { ...parsed.data.set, source: 'watch' } }),
+    await sessionService.saveSet(userId, {
+      ...parsed.data,
+      set: {
+        ...parsed.data.set,
+        source: 'watch',
+        tech: null,
+        pain: null,
+        confidence_level: 'watch_confirmed',
+      },
+    }),
   );
 });
 

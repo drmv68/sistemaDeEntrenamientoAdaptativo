@@ -1,4 +1,5 @@
 import type { CheckIn, Plan, SessionLog, SessionItemDTO, MuscleId } from '@/types/contracts';
+import { validPain } from './evidence';
 import { roundTo } from './math';
 
 // Se deriva de las series del turno actual, incluso al deshacer o recuperar el modo offline.
@@ -24,8 +25,12 @@ export function recoveryLight(check?: CheckIn) {
   const reasons = [];
   if (check.sleep_h < 7) reasons.push('Dormiste menos de 7 horas');
   if (check.energy < 4) reasons.push('Energía algo baja');
-  if (check.pain > 1) reasons.push('Reportaste molestias');
-  return { color: check.pain > 1 ? 'red' : reasons.length ? 'amber' : 'green', reasons };
+  if (!validPain(check.pain)) reasons.push('Molestias sin evaluar');
+  else if (check.pain > 1) reasons.push('Reportaste molestias');
+  return {
+    color: validPain(check.pain) && check.pain > 1 ? 'red' : reasons.length ? 'amber' : 'green',
+    reasons,
+  };
 }
 
 // El horario de un día doble no convierte automáticamente el turno PM en opcional.
