@@ -148,7 +148,14 @@ export const userRepo = {
 
   async getLogs(
     userId: string,
-    opts?: { offset?: number; dates?: string[]; from?: string; date?: string; limit?: number },
+    opts?: {
+      offset?: number;
+      dates?: string[];
+      from?: string;
+      date?: string;
+      limit?: number;
+      exerciseId?: string;
+    },
   ): Promise<SessionLog[]> {
     const db = getSupabase();
     let q = db
@@ -161,6 +168,7 @@ export const userRepo = {
     if (opts?.dates) q = q.in('session_date', opts.dates);
     if (opts?.date) q = q.eq('session_date', opts.date);
     if (opts?.from) q = q.gte('session_date', opts.from);
+    if (opts?.exerciseId) q = q.contains('log_obj', { sets: [{ ex_id: opts.exerciseId }] });
     if (opts?.limit) q = q.limit(opts.limit);
     const { data, error } = await q;
     if (error) throw error;
@@ -168,6 +176,33 @@ export const userRepo = {
       ...log,
       day_key: log.log_obj.run_id ? log.day_key.split('@')[0]! : log.day_key,
     }));
+  },
+
+  // Los cálculos pertenecen al motor. La RPC guarda turno, memoria y ajustes como una unidad.
+  async commitClose(input: {
+    log: Omit<SessionLog, 'id'> & { id?: string };
+    revision?: string;
+    changes:
+      | (Pick<UserState, 'receipts' | 'recentTraining' | 'e1rm_map'> &
+          Partial<Pick<UserState, 'deload_flag' | 'deload_until'>>)
+      | null;
+    overrideVersion?: string;
+    overrides?: Pick<UserPlanOverrides, 'goal' | 'overrides_obj'>;
+  }): Promise<'applied' | 'history' | 'replay'> {
+    const { log } = input;
+    const { data, error } = await getSupabase().rpc('gym_close_v2', {
+      p_log: { ...log, day_key: storageKey(log.day_key, log.log_obj.run_id) },
+      p_revision: input.revision ?? null,
+      p_changes: input.changes,
+      p_override_version: input.overrideVersion ?? null,
+      p_overrides: input.overrides ?? null,
+    });
+    if (error?.code === '23505' || error?.code === '40001' || data === 'conflict') conflict();
+    if (error) throw error;
+    if (data !== 'applied' && data !== 'history' && data !== 'replay') {
+      throw new AppError('unknown_close', 'No se pudo confirmar el cierre. Reintenta.', 503);
+    }
+    return data;
   },
 
   async upsertLog(log: Omit<SessionLog, 'id'> & { id?: string }): Promise<SessionLog> {
@@ -190,6 +225,8 @@ export const userRepo = {
         : update.is('log_obj->>revision', null)
       : db.from('logs').insert(payload);
     const { data, error } = await query.select().maybeSingle();
+    if (error?.code === '23505' && error.message === 'fit_conflict')
+      throw new AppError('fit_conflict', 'La actividad ya pertenece a otro turno.', 409);
     if (error?.code === '23505') conflict();
     if (error) throw error;
     if (!data) conflict();

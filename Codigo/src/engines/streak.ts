@@ -1,3 +1,4 @@
+import { hasLegacyDefaults, validTech, validateTrainingEvidence } from './evidence';
 import type { ExerciseMemory, Prediction, SessionItemDTO, UserState } from '@/types/contracts';
 import { TECH_MIN_PROGRESS } from '@/config/constants';
 import { addDays } from './math';
@@ -42,7 +43,10 @@ export function turnEvidence(items: SessionItemDTO[], ready: boolean) {
         done.length === p.sets &&
         done.every(
           (s, index) =>
+            validateTrainingEvidence(s) &&
+            !hasLegacyDefaults(s) &&
             s.pain === 0 &&
+            validTech(s.tech) &&
             s.tech >= TECH_MIN_PROGRESS &&
             ((index > 0 && plan.technique !== 'normal') || (s.kg >= p.kg && s.reps >= plan.rep_min)),
         ),
@@ -69,6 +73,7 @@ export function roomForExtra(memory: ExerciseMemory, base: Prediction, lastEasy?
     memory.last_complete === true &&
     memory.last_reps.length >= base.sets &&
     memory.last_pain === 0 &&
+    validTech(memory.last_tech) &&
     memory.last_tech >= TECH_MIN_PROGRESS &&
     memory.drops_in_row === 0 &&
     memory.last_rir >= base.rir &&

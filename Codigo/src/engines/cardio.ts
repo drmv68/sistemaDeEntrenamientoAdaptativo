@@ -1,5 +1,5 @@
 import type { SetLog, SessionLog } from '@/types/contracts';
-import { validateTrainingEvidence } from './evidence';
+import { validPain, validTech, validateTrainingEvidence } from './evidence';
 import { SET_SECONDS } from './pacing';
 
 export type PulseSample = { at: number; bpm: number };
@@ -43,7 +43,13 @@ export function cardiacInsights(logs: readonly SessionLog[]) {
       continue;
     const sets = [...log.log_obj.sets].sort((a, b) => Date.parse(a.done_at) - Date.parse(b.done_at));
     sets.forEach((set, i) => {
-      if (!set.recovery || !set.confirmed || !validateTrainingEvidence(set) || set.pain >= 2 || set.tech < 4)
+      if (
+        !set.recovery ||
+        !set.confirmed ||
+        !validateTrainingEvidence(set) ||
+        (validPain(set.pain) && set.pain >= 2) ||
+        (validTech(set.tech) && set.tech < 4)
+      )
         return;
       const next = sets[i + 1],
         rest = next ? (Date.parse(next.done_at) - Date.parse(set.done_at)) / 1000 - SET_SECONDS : undefined;
@@ -64,7 +70,7 @@ export function cardiacInsights(logs: readonly SessionLog[]) {
         });
     });
   }
-  rows.sort((a, b) => b.date.localeCompare(a.date));
+  rows.sort((a, b) => b.date.localeCompare(a.date) || Date.parse(b.set.done_at) - Date.parse(a.set.done_at));
   const last = rows[0];
   if (!last) return;
   const same = rows.filter(

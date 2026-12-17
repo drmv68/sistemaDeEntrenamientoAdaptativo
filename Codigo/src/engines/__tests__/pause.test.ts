@@ -65,7 +65,7 @@ it('una carga redondeada nunca aumenta ni se queda igual por dolor 2 si hay un e
   expect(predict(40).kg).toBe(35);
   expect(predict(5).kg).toBe(5);
 });
-it('espera 14 días desde el último aumento de series para aumentar otra vez', () => {
+it('conserva el volumen previo incluso cuando termina la espera de 14 días', () => {
   const engine = new EffortInferenceEngine();
   const effectiveItem = { ...item, sets: 4 };
   const adjust = (when: string) =>
@@ -79,7 +79,7 @@ it('espera 14 días desde el último aumento de series para aumentar otra vez', 
       existing: { sets: 4, updated_at: '2026-12-23' },
     });
   expect(adjust('2026-12-27')?.sets).toBe(4);
-  expect(adjust('2026-12-28')?.sets).toBe(5);
+  expect(adjust('2026-12-28')?.sets).toBe(4);
 });
 it('transfiere fuerza afín con límites y prioriza la calibración propia', () => {
   const exercise = CATALOG_BY_ID.get(item.ex_id)!;

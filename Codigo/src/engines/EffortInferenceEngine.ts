@@ -1,3 +1,4 @@
+import { known, ratings } from './evidence';
 import { dailyState } from './daily';
 import { INFERENCE_MAX_REPS, BOOST_COOLDOWN_DAYS, GOAL_PROFILES, PAIN_SHIFT_REPS } from '@/config/constants';
 import { BaseEngine } from '@/engines/BaseEngine';
@@ -128,8 +129,8 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
   adaptOverride(input: OverrideAdaptInput): PlanOverrideEntry | undefined {
     const { goal, baseItem, effectiveItem, memory, sets, checkin, volumeAlert, existing, date } = input;
     const profile = GOAL_PROFILES[goal];
-    const maxPain = sets.reduce((m, s) => Math.max(m, s.pain), 0);
-    const minTech = sets.reduce((m, s) => Math.min(m, s.tech), 5);
+    const { maxPain, minTech } = ratings(sets);
+    const clean = known(maxPain) && maxPain <= 1 && known(minTech) && minTech >= 4;
     const effort = this.compute({ sets, prev: memory, item: effectiveItem });
 
     // Regla 1: Dolor === 2 (dolor 1 se ignora porque el cuerpo recupera solo; dolor 3 lo maneja cut_pain)
@@ -149,7 +150,10 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
 
     // Regla 2: Recorte preventivo (-1 serie) por fatiga severa o sobrecarga en definición
     const tiredCheckin = Boolean(checkin && (checkin.energy <= 2 || checkin.sleep_h < 6));
-    const cutStrain = profile.deload_cut_sets && tiredCheckin && (effort.rep_drop_pct >= 18 || minTech <= 3);
+    const cutStrain =
+      profile.deload_cut_sets &&
+      tiredCheckin &&
+      (effort.rep_drop_pct >= 18 || (known(minTech) && minTech <= 3));
     if (
       (effort.rep_drop_pct >= 25 || cutStrain) &&
       tiredCheckin &&
@@ -176,8 +180,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
       dailyState(checkin) !== 'protect' &&
       !memory.ceiling &&
       memory.last_complete !== false &&
-      maxPain <= 1 &&
-      minTech >= 4 &&
+      clean &&
       volumeAlert !== 'high' &&
       (memory.stagnant_sessions ?? 0) >= 2 &&
       effectiveItem.sets < baseItem.sets + 2
@@ -194,7 +197,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     }
 
     // Regla 4: Objetivo Fuerza en compuestos pesados con rango demasiado alto
-    if (goal === 'strength' && maxPain <= 1 && minTech >= 4 && baseItem.rep_min >= 8 && !existing?.rep_min) {
+    if (goal === 'strength' && clean && baseItem.rep_min >= 8 && !existing?.rep_min) {
       const nextMin = Math.max(4, baseItem.rep_min + profile.rep_bias);
       const nextMax = Math.max(nextMin + 2, baseItem.rep_max + profile.rep_bias);
       return {

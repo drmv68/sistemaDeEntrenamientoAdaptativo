@@ -1,3 +1,4 @@
+import { validPain, validTech } from './evidence';
 import type { CheckIn, Prediction, SessionItemDTO } from '@/types/contracts';
 import { ReadinessEngine } from './ReadinessEngine';
 import { TECH_MIN_PROGRESS } from '@/config/constants';
@@ -8,7 +9,13 @@ const readiness = new ReadinessEngine();
 export function dailyState(check?: CheckIn) {
   if (!check) return 'normal';
   const { status } = readiness.compute({ checkin: check, perf: [] });
-  if (check.pain >= 2 || check.sleep_h < 6 || check.energy <= 2 || status === 'tired') return 'protect';
+  if (
+    (validPain(check.pain) && check.pain >= 2) ||
+    check.sleep_h < 6 ||
+    check.energy <= 2 ||
+    status === 'tired'
+  )
+    return 'protect';
   return status === 'fire' && check.pain === 0 ? 'push' : 'normal';
 }
 
@@ -17,7 +24,7 @@ export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, che
   const { base, lastKg, tech, limit } = basis;
   const mode = dailyState(check);
   if (base.bridge) {
-    if (mode !== 'protect' && !check?.pain) return base;
+    if (mode !== 'protect' && (!check || check.pain === 0)) return base;
     return {
       ...base,
       bridge: undefined,
@@ -38,7 +45,7 @@ export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, che
         : 'Hoy mantenemos el peso. Deja una repetición más en reserva.',
     };
   }
-  if (mode === 'push' && tech >= TECH_MIN_PROGRESS && base.action === 'reps_up') {
+  if (mode === 'push' && validTech(tech) && tech >= TECH_MIN_PROGRESS && base.action === 'reps_up') {
     if (basis.extraRep && base.reps < limit) {
       return {
         ...base,

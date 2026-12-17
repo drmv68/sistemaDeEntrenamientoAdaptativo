@@ -1,11 +1,55 @@
 import type { SetLog, SessionLog, ExerciseMemory } from '@/types/contracts';
 import { isStrength } from './units';
 
+export function known(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+export function validPain(value: unknown): value is number {
+  return known(value) && Number.isInteger(value) && value >= 0 && value <= 3;
+}
+
+export function validTech(value: unknown): value is number {
+  return known(value) && Number.isInteger(value) && value >= 1 && value <= 5;
+}
+
+// Los clientes V1 enviaban siempre 4/0 sin evaluar el esfuerzo.
+export function hasLegacyDefaults(s: SetLog) {
+  return (
+    (s.source === 'watch' || s.source === 'watch_import') &&
+    !s.confidence_level &&
+    s.tech === 4 &&
+    s.pain === 0
+  );
+}
+
+// Una alerta explícita se conserva aunque falten otras respuestas.
+// Una evaluación favorable requiere cobertura de todas las series.
+export function ratings(sets: readonly SetLog[]) {
+  let maxPain: number | null = null,
+    minTech: number | null = null;
+  let allPain = true,
+    allTech = true;
+  for (const s of sets) {
+    const legacy = hasLegacyDefaults(s);
+    if (!legacy && validPain(s.pain)) maxPain = maxPain === null ? s.pain : Math.max(maxPain, s.pain);
+    else allPain = false;
+    if (!legacy && validTech(s.tech)) minTech = minTech === null ? s.tech : Math.min(minTech, s.tech);
+    else allTech = false;
+  }
+  return {
+    maxPain: allPain || (known(maxPain) && maxPain >= 2) ? maxPain : null,
+    minTech: allTech || (known(minTech) && minTech <= 3) ? minTech : null,
+  };
+}
+
 export function validateTrainingEvidence(s: SetLog) {
   // Los registros web anteriores al versionado son manuales. Las importaciones siempre requieren confirmación.
   return (
     s.confirmed !== false &&
-    (s.source !== 'watch_import' || s.confirmed === true) &&
+    s.confidence_level !== 'estimated' &&
+    ((s.source !== 'watch_import' && s.source !== 'watch') || s.confirmed === true) &&
+    known(s.kg) &&
     isStrength(s.ex_id) &&
     s.kg > 0 &&
     s.kg <= 1000 &&
@@ -25,7 +69,10 @@ export function rebuildExerciseMemory(
   let candidate: ExerciseMemory | undefined;
   const skipped: string[] = [],
     seen = new Set<string>();
-  for (const log of [...logs].sort((a, b) => (a.closed_at ?? '').localeCompare(b.closed_at ?? ''))) {
+  for (const log of [...logs].sort(
+    (a, b) =>
+      a.session_date.localeCompare(b.session_date) || (a.closed_at ?? '').localeCompare(b.closed_at ?? ''),
+  )) {
     const obj = log.log_obj,
       sets = obj.sets.filter((s) => s.ex_id === exId);
     if (!sets.length) continue;
@@ -50,7 +97,7 @@ export function rebuildExerciseMemory(
       log.session_date,
       target.prediction.sets,
       target.plan.technique,
-      target.plan,
+      { ...target.plan, rir: target.prediction.rir },
     );
   }
   return { current, candidate, skipped, delta: current && candidate ? candidate.e1rm - current.e1rm : null };

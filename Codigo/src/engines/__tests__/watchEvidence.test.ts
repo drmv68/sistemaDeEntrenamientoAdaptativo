@@ -1,0 +1,141 @@
+import { it, expect } from 'vitest';
+import { AdaptiveEngine } from '../AdaptiveEngine';
+import { EffortInferenceEngine } from '../EffortInferenceEngine';
+import { ratings, validateTrainingEvidence, validPain, validTech } from '../evidence';
+import { GOAL_PROFILES } from '@/config/constants';
+import { dailyAdjustment } from '../daily';
+import { roomForExtra } from '../streak';
+import type { SetLog, PlanItem } from '@/types/contracts';
+
+const date = '2026-12-14';
+const plan: PlanItem = {
+  ex_id: 'press',
+  sets: 3,
+  order: 1,
+  rep_min: 8,
+  rep_max: 12,
+  technique: 'normal',
+  rest_s: 90,
+  tempo: null,
+  rir: 2,
+};
+const series: SetLog[] = [1, 2, 3].map((i) => ({
+  id: String(i),
+  set_idx: i,
+  ex_id: plan.ex_id,
+  kg: 40,
+  reps: 12,
+  done_at: date + 'T15:00:00Z',
+  pain: null,
+  tech: null,
+  rir: 2,
+  effort_reported: false,
+  confirmed: true,
+  source: 'watch',
+  confidence_level: 'watch_confirmed',
+}));
+const engine = new AdaptiveEngine({ today: date });
+const mem = engine.updateMemory(undefined, series, date, 3, 'normal', plan)!;
+const ctx = { is_deload: false, step_kg: 2.5, substitutes: [] };
+it('aprende cargas sin atribuir técnica ni dolor a la persona', () => {
+  expect(mem).toMatchObject({
+    last_kg: 40,
+    last_pain: null,
+    last_tech: null,
+    last_complete: true,
+    stagnant_sessions: 0,
+  });
+  expect(mem.samples).toHaveLength(1);
+  expect(mem.ceiling).toBeUndefined();
+  expect(engine.predict(plan, mem, 40, ctx).action).toBe('hold');
+  expect(engine.predict(plan, { ...mem, last_tech: 5 }, 40, ctx).action).toBe('hold');
+  expect(engine.predict(plan, { ...mem, last_pain: 0 }, 40, ctx).action).toBe('hold');
+});
+it('rechaza valores coercibles y no finitos sin descartar un cero de dolor explícito', () => {
+  for (const value of [null, undefined, '0', false, NaN, Infinity, 1.5]) {
+    expect(validPain(value)).toBe(false);
+    expect(validTech(value)).toBe(false);
+  }
+  expect(validPain(0)).toBe(true);
+  expect(validTech(0)).toBe(false);
+});
+it('una serie sin respuesta impide acreditar la sesión completa como limpia', () => {
+  const rated = { ...series[0]!, tech: 5 as const, pain: 0 as const };
+  expect(ratings([rated, series[1]!])).toEqual({ maxPain: null, minTech: null });
+  expect(ratings([rated])).toEqual({ maxPain: 0, minTech: 5 });
+  expect(ratings([{ ...rated, source: 'watch_import', tech: 4, confidence_level: undefined }])).toEqual({
+    maxPain: null,
+    minTech: null,
+  });
+});
+it('una alerta explícita prevalece sobre mediciones incompletas', () => {
+  const result = engine.updateMemory(
+    undefined,
+    [...series.slice(0, 2), { ...series[2]!, tech: 2, pain: 3 }],
+    date,
+    3,
+  )!;
+  expect(result).toMatchObject({ last_tech: 2, last_pain: 3 });
+  expect(engine.predict(plan, result, 40, ctx).action).toBe('cut_pain');
+});
+it('el esfuerzo incompleto no activa cambios por buena técnica ni recortes ficticios', () => {
+  const effort = new EffortInferenceEngine();
+  for (const goal of ['strength', 'cut', 'muscle'] as const)
+    expect(
+      effort.adaptOverride({
+        goal,
+        date,
+        baseItem: plan,
+        effectiveItem: plan,
+        memory: { ...mem, stagnant_sessions: 5 },
+        sets: series,
+        checkin: goal === 'cut' ? { energy: 1, pain: 0, sleep_h: 5 } : undefined,
+      }),
+    ).toBeUndefined();
+  expect(Object.values(GOAL_PROFILES).every((p) => !p.allow_volume_boost)).toBe(true);
+});
+it('una buena racha no inventa técnica al ajustar la sesión del día', () => {
+  const base = { ...engine.predict(plan, mem, 40, ctx), action: 'reps_up' as const, reps: 10 };
+  expect(
+    dailyAdjustment(
+      { base, tech: null, lastKg: 40, limit: 12, extraRep: true },
+      { energy: 5, pain: 0, sleep_h: 9 },
+    ),
+  ).toEqual(base);
+  expect(roomForExtra({ ...mem, last_reps: [9, 9, 9], last_rir: 4 }, base, date)).toBe(false);
+});
+it('ni el objetivo sugerido ni la serie sin confirmar son evidencia', () => {
+  for (const bad of [
+    { confirmed: undefined },
+    { confirmed: false },
+    { confidence_level: 'estimated' as const },
+    { kg: Infinity },
+  ]) {
+    expect(validateTrainingEvidence({ ...series[0]!, ...bad })).toBe(false);
+  }
+});
+
+it('un registro del reloj V1 no resucita su evaluación predeterminada al reenviarse', async () => {
+  const { resolveSyncConflict } = await import('../WatchSyncEngine');
+  const previous = { ...series[0]!, pain: 0 as const, tech: 4 as const, confidence_level: undefined };
+  expect(resolveSyncConflict(previous, series[0]!)).toBe('replay');
+  expect(resolveSyncConflict({ ...previous, pain: 3 }, series[0]!)).toBe('conflict');
+});
+
+it('V2 permite solo un salto tras dos sesiones confirmadas sin añadir series', () => {
+  const again = engine.updateMemory(mem, series, '2026-12-21', 3, 'normal', plan)!;
+  expect(engine.predict(plan, again, 40, ctx)).toMatchObject({ action: 'up', kg: 42.5, sets: 3 });
+  expect(again).toMatchObject({ last_pain: null, last_tech: null, stagnant_sessions: 0 });
+});
+it('V2 no acredita un día duplicado, carga variable, series incompletas o dolor', () => {
+  for (const [day, sets] of [
+    [date, series],
+    ['2026-12-21', series.slice(1)],
+    ['2026-12-21', series.map((s, i) => (i ? s : { ...s, kg: 35 }))],
+    ['2026-12-21', series.map((s) => ({ ...s, pain: 2 as const }))],
+    ['2026-12-21', series.map((s) => ({ ...s, confirmed: false }))],
+  ] as const) {
+    const again = engine.updateMemory(mem, sets, day, 3, 'normal', plan)!;
+    expect(engine.predict(plan, again, 40, ctx).action).not.toBe('up');
+  }
+});

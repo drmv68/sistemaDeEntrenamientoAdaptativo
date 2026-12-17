@@ -97,7 +97,7 @@ describe('EffortInferenceEngine — RIR automático, memoria global y reglas de 
     });
     expect(ovPain2).toMatchObject({ rep_min: 8, rep_max: 11, source: 'auto' });
 
-    // Objetivo Ganar músculo con estancamiento y dolor 0 -> suma +1 serie; Adelgazar -> NO suma series
+    // Ningún perfil aumenta automáticamente el volumen.
     const cleanSets = [makeSet(), makeSet({ set_idx: 2 }), makeSet({ set_idx: 3 })];
     const muscleBoost = eng.adaptOverride({
       goal: 'muscle',
@@ -108,7 +108,7 @@ describe('EffortInferenceEngine — RIR automático, memoria global y reglas de 
       volumeAlert: 'ok',
       date: '2026-12-14',
     });
-    expect(muscleBoost?.sets).toBe(4);
+    expect(muscleBoost).toBeUndefined();
 
     const cutNoBoost = eng.adaptOverride({
       goal: 'cut',
@@ -141,7 +141,7 @@ describe('EffortInferenceEngine — RIR automático, memoria global y reglas de 
     };
     const ctx = { is_deload: false, step_kg: 2.5, substitutes: ['press_pecho_maquina'] };
     expect(adaptive.predict(baseItem(), mem, 40, ctx).action).toBe('up');
-    expect(adaptive.predict(baseItem(), { ...mem, last_pain: 4 }, 40, ctx).action).toBe('up');
+    expect(adaptive.predict(baseItem(), { ...mem, last_pain: 4 }, 40, ctx).action).toBe('hold');
     expect(adaptive.predict(baseItem(), { ...mem, last_pain: 3 }, 40, ctx)).toMatchObject({
       action: 'cut_pain',
       swap_to: 'press_pecho_maquina',

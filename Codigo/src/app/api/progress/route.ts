@@ -25,7 +25,14 @@ export const GET = withErrors(async (req: Request) => {
     const { todayBogota } = await import('@/lib/calendar');
     const [user, logs] = await Promise.all([
       userRepo.getPublic(userId),
-      userRepo.getLogs(userId, { limit: 251 }),
+      (async () => {
+        const relevant = [];
+        for (let offset = 0; ; offset += 250) {
+          const page = await userRepo.getLogs(userId, { offset, exerciseId: exId });
+          for (const log of page) if (log.log_obj.sets.some((set) => set.ex_id === exId)) relevant.push(log);
+          if (page.length < 250) return relevant;
+        }
+      })(),
     ]);
     if (!user) throw new AppError('not_found', 'No se encontró la cuenta.', 404);
     const engine = new AdaptiveEngine({
@@ -37,8 +44,8 @@ export const GET = withErrors(async (req: Request) => {
       return ok(
         {
           preview: true,
-          truncated: logs.length > 250,
-          ...rebuildExerciseMemory(exId, user.state_obj.e1rm_map[exId], logs.slice(0, 250), engine),
+          truncated: false,
+          ...rebuildExerciseMemory(exId, user.state_obj.e1rm_map[exId], logs, engine),
         },
         200,
         { 'Cache-Control': 'private, no-store' },

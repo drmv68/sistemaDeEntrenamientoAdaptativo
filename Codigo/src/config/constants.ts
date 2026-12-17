@@ -39,8 +39,8 @@ export const YUYU_ACCOUNT_ID = '1002';
 export const GOAL_PROFILES = {
   muscle: {
     label: 'Ganar músculo',
-    short: 'Hipertrofia equilibrada · progresa reps, peso y volumen si te estancas.',
-    allow_volume_boost: true,
+    short: 'Hipertrofia equilibrada · progresa en repeticiones y peso.',
+    allow_volume_boost: false,
     rep_bias: 0,
     rir_floor: 0,
     deload_cut_sets: false,

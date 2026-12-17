@@ -26,7 +26,7 @@ import type {
   PredictionAction,
   SetLog,
 } from '@/types/contracts';
-import { validateTrainingEvidence } from './evidence';
+import { known, ratings, validPain, validTech, validateTrainingEvidence } from './evidence';
 import { BaseEngine } from './BaseEngine';
 import { EffortInferenceEngine } from './EffortInferenceEngine';
 import { addDays, clamp, epley, linearSlope, loadFor, roundTo, sd, weeksBetween } from './math';
@@ -136,10 +136,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       dropSet ? i === 0 || s.kg <= valid[i - 1]!.kg : s.kg === last.kg,
     );
 
-    // Dolor válido únicamente en 0..3 (valores > 3 se ignoran)
-    const validPains = valid.map((s) => s.pain).filter((p) => p >= 0 && p <= 3);
-    const maxPain = validPains.length ? Math.max(...validPains) : 0;
-    const minTech = Math.min(...valid.map((s) => s.tech));
+    const { maxPain, minTech } = ratings(valid);
+    const clean = known(maxPain) && maxPain <= 1 && known(minTech) && minTech >= TECH_MIN_PROGRESS;
 
     // Solo cuentan cierres comparables. Una corrección parte de la memoria anterior al cierre.
     const ceiling =
@@ -147,8 +145,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       technique === 'normal' &&
       consistentLoad &&
       valid.length === expectedSets &&
-      maxPain <= 1 &&
-      minTech >= TECH_MIN_PROGRESS &&
+      clean &&
       valid.every((s) => s.reps >= planItem.rep_max)
         ? {
             reps: planItem.rep_max,
@@ -162,11 +159,40 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
           }
         : undefined;
 
+    // Dos sesiones de reloj comparables acreditan rendimiento, jamás técnica o ausencia de dolor.
+    const watched =
+      planItem &&
+      valid.length === expectedSets &&
+      valid.length === sets.length &&
+      consistentLoad &&
+      !dropped &&
+      valid.every(
+        (s, i) =>
+          s.set_idx === i + 1 &&
+          s.source === 'watch' &&
+          s.confirmed === true &&
+          (s.pain === null || (validPain(s.pain) && s.pain <= 1)) &&
+          (s.tech === null || (validTech(s.tech) && s.tech >= TECH_MIN_PROGRESS)) &&
+          ((i > 0 && technique !== 'normal') || s.reps >= planItem.rep_max),
+      );
+    const watchTop = watched
+      ? {
+          sets: valid.length,
+          reps: planItem.rep_max,
+          technique,
+          count:
+            prev?.watchTop?.technique === technique &&
+            prev.watchTop.sets === valid.length &&
+            prev.watchTop.reps === planItem.rep_max &&
+            prev.last_kg === valid[0]!.kg &&
+            prev.updated < date
+              ? 2
+              : 1,
+        }
+      : undefined;
+
     const stagnant =
-      prev &&
-      maxPain <= 1 &&
-      minTech >= TECH_MIN_PROGRESS &&
-      Math.abs(sessionE1rm - prev.ewma) <= prev.ewma * 0.015
+      prev && clean && Math.abs(sessionE1rm - prev.ewma) <= prev.ewma * 0.015
         ? (prev.stagnant_sessions ?? 0) + 1
         : 0;
 
@@ -185,6 +211,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       stagnant_sessions: stagnant,
       last_boost: prev?.last_boost,
       ceiling,
+      watchTop,
       intervals: prev?.intervals,
       last_pain: maxPain,
       last_tech: minTech,
@@ -234,10 +261,10 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       };
 
     // Dolor normalizado (0..3; >3 se ignora como dato anómalo)
-    const pain = mem && mem.last_pain >= 0 && mem.last_pain <= 3 ? mem.last_pain : 0;
+    const pain = mem && validPain(mem.last_pain) ? mem.last_pain : null;
 
     // El Excel ya prescribe el volumen y esfuerzo de la semana ligera.
-    if (ctx.scheduled && pain < PAIN_SHIFT_REPS)
+    if (ctx.scheduled && (pain === null || pain < PAIN_SHIFT_REPS))
       return make(
         'deload',
         mem?.last_kg && mem.last_reps.length ? Math.min(mem.last_kg, baselineKg) : baselineKg,
@@ -258,7 +285,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     }
 
     // 2. Dolor nivel 3 -> bajar 10% y recomendar sustituto (cuidado articular fuerte)
-    if (pain >= PAIN_STOP) {
+    if (known(pain) && pain >= PAIN_STOP) {
       const cutKg = Math.max(step_kg, roundTo(mem.last_kg * (1 - PAIN_LOAD_CUT), step_kg));
       return make(
         'cut_pain',
@@ -308,7 +335,36 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
 
     // Una estimación de esfuerzo puede infraestimar la reserva. Nunca sustituir un dato declarado.
     const atTop = evalReps.every((r) => r >= item.rep_max);
-    if (atTop && pain <= 1 && mem.last_tech >= TECH_MIN_PROGRESS) {
+    const top = mem.watchTop;
+    if (
+      atTop &&
+      top &&
+      top.count >= 2 &&
+      top.technique === item.technique &&
+      top.sets === item.sets &&
+      top.reps === item.rep_max &&
+      mem.drops_in_row === 0 &&
+      (mem.last_pain === null || (known(pain) && pain <= 1)) &&
+      (mem.last_tech === null || (validTech(mem.last_tech) && mem.last_tech >= TECH_MIN_PROGRESS)) &&
+      (mem.last_pain === null || mem.last_tech === null) &&
+      (mem.effort_reported ? effectiveRir >= targetRir : effectiveRir >= Math.max(1, targetRir - 1))
+    ) {
+      const { kg, evidence } = nextLoad(
+        mem,
+        { ...item, rir: targetRir },
+        step_kg,
+        this.cfg.level ?? 'novato',
+        true,
+      );
+      if (step_kg < 5 || evidence.hits >= 2)
+        return {
+          ...make('up', kg, item.rep_min),
+          evidence,
+          reason_simple:
+            'Completaste dos sesiones al máximo del rango. Prueba un paso más si mantienes la técnica.',
+        };
+    }
+    if (atTop && known(pain) && pain <= 1 && validTech(mem.last_tech) && mem.last_tech >= TECH_MIN_PROGRESS) {
       const repeated =
         mem.ceiling?.reps === item.rep_max && mem.ceiling.sets === item.sets && mem.ceiling.count >= 2;
       const large = step_kg >= 5;
@@ -363,7 +419,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       Math.min(...evalReps) < item.rep_min ||
       (mem.effort_reported !== false && mem.last_rir < targetRir - 1) ||
       (mem.inferred_rir !== undefined && mem.inferred_rir === 0 && targetRir >= 2) ||
-      mem.last_tech <= TECH_CONSOLIDATE
+      (validTech(mem.last_tech) && mem.last_tech <= TECH_CONSOLIDATE)
     ) {
       return make('consolidate', mem.last_kg, item.rep_min);
     }

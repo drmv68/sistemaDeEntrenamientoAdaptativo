@@ -1,4 +1,5 @@
 import 'server-only';
+import { todayBogota } from '@/lib/calendar';
 import { AppError } from '@/lib/http';
 import {
   buildFitWorkout,
@@ -16,15 +17,14 @@ type SetEvent = Extract<WatchEvent, { type: 'set' }>;
 function watchMeasurement(userId: string, ev: SetEvent) {
   if (sessionKey(userId, ev) !== ev.session_id)
     throw new AppError('wrong_session', 'Revisa el turno del reloj.', 409);
-  if (
-    !ev.confirmed ||
-    (!ev.set.revision &&
-      new Date(Date.parse(ev.set.done_at) - 18000000).toISOString().slice(0, 10) !== ev.date)
-  )
+  if (!ev.confirmed || (!ev.set.revision && todayBogota(new Date(ev.set.done_at)) !== ev.date))
     throw new AppError('unverified', 'Confirma la serie y revisa la fecha del reloj.', 400);
   return {
     ...ev.set,
     source: 'watch' as const,
+    tech: null,
+    pain: null,
+    confidence_level: 'watch_confirmed' as const,
     event_id: ev.event_id,
     device_id: ev.device_id,
     effort_reported: ev.set.effort_reported ?? false,
@@ -203,8 +203,9 @@ export const watchService = {
         confirmed: true,
         effort_reported: false,
         rir: 0,
-        pain: 0 as const,
-        tech: 4 as const,
+        pain: null,
+        tech: null,
+        confidence_level: 'import_confirmed' as const,
       }));
     if (!sets.length || sets.length !== input.selections.length)
       throw new AppError('fit_selection', 'Selecciona series reales sin repetir.', 400);

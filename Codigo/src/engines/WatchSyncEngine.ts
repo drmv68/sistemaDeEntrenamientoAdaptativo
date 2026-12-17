@@ -1,3 +1,4 @@
+import { hasLegacyDefaults } from './evidence';
 import { dailyState } from '@/engines/daily';
 import { restStep } from '@/engines/pacing';
 import { PlainLanguageAdapter } from '@/engines/PlainLanguageAdapter';
@@ -140,8 +141,11 @@ export function resolveSyncConflict(
   if (
     previous.kg === incoming.kg &&
     previous.reps === incoming.reps &&
-    previous.tech === incoming.tech &&
-    previous.pain === incoming.pain &&
+    ((previous.tech === incoming.tech && previous.pain === incoming.pain) ||
+      (hasLegacyDefaults(previous) &&
+        incoming.source === 'watch' &&
+        incoming.tech === null &&
+        incoming.pain === null)) &&
     previous.effort_reported === incoming.effort_reported &&
     (incoming.effort_reported === false || previous.rir === incoming.rir)
   )

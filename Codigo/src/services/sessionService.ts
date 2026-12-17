@@ -1,4 +1,5 @@
 import 'server-only';
+import { validPain, validateTrainingEvidence } from '@/engines/evidence';
 import { resolveSyncConflict } from '@/engines/WatchSyncEngine';
 import { warmupFor, mergeWarmup, type Warmup } from '@/lib/warmup';
 import { intervalsByExercise, medianInterval } from '@/engines/pacing';
@@ -15,7 +16,6 @@ import {
   ReadinessEngine,
   VolumeMatrixEngine,
   addDays,
-  epley,
 } from '@/engines';
 import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { prescribedEffort } from '@/engines/progression';
@@ -288,7 +288,7 @@ function buildSessionItems(
             ? {
                 base: basePrediction,
                 lastKg: mem.last_kg,
-                tech: mem.last_pain === 0 && mem.last_complete !== false ? mem.last_tech : 0,
+                tech: mem.last_pain === 0 && mem.last_complete !== false ? mem.last_tech : null,
                 limit: item.rep_max,
                 extraRep:
                   item.technique === 'normal' &&
@@ -350,8 +350,66 @@ function buildSessionItems(
   }
 }
 
+// El marcador viaja en la misma escritura condicional que la acción. Permite recuperar
+// el recibo si la conexión se corta entre guardar el turno y responder al Atajo.
+type WatchWrite = { mark: string; state: string; rev: number };
+function watchChange(write: WatchWrite | undefined, user: UserPublic, log?: SessionLog) {
+  if (!write) return {};
+  if (
+    log?.closed_at ||
+    log?.log_obj.pending_close ||
+    (user.state_obj.revision ?? '') !== write.state ||
+    1 + (log?.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0) !== write.rev
+  )
+    throw new AppError('changed', 'Abre de nuevo la tarjeta.', 409);
+  return { watch_started: true, watch_marks: [...(log?.log_obj.watch_marks ?? []).slice(-63), write.mark] };
+}
+
 export const sessionService = {
-  async getToday(userId: string, opts?: { date?: string; dayKey?: string }): Promise<SessionDTO> {
+  async startWatch(
+    userId: string,
+    input: { date: string; day_key: string; run_id: string; watch: WatchWrite },
+  ) {
+    const { date, day_key } = input;
+    const [{ user, plan, week }, logs] = await Promise.all([
+      loadActiveContext(userId, date, day_key),
+      userRepo.getLogs(userId, { date }),
+    ]);
+    const log = logs.find((l) => belongs(l, user.state_obj) && l.day_key === day_key);
+    if (
+      (user.state_obj.run_id ?? plan.id) !== input.run_id ||
+      log?.log_obj.watch_started ||
+      log?.log_obj.sets.length
+    )
+      throw new AppError('changed', 'Abre de nuevo la tarjeta.', 409);
+    await userRepo.upsertLog({
+      ...(log?.id ? { id: log.id } : {}),
+      user_id: userId,
+      plan_id: plan.id,
+      week_num: week,
+      day_key,
+      session_date: date,
+      closed_at: null,
+      status: log?.status ?? null,
+      log_obj: {
+        sets: [],
+        swaps: {},
+        checkin: { ...CHECKIN_DEFAULTS },
+        run_id: user.state_obj.run_id,
+        ...log?.log_obj,
+        ...watchChange(input.watch, user, log),
+      },
+    });
+  },
+  async getToday(
+    userId: string,
+    opts?: {
+      date?: string;
+      dayKey?: string;
+      watch?: boolean;
+      matchTurn?: (run: string, key: string) => boolean;
+    },
+  ): Promise<SessionDTO> {
     const date = opts?.date ?? todayBogota();
     const user = await userRepo.getPublic(userId);
     if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
@@ -359,6 +417,7 @@ export const sessionService = {
     const { active_plan_id, plan_start_date, day_moves, turn_moves, deload_flag, deload_until } =
       user.state_obj;
     if (!active_plan_id || !plan_start_date) return emptySession(date, true);
+    if (opts?.watch && date < plan_start_date) return emptySession(date, false);
 
     const [plan, overrides] = await Promise.all([
       planService.getPlan(active_plan_id),
@@ -380,18 +439,30 @@ export const sessionService = {
       };
     }
 
-    const turn = (opts?.dayKey ? resolved.find((t) => t.key === opts.dayKey) : resolved[0]) ?? resolved[0]!;
-    const dayKey = turn.key;
     const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
 
     const [logs, exercises] = await Promise.all([
-      userRepo.getLogs(userId, { dates: [date, addDays(date, -7)] }),
+      userRepo.getLogs(userId, opts?.watch ? { date } : { dates: [date, addDays(date, -7)] }),
       userRepo.getExercises(),
     ]);
 
-    const log = logs.find(
-      (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === dayKey,
+    const current = new Map(
+      logs.filter((l) => belongs(l, user.state_obj) && l.session_date === date).map((l) => [l.day_key, l]),
     );
+    const open = (t: ResolvedTurn) => !current.get(t.key)?.closed_at;
+    const active = (t: ResolvedTurn) => {
+      const obj = current.get(t.key)?.log_obj;
+      return open(t) && (obj?.watch_started || obj?.sets.length);
+    };
+    const selectTurn = () => {
+      if (opts?.matchTurn)
+        return resolved.find((t) => opts.matchTurn?.(user.state_obj.run_id ?? plan.id, t.key));
+      if (opts?.dayKey) return resolved.find((t) => t.key === opts.dayKey);
+      if (opts?.watch) return resolved.find(active) ?? resolved.find(open) ?? resolved.at(-1);
+    };
+    const turn = selectTurn() ?? resolved[0]!;
+    const dayKey = turn.key;
+    const log = current.get(dayKey);
     const summary =
       log?.closed_at && !log.log_obj.pending_close
         ? {
@@ -421,6 +492,9 @@ export const sessionService = {
       weeks_total: plan.weeks_total,
       day_key: dayKey,
       watch: user.state_obj.watch ?? { platform: 'apple', auto_sync: true },
+      ...(opts?.watch
+        ? { watch_started: log?.log_obj.watch_started, watch_marks: log?.log_obj.watch_marks }
+        : {}),
       watch_state: user.state_obj.revision ?? '',
       sync_rev: 1 + (log?.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0),
       deleted_ids: log?.log_obj.deleted_ids,
@@ -572,7 +646,11 @@ export const sessionService = {
       previous.id === existing?.id &&
       sets.length === previous.log_obj.sets.length &&
       sets.every(
-        (s, i) => s.id === previous.log_obj.sets[i]?.id && s.ex_id === previous.log_obj.sets[i]?.ex_id,
+        (s, i) =>
+          s.id === previous.log_obj.sets[i]?.id &&
+          s.ex_id === previous.log_obj.sets[i]?.ex_id &&
+          s.kg === previous.log_obj.sets[i]?.kg &&
+          s.reps === previous.log_obj.sets[i]?.reps,
       ) &&
       run_id === (user.state_obj.run_id ?? plan.id)
     )
@@ -683,7 +761,7 @@ export const sessionService = {
 
   async saveSet(
     userId: string,
-    input: { date?: string; run_id?: string; day_key: string; set: SetLog },
+    input: { date?: string; run_id?: string; day_key: string; set: SetLog; watch?: WatchWrite },
     following: readonly SetLog[] = [],
   ): Promise<{ ok: true }> {
     const date = input.date ?? todayBogota();
@@ -699,6 +777,7 @@ export const sessionService = {
     const existing = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
     );
+    const marker = watchChange(input.watch, user, existing);
     const prevSets = existing?.log_obj.sets ?? [];
     const original = prevSets.find((s) => s.id === input.set.id);
     if (
@@ -794,6 +873,7 @@ export const sessionService = {
         ...existing?.log_obj,
         ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
         run_id: user.state_obj.run_id,
+        ...marker,
         sets: nextSets,
         targets: {
           ...existing?.log_obj.targets,
@@ -822,7 +902,14 @@ export const sessionService = {
 
   async undo(
     userId: string,
-    input: { date: string; day_key: string; run_id: string; id: string; revision?: number },
+    input: {
+      date: string;
+      day_key: string;
+      run_id: string;
+      id: string;
+      revision?: number;
+      watch?: WatchWrite;
+    },
   ) {
     const { user, plan } = await loadActiveContext(userId, input.date, input.day_key);
     const log = (await userRepo.getLogs(userId, { date: input.date })).find(
@@ -866,6 +953,7 @@ export const sessionService = {
       ...log,
       log_obj: {
         ...log.log_obj,
+        ...watchChange(input.watch, user, log),
         deleted_ids: [...(log.log_obj.deleted_ids ?? []), target.id],
         targets,
         swaps,
@@ -1013,8 +1101,9 @@ export const sessionService = {
             reps,
             rir: item.prediction.rir,
             effort_reported: false,
-            pain: 0,
-            tech: 4,
+            pain: null,
+            tech: null,
+            confidence_level: adj ? 'manual' : 'estimated',
             done_at: nowIso,
           };
           exSets.push(s);
@@ -1058,41 +1147,43 @@ export const sessionService = {
 
     const receipt = crypto.randomUUID();
     const status: Readiness = 'solid';
-    await userRepo.upsertLog({
-      ...(existing?.id ? { id: existing.id } : {}),
-      user_id: userId,
-      plan_id: plan.id,
-      session_date: date,
-      week_num: week,
-      day_key: input.day_key,
-      status,
-      log_obj: {
-        ...existing?.log_obj,
-        retroactive: true,
-        confirmed: [...adjMap.keys()],
-        ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
-        run_id: user.state_obj.run_id,
-        deload: isDeload,
-        records,
-        receipt,
-        pending_close: false,
-        sets,
-        checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
-        swaps,
+    await userRepo.commitClose({
+      revision: user.state_obj.revision,
+      overrideVersion: overrides?.updated_at,
+      log: {
+        ...(existing?.id ? { id: existing.id } : {}),
+        user_id: userId,
+        plan_id: plan.id,
+        session_date: date,
+        week_num: week,
+        day_key: input.day_key,
+        status,
+        log_obj: {
+          ...existing?.log_obj,
+          retroactive: true,
+          confirmed: [...adjMap.keys()],
+          ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
+          run_id: user.state_obj.run_id,
+          deload: isDeload,
+          records,
+          receipt,
+          pending_close: false,
+          sets,
+          checkin: existing?.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
+          swaps,
+        },
+        closed_at: nowIso,
       },
-      closed_at: nowIso,
-    });
-
-    await userRepo.saveState(userId, {
-      ...user.state_obj,
-      receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
-      recentTraining: recordTurn(user.state_obj.recentTraining, {
-        date,
-        key: turn.key,
-        good: false,
-        easy: [],
-      }),
-      e1rm_map: nextMap,
+      changes: {
+        receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
+        recentTraining: recordTurn(user.state_obj.recentTraining, {
+          date,
+          key: turn.key,
+          good: false,
+          easy: [],
+        }),
+        e1rm_map: nextMap,
+      },
     });
 
     return { ok: true, status };
@@ -1100,7 +1191,7 @@ export const sessionService = {
 
   async close(
     userId: string,
-    input: { date?: string; run_id?: string; day_key: string; revision?: number },
+    input: { date?: string; run_id?: string; day_key: string; revision?: number; watch?: WatchWrite },
     correction?: SetLog,
   ): Promise<{ status: Readiness; next: { deload_triggered: boolean; message: string } }> {
     const date = input.date ?? todayBogota();
@@ -1119,6 +1210,7 @@ export const sessionService = {
     if (!existing?.log_obj.sets.length) {
       throw new AppError('no_sets', 'Registra al menos una serie antes de terminar la sesión.', 400);
     }
+    const closeMarker = watchChange(input.watch, user, existing);
     const retry = Boolean(existing.log_obj.pending_close);
     if (
       input.revision !== undefined &&
@@ -1169,6 +1261,45 @@ export const sessionService = {
     const byEx = new Map<string, SetLog[]>();
     for (const s of existing.log_obj.sets) {
       byEx.set(s.ex_id, [...(byEx.get(s.ex_id) ?? []), s]);
+    }
+
+    // Cierres interrumpidos antes de la migración. Nunca restaurar prior
+    // sobre una sesión más reciente ni volver a aplicar un recibo consumido.
+    if (retry) {
+      const receipt = existing.log_obj.receipt ?? existing.id;
+      const applied = user.state_obj.receipts?.includes(receipt);
+      const superseded =
+        [...byEx.keys()].some((id) => {
+          const previous = user.state_obj.e1rm_map[id];
+          return previous && previous.updated > date;
+        }) ||
+        logs.some(
+          (log) =>
+            log.id !== existing.id &&
+            log.closed_at &&
+            !log.log_obj.pending_close &&
+            !log.log_obj.history_only &&
+            (log.session_date > date ||
+              (log.session_date === date &&
+                existing.closed_at &&
+                Date.parse(log.closed_at) >= Date.parse(existing.closed_at))),
+        );
+      if (applied || superseded) {
+        await userRepo.commitClose({
+          log: { ...existing, log_obj: { ...existing.log_obj, receipt, pending_close: false } },
+          revision: user.state_obj.revision,
+          changes: null,
+        });
+        return {
+          status: existing.status ?? 'solid',
+          next: {
+            deload_triggered: false,
+            message: applied
+              ? 'Sesión guardada.'
+              : 'Guardamos el historial y conservamos tu progreso más reciente.',
+          },
+        };
+      }
     }
 
     const prior: NonNullable<SessionLog['log_obj']['prior']> = existing.log_obj.prior ?? {
@@ -1232,7 +1363,7 @@ export const sessionService = {
         week,
         existing.id,
       );
-      const cadence = intervalsByExercise(existing.log_obj.sets);
+      const cadence = intervalsByExercise(existing.log_obj.sets.filter(validateTrainingEvidence));
       const volEng = new VolumeMatrixEngine({
         exercises: [...exCatalog.values()],
         priority: plan.plan_obj.priority,
@@ -1251,13 +1382,15 @@ export const sessionService = {
         }
 
       for (const [exId, sets] of byEx.entries()) {
-        if (!isStrength(exId)) continue;
+        if (!isStrength(exId) || !sets.every(validateTrainingEvidence)) continue;
         const rawPrev = nextMap[exId];
         const prev = rawPrev ? { ...rawPrev } : undefined;
         if (isDeloadSession || (prev && prev.updated > date)) {
           // Conservar la señal de dolor sin aprender una caída por entrenar ligero.
-          if (prev && isDeloadSession && prev.updated <= date)
-            nextMap[exId] = { ...prev, last_pain: Math.max(prev.last_pain, ...sets.map((s) => s.pain)) };
+          if (prev && isDeloadSession && prev.updated <= date) {
+            const pain = [prev.last_pain, ...sets.map((s) => s.pain)].filter(validPain);
+            if (pain.length) nextMap[exId] = { ...prev, last_pain: Math.max(...pain) };
+          }
           continue;
         }
 
@@ -1270,12 +1403,8 @@ export const sessionService = {
           target?.plan.technique,
           target ? { ...target.plan, rir: target.prediction.rir } : undefined,
         );
-        const sessionMax =
-          updated?.e1rm ??
-          Math.max(
-            ...sets.filter((s) => s.reps > 0).map((s) => epley(s.kg, s.reps, s.inferred_rir ?? s.rir)),
-            0,
-          );
+        if (!updated || updated === prev) continue;
+        const sessionMax = updated.e1rm;
 
         if (rawPrev && sessionMax > 0 && !target?.split) {
           if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {
@@ -1285,41 +1414,39 @@ export const sessionService = {
           if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) declined.add(exId);
         }
 
-        if (updated && updated !== prev) {
-          if (target?.split) {
-            updated.drops_in_row = prev?.drops_in_row ?? 0;
-            updated.stagnant_sessions = prev?.stagnant_sessions ?? 0;
-          }
-          updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
-          saveInferredEffort(sets, updated);
-          nextMap[exId] = updated;
-          // Auto-adaptar sparse diff en user_plan_overrides (solo fuera de descarga y si existe en el plan)
-          if (target && !target.split && !isDeloadSession && !existing.log_obj.retroactive) {
-            const baseItem = baseByOrigId.get(target.original_ex_id) ?? target.plan;
-            const ovKey = turn.key + ':' + target.original_ex_id;
-            const original = nextOverrides[ovKey] ?? nextOverrides[target.original_ex_id];
-            if (original?.source === 'user' || (prior.goal && prior.goal !== goal)) continue;
-            if (prior.overrides && !(ovKey in prior.overrides))
-              prior.overrides[ovKey] = nextOverrides[ovKey] ?? null;
-            const adapted = effortEng.adaptOverride({
-              goal,
-              baseItem,
-              effectiveItem: target.plan,
-              memory: updated,
-              sets,
-              checkin: existing.log_obj.reported ? existing.log_obj.checkin : undefined,
-              volumeAlert: volAlerts.get(target.chip),
-              existing: original,
-              date,
-            });
-            if (adapted && JSON.stringify(adapted) !== JSON.stringify(original)) {
-              if ((adapted.sets ?? 0) > target.plan.sets) {
-                updated.stagnant_sessions = 0;
-                updated.last_boost = date;
-              }
-              nextOverrides[ovKey] = adapted;
-              overridesChanged = true;
+        if (target?.split) {
+          updated.drops_in_row = prev?.drops_in_row ?? 0;
+          updated.stagnant_sessions = prev?.stagnant_sessions ?? 0;
+        }
+        updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
+        saveInferredEffort(sets, updated);
+        nextMap[exId] = updated;
+        // Auto-adaptar sparse diff en user_plan_overrides (solo fuera de descarga y si existe en el plan)
+        if (target && !target.split && !isDeloadSession && !existing.log_obj.retroactive) {
+          const baseItem = baseByOrigId.get(target.original_ex_id) ?? target.plan;
+          const ovKey = turn.key + ':' + target.original_ex_id;
+          const original = nextOverrides[ovKey] ?? nextOverrides[target.original_ex_id];
+          if (original?.source === 'user' || (prior.goal && prior.goal !== goal)) continue;
+          if (prior.overrides && !(ovKey in prior.overrides))
+            prior.overrides[ovKey] = nextOverrides[ovKey] ?? null;
+          const adapted = effortEng.adaptOverride({
+            goal,
+            baseItem,
+            effectiveItem: target.plan,
+            memory: updated,
+            sets,
+            checkin: existing.log_obj.reported ? existing.log_obj.checkin : undefined,
+            volumeAlert: volAlerts.get(target.chip),
+            existing: original,
+            date,
+          });
+          if (adapted && JSON.stringify(adapted) !== JSON.stringify(original)) {
+            if ((adapted.sets ?? 0) > target.plan.sets) {
+              updated.stagnant_sessions = 0;
+              updated.last_boost = date;
             }
+            nextOverrides[ovKey] = adapted;
+            overridesChanged = true;
           }
         }
       }
@@ -1366,45 +1493,45 @@ export const sessionService = {
       const expiredDeload = Boolean(user.state_obj.deload_until && date > user.state_obj.deload_until);
 
       const receipt = retry ? (existing.log_obj.receipt ?? existing.id) : crypto.randomUUID();
-      const sealed = retry
-        ? existing
-        : await userRepo.upsertLog({
-            ...existing,
-            status,
-            closed_at: existing.closed_at ?? new Date().toISOString(),
-            log_obj: {
-              ...existing.log_obj,
-              ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
-              deload:
-                plan.plan_obj.deload_weeks.includes(week) ||
-                Boolean(prior.flag && (!prior.until || date <= prior.until)),
-              declined: [...declined],
-              records,
-              prior,
-              receipt,
-              pending_close: true,
-            },
-          });
-      const receipts = user.state_obj.receipts ?? [];
-      if (!receipts.includes(receipt)) {
-        await userRepo.saveState(userId, {
-          ...user.state_obj,
-          receipts: [...receipts.slice(-63), receipt],
+      const outcome = await userRepo.commitClose({
+        log: {
+          ...existing,
+          status,
+          closed_at: existing.closed_at ?? new Date().toISOString(),
+          log_obj: {
+            ...existing.log_obj,
+            ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
+            ...closeMarker,
+            deload: isDeloadSession,
+            declined: [...declined],
+            records,
+            prior,
+            receipt,
+            pending_close: false,
+          },
+        },
+        revision: user.state_obj.revision,
+        overrideVersion: overrides?.updated_at,
+        overrides: overridesChanged ? { goal, overrides_obj: nextOverrides } : undefined,
+        changes: {
+          receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
           recentTraining: recordTurn(user.state_obj.recentTraining, { date, key: turn.key, ...evidence }),
           e1rm_map: nextMap,
           deload_flag: triggerDeload ? true : expiredDeload ? false : user.state_obj.deload_flag,
           deload_until: triggerDeload ? addDays(date, 7) : expiredDeload ? null : user.state_obj.deload_until,
-        });
-      }
-      if (overridesChanged) {
-        await userRepo.savePlanOverrides({
-          user_id: userId,
-          plan_id: plan.id,
-          goal,
-          overrides_obj: nextOverrides,
-        });
-      }
-      await userRepo.upsertLog({ ...sealed, log_obj: { ...sealed.log_obj, pending_close: false } });
+        },
+      });
+      if (outcome !== 'applied')
+        return {
+          status,
+          next: {
+            deload_triggered: false,
+            message:
+              outcome === 'history'
+                ? 'Guardamos el historial y conservamos tu progreso más reciente.'
+                : 'Sesión guardada.',
+          },
+        };
       return {
         status,
         next: {

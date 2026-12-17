@@ -46,12 +46,38 @@ vi.mock('@/services/userRepo', () => ({
     saveState: vi.fn(async (_id: string, next) => {
       savedState = next;
     }),
-    getLogs: vi.fn(async () => storedLogs),
+    getLogs: vi.fn(async (_id: string, opts?: { offset?: number }) =>
+      structuredClone(
+        opts?.offset === undefined ? storedLogs : storedLogs.slice(opts.offset, opts.offset + 250),
+      ),
+    ),
+    commitClose: vi.fn(
+      async (input: Parameters<typeof import('@/services/userRepo').userRepo.commitClose>[0]) => {
+        const { log, changes } = input;
+        const outcome = changes
+          ? 'applied'
+          : savedState.receipts?.includes(log.log_obj.receipt!)
+            ? 'replay'
+            : 'history';
+        const full = {
+          ...log,
+          id: log.id ?? crypto.randomUUID(),
+          log_obj: {
+            ...log.log_obj,
+            history_only: outcome === 'history',
+            sync_rev: (log.log_obj.sync_rev ?? 0) + 1,
+          },
+        };
+        storedLogs = [full, ...storedLogs.filter((l) => l.id !== full.id)];
+        if (changes) savedState = { ...savedState, ...changes };
+        return outcome;
+      },
+    ),
     upsertLog: vi.fn(async (log: Omit<SessionLog, 'id'> & { id?: string }) => {
       const full: SessionLog = {
         ...log,
         log_obj: { ...log.log_obj, sync_rev: (log.log_obj.sync_rev ?? 0) + 1 },
-        id: log.id ?? 'log-1',
+        id: log.id ?? crypto.randomUUID(),
       };
       storedLogs = [
         full,
@@ -106,7 +132,14 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     await watchService.confirmImport('dani', input);
     await watchService.confirmImport('dani', input);
     expect(storedLogs[0]?.log_obj.sets).toMatchObject([
-      { kg: 62.5, source: 'watch_import', confirmed: true },
+      {
+        kg: 62.5,
+        source: 'watch_import',
+        confirmed: true,
+        tech: null,
+        pain: null,
+        confidence_level: 'import_confirmed',
+      },
     ]);
     expect(savedState.e1rm_map).toEqual({});
     await sessionService.close('dani', input);
@@ -231,7 +264,14 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       rir: 0,
       done_at: new Date().toISOString(),
     };
-    const event = { action: 'set', run_id: vacPlan.id, date: '2026-12-14', day_key: 'lun_am', set };
+    const event = {
+      action: 'set',
+      confirmed: true,
+      run_id: vacPlan.id,
+      date: '2026-12-14',
+      day_key: 'lun_am',
+      set,
+    };
     const send = async (body: unknown, account = 'dani') =>
       (
         await watch.PATCH(
@@ -242,6 +282,8 @@ describe('F6 — sessionService, progressService & apiClient', () => {
           }),
         )
       ).status;
+    expect(await send({ ...event, confirmed: undefined })).toBe(400);
+    expect(await send({ ...event, set: { ...set, done_at: '2026-12-13T18:00:00Z' } })).toBe(400);
     expect(await send({ ...event, confirmed: false })).toBe(400);
     expect(await send({ ...event, set: { ...set, confirmed: false } })).toBe(400);
     expect(await send({ ...event, set: { ...set, source: 'watch_import' } })).toBe(400);
@@ -256,7 +298,14 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       await send({ ...event, set: { ...set, revision: 1, kg: 32, done_at: '2026-12-14T17:00:00Z' } }),
     ).toBe(200);
     expect(storedLogs[0]?.log_obj.sets).toMatchObject([
-      { kg: 32, done_at: set.done_at, rir: ex.prediction.rir },
+      {
+        kg: 32,
+        done_at: set.done_at,
+        rir: ex.prediction.rir,
+        tech: null,
+        pain: null,
+        confidence_level: 'watch_confirmed',
+      },
     ]);
     expect(await send(event)).toBe(409);
     expect(await send({ ...event, set: { ...set, id: 'gap', set_idx: 3 } })).toBe(409);
@@ -384,6 +433,115 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     await sessionService.close('dani', shift);
     expect(savedState.recentTraining).toMatchObject([{ date: shift.date, good: false }]);
   });
+  const scope = { date: '2026-12-14', day_key: 'lun_am', run_id: vacPlan.id };
+  async function measured(kg = 30, date = scope.date) {
+    const ex_id = (await sessionService.getToday('dani', { date, dayKey: scope.day_key })).items[0]!.ex_id;
+    const set = {
+      ex_id,
+      id: 'measurement-' + date,
+      kg,
+      reps: 9,
+      set_idx: 1,
+      tech: null,
+      pain: null,
+      rir: 2,
+      done_at: date + 'T13:00:00Z',
+      source: 'watch' as const,
+      effort_reported: false,
+    };
+    await sessionService.saveSet('dani', { ...scope, date, set });
+    return set;
+  }
+
+  it('un evento antiguo tras un fallo de cierre no borra los 50 kg de la semana posterior', async () => {
+    const early = await measured();
+    const log = storedLogs[0]!;
+    log.closed_at = early.done_at;
+    log.log_obj.pending_close = true;
+    log.log_obj.prior = { memory: {}, flag: false, until: null };
+    log.log_obj.receipt = 'interrupted';
+    const later = '2026-12-21';
+    vi.setSystemTime(new Date(later + 'T15:00:00Z'));
+    const subsequent = await measured(50, later);
+    expect(subsequent.ex_id).toEqual(early.ex_id);
+    await sessionService.close('dani', { ...scope, date: later });
+    const before = structuredClone(savedState);
+    await sessionService.saveSet('dani', { ...scope, set: early });
+    expect(savedState.e1rm_map[early.ex_id]?.last_kg).toBe(50);
+    expect(savedState).toEqual(before);
+    expect(storedLogs).toHaveLength(2);
+    expect(storedLogs.find((x) => x.session_date === scope.date)?.log_obj).toMatchObject({
+      history_only: true,
+      pending_close: false,
+    });
+  });
+
+  it('reintentar una sesión ya aplicada solo retira la marca pendiente', async () => {
+    await measured();
+    await sessionService.close('dani', scope);
+    storedLogs[0]!.log_obj.pending_close = true;
+    const before = structuredClone(savedState);
+    await sessionService.close('dani', scope);
+    expect(savedState).toEqual(before);
+    expect(storedLogs[0]!.log_obj.pending_close).toBe(false);
+  });
+
+  it('si la RPC falla el turno se conserva abierto y reintentar aplica una sola muestra', async () => {
+    const { userRepo } = await import('@/services/userRepo');
+    const set = await measured();
+    const before = structuredClone(storedLogs);
+    vi.mocked(userRepo.commitClose).mockRejectedValueOnce(new Error('rollback'));
+    await expect(sessionService.close('dani', scope)).rejects.toThrow('rollback');
+    expect(storedLogs).toEqual(before);
+    expect(savedState.e1rm_map).toEqual({});
+    await sessionService.close('dani', scope);
+    await sessionService.close('dani', scope);
+    expect(savedState.e1rm_map[set.ex_id]?.samples).toHaveLength(1);
+  });
+
+  it('una sugerencia no confirmada no agrega muestras ni activa récords', async () => {
+    await measured();
+    storedLogs[0]!.log_obj.sets[0]!.confirmed = false;
+    await sessionService.close('dani', scope);
+    expect(savedState.e1rm_map).toEqual({});
+    expect(storedLogs[0]!.log_obj.records).toEqual([]);
+  });
+
+  it('el registro retroactivo sugerido conserva procedencia y no crea fuerza', async () => {
+    await sessionService.completeRetroactive('dani', scope);
+    expect(savedState.e1rm_map).toEqual({});
+    expect(storedLogs[0]!.log_obj.sets[0]).toMatchObject({
+      confirmed: false,
+      tech: null,
+      pain: null,
+      confidence_level: 'estimated',
+    });
+  });
+
+  it('la auditoría encuentra un ejercicio más allá del registro 250 sin escribir memoria', async () => {
+    const set = await measured();
+    await sessionService.close('dani', scope);
+    const old = storedLogs[0]!;
+    storedLogs.unshift(
+      ...Array.from({ length: 250 }, (_, i) => ({
+        ...old,
+        id: 'other-' + i,
+        log_obj: { ...old.log_obj, sets: [] },
+      })),
+    );
+    const before = structuredClone(savedState);
+    const route = await import('@/app/api/progress/route');
+    const result = await route.GET(
+      new Request('https://example.org/api/progress?audit_exercise=' + set.ex_id),
+    );
+    expect((await result.json()).data).toMatchObject({
+      preview: true,
+      truncated: false,
+      candidate: { last_kg: 30 },
+    });
+    expect(savedState).toEqual(before);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -583,4 +741,253 @@ it('avisa solo si coinciden pérdida rápida y descenso repetido reciente del pl
   } finally {
     vi.useRealTimers();
   }
+});
+
+vi.mock('@/lib/supabase', async () => {
+  const { createClient } = await import('@supabase/supabase-js');
+  const client = createClient('https://local.invalid', 'test-key', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: (...args: Parameters<typeof fetch>) => fetch(...args) },
+  });
+  return { getSupabase: () => client };
+});
+import { GET as next } from '@/app/api/watch/next/route';
+import { POST as sync } from '@/app/api/watch/sync/route';
+import { POST as pulse } from '@/app/api/watch/hr-batch/route';
+import { digest } from '@/lib/watchAuth';
+
+describe('V2 Atajos con sesión real del plan', () => {
+  const token = 'gym_' + 'a'.repeat(43);
+  const events = new Map<string, { receipt: unknown }>();
+  let revoked = false;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T15:00Z'));
+    storedLogs = [];
+    savedState = { ...mockUser.state_obj, e1rm_map: {}, run_id: 'ciclo-1' };
+    events.clear();
+    revoked = false;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      const url = new URL(input),
+        q = url.searchParams;
+      const data = init.body ? JSON.parse(String(init.body)) : null;
+      const one = (row: unknown) =>
+        Response.json(
+          new Headers(init.headers).get('accept')?.includes('vnd.pgrst.object') ? row : row ? [row] : [],
+        );
+      if (url.pathname.endsWith('/user_watch_tokens')) {
+        if (q.get('revoked_at') !== 'is.null' || q.get('token_hash') !== 'eq.' + digest(token) || revoked)
+          return one(null);
+        return one({ id: 'w1', user_id: 'dani' });
+      }
+      if (!url.pathname.endsWith('/watch_events')) throw Error('tabla inesperada');
+      if (init.method === 'POST') {
+        if (data.user_id !== 'dani') throw Error('cuenta equivocada');
+        events.set(data.event_id, data);
+      } else {
+        if (q.get('user_id') !== 'eq.dani') throw Error('cuenta equivocada');
+        const key = q.get('event_id')!.slice(3);
+        if (init.method === 'PATCH') Object.assign(events.get(key)!, data);
+        else return one(events.get(key));
+      }
+      return new Response(null, { status: 204 });
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const req = (body?: unknown) =>
+    new Request('https://example.org/api/watch', {
+      method: body ? 'POST' : 'GET',
+      headers: { authorization: 'Bearer ' + token },
+      body: JSON.stringify(body),
+    });
+  const read = async () => (await next(req())).json();
+  const input = (c: Record<string, unknown>, action: string) => ({
+    sessionId: c.sessionId,
+    exerciseId: c.exerciseId,
+    setIndex: c.setIndex,
+    revision: c.revision,
+    action,
+    eventId: action + '-' + c.revision,
+  });
+  const send = async (body: unknown) => (await sync(req(body))).json();
+  const start = async () => send(input(await read(), 'start'));
+  it('rechaza un token revocado o una cookie sin token antes de tocar la sesión', async () => {
+    revoked = true;
+    for (const route of [next, sync, pulse]) expect((await route(req())).status).toBe(401);
+    expect((await next(new Request('https://example.org'))).status).toBe(401);
+    expect(events.size).toBe(0);
+  });
+  it('entrega tarjetas planas de menos de 1 KB con inicio único y turno exacto', async () => {
+    const first = await read();
+    expect(first).toMatchObject({ needsStart: true, setIndex: 1, finished: false });
+    expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(1024);
+    const started = await start();
+    expect(started).toMatchObject({ status: 'ok', needsStart: false });
+    expect((await read()).revision).toBe(started.revision);
+    expect((await sync(req({ ...input(started, 'confirm'), setIndex: 2 }))).status).toBe(409);
+  });
+  it('rechaza otra sesión, revisión anterior, suplantación de cuenta y números inválidos', async () => {
+    const c = await start(),
+      body = input(c, 'confirm');
+    for (const overrides of [
+      { sessionId: '2026-12-14.' + 'f'.repeat(32) },
+      { revision: '0'.repeat(24) },
+      { exerciseId: 'otro' },
+    ])
+      expect((await sync(req({ ...body, ...overrides }))).status).toBe(409);
+    for (const overrides of [
+      { user_id: 'otra' },
+      { weight: null },
+      { weight: '' },
+      { reps: '8,2' },
+      { forceConfirm: 'true' },
+    ])
+      expect((await sync(req({ ...body, ...overrides }))).status).toBe(400);
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(0);
+  });
+  it('recorre el turno solo con las respuestas de sync y entrega la tarjeta para finalizar', async () => {
+    let c = await start();
+    const n = (await sessionService.getToday('dani')).items.reduce((sum, i) => sum + i.prediction.sets, 0);
+    for (let i = 0; i < n; i++) {
+      c = await send(input(c, 'confirm'));
+      expect(c.status).toBe('ok');
+      expect(Buffer.byteLength(JSON.stringify(c))).toBeLessThan(1024);
+    }
+    expect(c).toMatchObject({ setIndex: 0, exerciseId: '', finished: false, restSeconds: 0 });
+    expect(await send(input(c, 'finish'))).toMatchObject({ finished: true, status: 'ok' });
+  });
+  it('ajusta coma decimal y confirma un reintento una sola vez', async () => {
+    const action = { ...input(await start(), 'adjust'), weight: '82,5', reps: '10', forceConfirm: true };
+    const result = await send(action);
+    expect(result.status).toBe('ok');
+    expect(await send({ ...action, weight: 82.5 })).toEqual(result);
+    expect((await read()).revision).toBe(result.revision);
+    expect(storedLogs[0]?.log_obj.sets).toMatchObject([
+      { kg: 82.5, reps: 10, pain: null, tech: null, confirmed: true },
+    ]);
+    expect((await sync(req({ ...action, reps: 11 }))).status).toBe(409);
+  });
+  it('pide confirmación antes de guardar un valor atípico', async () => {
+    const body = { ...input(await start(), 'adjust'), weight: '800' };
+    expect(await send(body)).toMatchObject({ status: 'needs_confirmation' });
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(0);
+    expect((await send({ ...body, forceConfirm: true })).status).toBe('ok');
+  });
+  it('recupera el recibo tras un corte y deshace sin duplicar', async () => {
+    const body = input(await start(), 'confirm');
+    const c = await send(body);
+    events.get(body.eventId)!.receipt = { pending: true, restSeconds: c.restSeconds };
+    expect((await send(body)).revision).toBe(c.revision);
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(1);
+    expect(await send(input(c, 'undo'))).toMatchObject({ status: 'ok', setIndex: 1, needsStart: false });
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(0);
+  });
+  it('cierra una vez, permite el segundo turno y conserva la memoria al recibir pulso', async () => {
+    const c = await send(input(await start(), 'confirm'));
+    const finish = input(c, 'finish');
+    expect(await send(finish)).toMatchObject({ finished: true, status: 'ok' });
+    const before = structuredClone(savedState);
+    expect((await read()).sessionId).not.toBe(c.sessionId);
+    expect((await send(finish)).finished).toBe(true);
+    const samples = [0, 30, 60, 90].flatMap((t, i) =>
+      [-2, -1, 0].map((d) => ({
+        ts: new Date(Date.now() + (t + d) * 1000).toISOString(),
+        bpm: 150 - i * 10,
+      })),
+    );
+    vi.setSystemTime(new Date('2026-12-14T15:02Z'));
+    const body = {
+      sessionId: c.sessionId,
+      timestampsText: samples.map((p) => p.ts).join('\r\n'),
+      bpmText: samples.map((p) => p.bpm).join('\n'),
+    };
+    expect(await (await pulse(req(body))).json()).toEqual({ status: 'ok', matched: 1, updated: 1 });
+    expect(storedLogs[0]?.log_obj.sets[0]?.recovery).toEqual({ end: 150, s30: 140, s60: 130, s90: 120 });
+    expect(await (await pulse(req({ samples }))).json()).toMatchObject({ matched: 1, updated: 0 });
+    expect(savedState).toEqual(before);
+  });
+  it('rechaza listas desiguales y evita mover una línea vacía', async () => {
+    for (const bpmText of ['150', '150\n\n145'])
+      expect(
+        (await pulse(req({ timestampsText: '2026-12-14T14:00:00Z\n2026-12-14T14:00:01Z', bpmText }))).status,
+      ).toBe(400);
+  });
+  it('asocia pulso en español solo al turno más reciente en las últimas seis horas', async () => {
+    await send(input(await start(), 'confirm'));
+    const current = storedLogs[0]!;
+    const older = structuredClone(current);
+    older.day_key = 'otro';
+    older.id = 'otro';
+    older.log_obj.sets[0]!.done_at = '2026-12-14T14:59:59Z';
+    storedLogs.push(older);
+    vi.setSystemTime(new Date('2026-12-14T15:02:00Z'));
+    const batch = {
+      timestampsText: ['09:59:57', '09:59:58', '', '09:59:59', '10:00:00', '10:00:28', '10:00:29', '10:00:30']
+        .map((t) => (t ? '2026-12-14T' + t + '-05:00' : ''))
+        .join('\r\n'),
+      bpmText: '142,5 lpm\n142,5\n\n142,5 LPM\nerror\n120 bpm\n120,0\n120 lpm',
+    };
+    expect(await (await pulse(req(batch))).json()).toEqual({ status: 'ok', matched: 1, updated: 1 });
+    expect(storedLogs.find((l) => l.id === current.id)?.log_obj.sets[0]?.recovery).toMatchObject({
+      end: 143,
+      s30: 120,
+    });
+    expect(older.log_obj.sets[0]?.recovery).toBeUndefined();
+    expect(await (await pulse(req({ ...batch, sessionId: '' }))).json()).toMatchObject({
+      matched: 1,
+      updated: 0,
+    });
+    vi.setSystemTime(new Date('2026-12-14T21:00:01Z'));
+    expect(await (await pulse(req(batch))).json()).toEqual({ status: 'ok', matched: 0, updated: 0 });
+  });
+  it('acepta controles sin posición, cambia la revisión al deshacer y vuelve a aceptar el mismo recibo', async () => {
+    const control = (c: Record<string, unknown>, action: string) => ({
+      action,
+      sessionId: c.sessionId,
+      revision: c.revision,
+      eventId: action + '-' + c.revision,
+    });
+    const open = await send(control(await read(), 'start'));
+    expect(open).toMatchObject({ needsStart: false, status: 'ok' });
+    expect((await sync(req(control(open, 'confirm')))).status).toBe(400);
+    const saved = await send(input(open, 'confirm'));
+    const undo = { ...control(saved, 'undo'), completedAt: '2026-12-14T10:00:00-05:00' };
+    const restored = await send(undo);
+    expect(restored).toMatchObject({ status: 'ok', setIndex: 1 });
+    expect(restored.revision).not.toBe(saved.revision);
+    expect(restored.revision).not.toBe(open.revision);
+    expect((await read()).revision).toBe(restored.revision);
+    expect(await send(undo)).toEqual(restored);
+    const second = await send(input(restored, 'confirm'));
+    expect(await send(control(second, 'finish'))).toMatchObject({ finished: true, status: 'ok' });
+  });
+  it('devuelve 200 y un mensaje corto tanto en descanso como tras el último turno', async () => {
+    savedState.day_moves = { '2026-12-14': '2026-12-15' };
+    const rest = await next(req());
+    expect(rest.status).toBe(200);
+    expect(await rest.json()).toMatchObject({ finished: true, message: 'Hoy es día de descanso' });
+    savedState.day_moves = {};
+    for (let turn = 0; turn < 2; turn++) {
+      const c = await send(input(await start(), 'confirm'));
+      expect(await send(input(c, 'finish'))).toMatchObject({ finished: true });
+    }
+    const complete = await next(req());
+    expect(complete.status).toBe(200);
+    expect(await complete.json()).toMatchObject({ finished: true, message: 'Entrenamiento completado' });
+  });
+  it('resume la última serie y distingue el cierre confirmado de un turno parcial', async () => {
+    let c = await start();
+    const n = (await sessionService.getToday('dani')).items.reduce((sum, i) => sum + i.prediction.sets, 0);
+    for (let i = 0; i < n; i++) c = await send(input(c, 'confirm'));
+    expect(c.summaryText).toBe(n + '/' + n + ' series · Listo para cerrar');
+    const result = await send(input(c, 'finish'));
+    expect(result.summaryText).toBe(n + '/' + n + ' series · Sesión guardada');
+    expect(result.summaryText.length).toBeLessThan(60);
+    const partial = await send(input(await start(), 'confirm'));
+    const closed = await send(input(partial, 'finish'));
+    expect(closed.summaryText).toMatch(/^1\/\d+ series · Sesión guardada$/);
+  });
 });

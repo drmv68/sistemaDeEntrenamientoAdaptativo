@@ -61,9 +61,10 @@ export interface ExerciseMemory {
   intervals?: number[];
   stagnant_sessions?: number;
   last_boost?: string;
+  watchTop?: { reps: number; sets: number; technique: PlanItem['technique']; count: number };
   ceiling?: { reps: number; sets: number; count: number };
-  last_pain: number;
-  last_tech: number;
+  last_pain: number | null;
+  last_tech: number | null;
   drops_in_row: number;
   samples: { date: string; e1rm: number }[]; // máx 12, FIFO
   updated: string;
@@ -180,8 +181,9 @@ export interface SetLog {
   rir: number;
   inferred_rir?: number;
   effort_reported?: boolean;
-  pain: Pain;
-  tech: Tech;
+  pain: Pain | null;
+  tech: Tech | null;
+  confidence_level?: 'watch_confirmed' | 'import_confirmed' | 'manual' | 'estimated';
   recovery?: import('@/engines/cardio').Recovery;
   hr_avg?: number;
   hr_peak?: number;
@@ -196,6 +198,8 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  watch_started?: boolean;
+  watch_marks?: string[];
   sync_rev?: number;
   deleted_ids?: string[];
   fit_activity?: string;
@@ -213,6 +217,7 @@ export interface LogObj {
   run_id?: string;
   reported?: boolean;
   pending_close?: boolean;
+  history_only?: boolean;
   receipt?: string;
   prior?: {
     overrides?: Record<string, PlanOverrideEntry | null>;
@@ -257,7 +262,7 @@ export interface Prediction {
 export interface SessionItemDTO {
   split?: 'previous' | 'current';
   interval?: number | null;
-  basis?: { base: Prediction; lastKg: number; tech: number; limit: number; extraRep?: boolean };
+  basis?: { base: Prediction; lastKg: number; tech: number | null; limit: number; extraRep?: boolean };
   is_compound?: boolean;
   ex_id: string;
   original_ex_id: string;
@@ -281,6 +286,8 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  watch_started?: boolean;
+  watch_marks?: string[];
   watch?: WatchPrefs;
   watch_state?: string;
   sync_rev?: number;

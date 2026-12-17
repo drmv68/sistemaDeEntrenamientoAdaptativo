@@ -91,8 +91,8 @@ export function ExerciseCard({
   const reps = manualReps ?? item.prediction.reps;
   const [issueOpen, setIssueOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
-  const [pain, setPain] = useState<Pain>(SET_DEFAULTS.pain);
-  const [tech, setTech] = useState<Tech>(SET_DEFAULTS.tech);
+  const [pain, setPain] = useState<Pain | null>(SET_DEFAULTS.pain);
+  const [tech, setTech] = useState<Tech | null>(SET_DEFAULTS.tech);
   const [expandedDone, setExpandedDone] = useState(false);
 
   const resetEdit = () => {
@@ -423,7 +423,9 @@ export function ExerciseCard({
                   ))}
                 </div>
               </div>
-              <p className="text-[11px] text-[var(--faint)]">{PAIN_HINTS[pain]}</p>
+              <p className="text-[11px] text-[var(--faint)]">
+                {pain === null ? 'Sin evaluar' : PAIN_HINTS[pain]}
+              </p>
             </div>
 
             <div className="flex items-center justify-between">
