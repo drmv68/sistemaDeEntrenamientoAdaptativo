@@ -17,10 +17,10 @@ async function readTurn(user: string, id: string) {
     throw new AppError('changed', 'Actualiza la tarjeta del reloj.', 409);
   return session;
 }
-function summary(session: SessionDTO, closed: boolean) {
+function summary(session: SessionDTO) {
   const done = session.items.reduce((sum, i) => sum + i.done.length, 0);
   const total = session.items.reduce((sum, i) => sum + i.prediction.sets, 0);
-  return done + '/' + total + ' series · ' + (closed ? 'Sesión guardada' : 'Listo para cerrar');
+  return done + '/' + total + ' series · Sesión guardada';
 }
 
 export const POST = watchRoute(async (device, req) => {
@@ -28,9 +28,7 @@ export const POST = watchRoute(async (device, req) => {
   const user = device.user_id;
   // La ruta habitual de una serie conserva una sola lectura del turno.
   if (command.action === 'confirm' || command.action === 'adjust') {
-    const result = await sync(device, command);
-    if (result.status !== 'ok' || result.setIndex !== 0) return result;
-    return { ...result, summaryText: summary(await readTurn(user, command.sessionId), false) };
+    return sync(device, command);
   }
   const control = command;
   // La hora implícita la registra PostgreSQL al insertar el evento. No debe cambiar el hash de un reintento.
@@ -75,5 +73,5 @@ export const POST = watchRoute(async (device, req) => {
     return stored.receipt;
   });
   if (control.action !== 'finish' || !session) return result;
-  return { ...result, summaryText: summary(session, true) };
+  return { ...result, summaryText: summary(session) };
 });

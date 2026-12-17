@@ -43,6 +43,7 @@ export const watchSyncSchema = z
     weight: decimal.pipe(SetSchema.shape.kg).optional(),
     reps: decimal.pipe(SetSchema.shape.reps).optional(),
     forceConfirm: z.boolean().optional(),
+    autoFinish: z.boolean().optional(),
     completedAt: z.iso
       .datetime({ offset: true })
       .transform((t) => new Date(t).toISOString())

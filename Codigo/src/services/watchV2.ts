@@ -20,6 +20,8 @@ function load(user: string, id?: string) {
     matchTurn: id ? (run, day) => turnId(user, date, run, day) === id : undefined,
   });
 }
+const pendingSets = (s: SessionDTO) =>
+  s.items.reduce((n, i) => i.split === 'previous' ? n : n + Math.max(0, i.prediction.sets - i.done.length), 0);
 const remaining = (s: SessionDTO) =>
   s.items.find((i) => i.split !== 'previous' && i.done.length < i.prediction.sets);
 const changed = () => new AppError('changed', 'Actualiza la tarjeta del reloj.', 409);
@@ -33,6 +35,7 @@ function card(user: string, s: SessionDTO) {
     JSON.stringify([sessionId, s.sync_rev, s.watch_state, exerciseId, p?.kg, p?.reps, p?.sets, finished]),
   ).slice(0, 24);
   const result = {
+    isLastSet: !finished && pendingSets(s) === 1,
     needsStart: !finished && !s.watch_started && !s.items.some((i) => i.done.length),
     sessionId,
     exerciseId,
@@ -88,6 +91,9 @@ export async function sync(device: Device, raw: unknown) {
       : undefined;
   const writing = b.action === 'confirm' || b.action === 'adjust';
   const item = remaining(s);
+  // Congelar la decisión inicial: un reintento de otra serie nunca debe cerrar el turno.
+  const shouldClose = writing && b.autoFinish === true &&
+    (saved.data ? saved.data.receipt.autoClose === true : current.isLastSet);
   const weight = b.weight ?? current.weight,
     reps = b.reps ?? current.reps;
   if (!applied) {
@@ -96,7 +102,7 @@ export async function sync(device: Device, raw: unknown) {
       current.revision !== b.revision ||
       current.exerciseId !== b.exerciseId ||
       current.setIndex !== b.setIndex ||
-      current.needsStart !== (b.action === 'start') ||
+      (!writing && current.needsStart !== (b.action === 'start')) ||
       (writing && !item)
     )
       throw changed();
@@ -127,7 +133,7 @@ export async function sync(device: Device, raw: unknown) {
           session_id: b.sessionId,
           action: b.action,
           payload_hash: hash,
-          receipt: { pending: true, restSeconds: current.restSeconds },
+          receipt: { pending: true, restSeconds: current.restSeconds, autoClose: shouldClose },
         });
       if (error?.code === '23505') throw changed();
       if (error) throw error;
@@ -169,15 +175,37 @@ export async function sync(device: Device, raw: unknown) {
         confirmed: true,
         confidence_level: 'watch_confirmed',
       };
+      // saveSet ya persiste watch_started y la marca en la misma escritura que la serie.
       await sessionService.saveSet(user, { ...scope, set });
+      s.watch_started = true;
       item.done.push(set);
     }
     if (after === s) s.sync_rev = scope.watch.rev + 1;
   }
+  // Si se cortó la conexión tras guardar la última serie, retomar solo el cierre.
+  const closeMark = 'close-' + mark;
+  let autoFinished = shouldClose && Boolean(after.watch_marks?.includes(closeMark));
+  if (shouldClose && !after.closed && !remaining(after)) {
+    const lastSaved = after.items.some(i => i.done.some(set => set.id === 'watch-' + hash));
+    if (!lastSaved || (applied && after.watch_marks?.at(-1) !== mark)) throw changed();
+    const rev = after.sync_rev!;
+    await sessionService.close(user, {
+      ...scope, revision: rev, watch: { ...scope.watch, rev, mark: closeMark },
+    });
+    after.sync_rev = rev + 1;
+    after.closed = true;
+    autoFinished = true;
+  }
   const next = card(user, after);
+  const done = after.items.reduce((n, i) => n + i.done.length, 0);
   const receipt = {
     status: 'ok',
     ...next,
+    autoFinished,
+    ...(writing && !next.setIndex ? {
+      summaryText: done + '/' + (done + pendingSets(after)) + ' series · ' +
+        (next.finished ? 'Sesión guardada' : 'Listo para cerrar'),
+    } : {}),
     restSeconds: writing && next.setIndex ? (saved.data?.receipt.restSeconds ?? current.restSeconds) : 0,
   };
   const { error } = await db

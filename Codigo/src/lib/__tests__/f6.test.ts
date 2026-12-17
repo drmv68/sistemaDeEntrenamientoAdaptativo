@@ -814,6 +814,62 @@ describe('V2 Atajos con sesión real del plan', () => {
   });
   const send = async (body: unknown) => (await sync(req(body))).json();
   const start = async () => send(input(await read(), 'start'));
+  it('V2.1 inicia al confirmar la primera serie y no duplica el inicio ni la serie', async () => {
+    const first = await read();
+    const body = { ...input(first, 'confirm'), autoFinish: true };
+    expect(first).toMatchObject({ needsStart: true, isLastSet: false });
+    const result = await send(body);
+    expect(result).toMatchObject({ status: 'ok', needsStart: false, finished: false, autoFinished: false });
+    expect(await send(body)).toEqual(result);
+    expect(storedLogs[0]?.log_obj).toMatchObject({ watch_started: true, sync_rev: 1 });
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(1);
+    expect((await read()).revision).toBe(result.revision);
+    expect(events.size).toBe(1);
+  });
+
+  it('V2.1 marca solo la última serie del turno en next y sync, incluso al ajustar', async () => {
+    const session = await sessionService.getToday('dani');
+    const total = session.items.reduce((sum, i) => sum + i.prediction.sets, 0);
+    let c = await read();
+    for (let i = 0; i < total; i++) {
+      expect(c.isLastSet).toBe(i === total - 1);
+      expect((await read()).isLastSet).toBe(c.isLastSet);
+      c = await send({ ...input(c, 'adjust'), reps: c.reps, autoFinish: true, forceConfirm: true });
+      expect(c.finished).toBe(i === total - 1);
+    }
+    expect(c).toMatchObject({ autoFinished: true, isLastSet: false, setIndex: 0 });
+  });
+
+  it('V2.1 cierra con la última confirmación y aprende una vez aunque se corte el guardado', async () => {
+    const { userRepo } = await import('@/services/userRepo');
+    // El lunes tiene dos turnos. El segundo simula un fallo después de guardar la serie.
+    for (const interrupted of [false, true]) {
+      let c = await read();
+      const session = await sessionService.getToday('dani', { watch: true });
+      const n = session.items.reduce((sum, i) => sum + i.prediction.sets, 0);
+      for (let i = 1; i < n; i++) c = await send(input(c, 'confirm'));
+      const body = { ...input(c, 'confirm'), autoFinish: true };
+      const before = structuredClone(savedState);
+      if (interrupted) {
+        vi.mocked(userRepo.commitClose).mockRejectedValueOnce(new Error('corte'));
+        expect((await sync(req(body))).status).toBe(500);
+        expect(savedState).toEqual(before);
+        expect(storedLogs[0]?.log_obj.sets).toHaveLength(n);
+      }
+      const result = await send(body);
+      expect(result).toMatchObject({
+        status: 'ok', finished: true, autoFinished: true, setIndex: 0, restSeconds: 0,
+        summaryText: n + '/' + n + ' series · Sesión guardada',
+      });
+      expect(storedLogs[0]?.closed_at).toBeTruthy();
+      expect(storedLogs[0]?.log_obj.sets).toHaveLength(n);
+      expect(savedState.e1rm_map).not.toEqual(before.e1rm_map);
+      const learned = structuredClone(savedState);
+      expect(await send(body)).toEqual(result);
+      expect(savedState).toEqual(learned);
+    }
+  });
+
   it('rechaza un token revocado o una cookie sin token antes de tocar la sesión', async () => {
     revoked = true;
     for (const route of [next, sync, pulse]) expect((await route(req())).status).toBe(401);
