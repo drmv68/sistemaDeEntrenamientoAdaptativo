@@ -345,7 +345,7 @@ export default function HoyPage() {
               if (!res.remaining) await refetch();
             }}
           >
-            Sincronizar
+            Reintentar envío
           </button>
           <button type="button" className="ml-3 underline cursor-pointer" onClick={downloadPending}>
             Exportar pendientes

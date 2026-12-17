@@ -915,4 +915,79 @@ describe('V2 Atajos con sesión real del plan', () => {
         (await pulse(req({ timestampsText: '2026-12-14T14:00:00Z\n2026-12-14T14:00:01Z', bpmText }))).status,
       ).toBe(400);
   });
+  it('asocia pulso en español solo al turno más reciente en las últimas seis horas', async () => {
+    await send(input(await start(), 'confirm'));
+    const current = storedLogs[0]!;
+    const older = structuredClone(current);
+    older.day_key = 'otro';
+    older.id = 'otro';
+    older.log_obj.sets[0]!.done_at = '2026-12-14T14:59:59Z';
+    storedLogs.push(older);
+    vi.setSystemTime(new Date('2026-12-14T15:02:00Z'));
+    const batch = {
+      timestampsText: ['09:59:57', '09:59:58', '', '09:59:59', '10:00:00', '10:00:28', '10:00:29', '10:00:30']
+        .map((t) => (t ? '2026-12-14T' + t + '-05:00' : ''))
+        .join('\r\n'),
+      bpmText: '142,5 lpm\n142,5\n\n142,5 LPM\nerror\n120 bpm\n120,0\n120 lpm',
+    };
+    expect(await (await pulse(req(batch))).json()).toEqual({ status: 'ok', matched: 1, updated: 1 });
+    expect(storedLogs.find((l) => l.id === current.id)?.log_obj.sets[0]?.recovery).toMatchObject({
+      end: 143,
+      s30: 120,
+    });
+    expect(older.log_obj.sets[0]?.recovery).toBeUndefined();
+    expect(await (await pulse(req({ ...batch, sessionId: '' }))).json()).toMatchObject({
+      matched: 1,
+      updated: 0,
+    });
+    vi.setSystemTime(new Date('2026-12-14T21:00:01Z'));
+    expect(await (await pulse(req(batch))).json()).toEqual({ status: 'ok', matched: 0, updated: 0 });
+  });
+  it('acepta controles sin posición, cambia la revisión al deshacer y vuelve a aceptar el mismo recibo', async () => {
+    const control = (c: Record<string, unknown>, action: string) => ({
+      action,
+      sessionId: c.sessionId,
+      revision: c.revision,
+      eventId: action + '-' + c.revision,
+    });
+    const open = await send(control(await read(), 'start'));
+    expect(open).toMatchObject({ needsStart: false, status: 'ok' });
+    expect((await sync(req(control(open, 'confirm')))).status).toBe(400);
+    const saved = await send(input(open, 'confirm'));
+    const undo = { ...control(saved, 'undo'), completedAt: '2026-12-14T10:00:00-05:00' };
+    const restored = await send(undo);
+    expect(restored).toMatchObject({ status: 'ok', setIndex: 1 });
+    expect(restored.revision).not.toBe(saved.revision);
+    expect(restored.revision).not.toBe(open.revision);
+    expect((await read()).revision).toBe(restored.revision);
+    expect(await send(undo)).toEqual(restored);
+    const second = await send(input(restored, 'confirm'));
+    expect(await send(control(second, 'finish'))).toMatchObject({ finished: true, status: 'ok' });
+  });
+  it('devuelve 200 y un mensaje corto tanto en descanso como tras el último turno', async () => {
+    savedState.day_moves = { '2026-12-14': '2026-12-15' };
+    const rest = await next(req());
+    expect(rest.status).toBe(200);
+    expect(await rest.json()).toMatchObject({ finished: true, message: 'Hoy es día de descanso' });
+    savedState.day_moves = {};
+    for (let turn = 0; turn < 2; turn++) {
+      const c = await send(input(await start(), 'confirm'));
+      expect(await send(input(c, 'finish'))).toMatchObject({ finished: true });
+    }
+    const complete = await next(req());
+    expect(complete.status).toBe(200);
+    expect(await complete.json()).toMatchObject({ finished: true, message: 'Entrenamiento completado' });
+  });
+  it('resume la última serie y distingue el cierre confirmado de un turno parcial', async () => {
+    let c = await start();
+    const n = (await sessionService.getToday('dani')).items.reduce((sum, i) => sum + i.prediction.sets, 0);
+    for (let i = 0; i < n; i++) c = await send(input(c, 'confirm'));
+    expect(c.summaryText).toBe(n + '/' + n + ' series · Listo para cerrar');
+    const result = await send(input(c, 'finish'));
+    expect(result.summaryText).toBe(n + '/' + n + ' series · Sesión guardada');
+    expect(result.summaryText.length).toBeLessThan(60);
+    const partial = await send(input(await start(), 'confirm'));
+    const closed = await send(input(partial, 'finish'));
+    expect(closed.summaryText).toMatch(/^1\/\d+ series · Sesión guardada$/);
+  });
 });

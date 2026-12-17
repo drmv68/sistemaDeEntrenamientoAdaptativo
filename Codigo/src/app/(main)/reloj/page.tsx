@@ -19,11 +19,21 @@ export default function Reloj() {
   const [created, show] = useState<Creation>();
   const [busy, wait] = useState(false);
   const [message, notify] = useState('');
-  const [copied, mark] = useState(false);
+  const [copied, mark] = useState<'token' | 'url'>();
+  const baseUrl = typeof window === 'undefined' ? '' : window.location.origin + '/api/watch';
+  async function copy(kind: 'token' | 'url', text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('');
+      mark(kind);
+    } catch {
+      notify('Mantén pulsado el texto para copiarlo.');
+    }
+  }
   async function generate() {
     wait(true);
     notify('');
-    mark(false);
+    mark(undefined);
     const res = await api<Creation>(path, { method: 'POST', body: JSON.stringify({ type }) });
     wait(false);
     if (!res.ok) return notify('No se pudo generar el código. Actualiza la lista antes de repetir.');
@@ -67,22 +77,24 @@ export default function Reloj() {
             {created.token}
           </code>
           <div className="flex gap-2">
-            <Button
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(created.token);
-                  mark(true);
-                } catch {
-                  notify('Mantén pulsado el código para copiarlo.');
-                }
-              }}
-            >
-              {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? 'Copiado' : 'Copiar código'}
+            <Button onClick={() => void copy('token', created.token)}>
+              {copied === 'token' ? <Check size={16} /> : <Copy size={16} />}{' '}
+              {copied === 'token' ? 'Copiado' : 'Copiar código'}
             </Button>
             <Button variant="ghost" onClick={() => show(undefined)}>
               Ocultar
             </Button>
           </div>
+        </Card>
+      )}
+      {Boolean(data?.length) && (
+        <Card className="space-y-2">
+          <p className="text-xs text-[var(--muted)]">URL base de la API</p>
+          <code className="block break-all select-all text-sm">{baseUrl}</code>
+          <Button variant="soft" size="sm" onClick={() => void copy('url', baseUrl)}>
+            {copied === 'url' ? <Check size={15} /> : <Copy size={15} />}
+            {copied === 'url' ? 'URL copiada' : 'Copiar URL'}
+          </Button>
         </Card>
       )}
       {data?.map((d) => (
@@ -91,7 +103,7 @@ export default function Reloj() {
             <h2 className="font-medium">{names[d.watch_type]}</h2>
             <p className="text-xs text-[var(--muted)]">
               {d.last_used_at
-                ? 'Último uso ' + new Date(d.last_used_at).toLocaleString('es-CO')
+                ? 'Última conexión · ' + new Date(d.last_used_at).toLocaleString('es-CO')
                 : 'Esperando primer uso'}
             </p>
           </div>

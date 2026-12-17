@@ -21,6 +21,44 @@ export function resultText(data: NonNullable<SessionDTO['summary']>) {
   );
 }
 
+// Se explica la prescripción guardada de hoy. La siguiente sesión puede tener otro objetivo.
+function watchResult(session: SessionDTO) {
+  const items = session.items.filter((i) => i.done.some((s) => s.source === 'watch' && s.confirmed));
+  if (!items.length) return null;
+  const synced = items.flatMap((i) => i.done.filter((s) => s.source === 'watch' && s.confirmed));
+  const recovered = synced.filter(
+    (s) => s.recovery && (s.recovery.s30 || s.recovery.s60 || s.recovery.s90),
+  ).length;
+  const item =
+    items.find((i) => i.prediction.action === 'cut_pain') ??
+    items.find((i) => i.prediction.action === 'up') ??
+    items.find((i) => i.prediction.action === 'deload') ??
+    items[0]!;
+  const reason = item.prediction.reason_simple
+    .replace(/\. ([A-ZÁÉÍÓÚ])/g, (_, letter: string) => ', ' + letter.toLowerCase())
+    .replace(/\.$/, '');
+  return (
+    <div className="space-y-1 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--text-soft)]">
+      <p>
+        {synced.length} {synced.length === 1 ? 'serie sincronizada' : 'series sincronizadas'} con el reloj
+      </p>
+      <p>
+        Recuperación cardíaca ·{' '}
+        {recovered
+          ? 'Procesada en ' +
+            recovered +
+            ' de ' +
+            synced.length +
+            (synced.length === 1 ? ' serie' : ' series')
+          : 'Pendiente de pulso suficiente'}
+      </p>
+      <p>
+        Objetivo de hoy · {item.name} · {reason}.
+      </p>
+    </div>
+  );
+}
+
 export function SessionSummary({ session, actions }: { session: SessionDTO; actions?: React.ReactNode }) {
   const [showCalc, setShowCalc] = useState(false);
   const data = session.summary;
@@ -45,6 +83,7 @@ export function SessionSummary({ session, actions }: { session: SessionDTO; acti
       >
         {resultText(data)}
       </p>
+      {watchResult(session)}
       {data.records?.map((n) => (
         <p
           className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gold-border)] bg-[var(--gold-bg)] px-3 py-1 text-xs font-semibold text-[var(--gold)]"

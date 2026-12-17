@@ -43,5 +43,17 @@ export const watchSyncSchema = z
     weight: decimal.pipe(SetSchema.shape.kg).optional(),
     reps: decimal.pipe(SetSchema.shape.reps).optional(),
     forceConfirm: z.boolean().optional(),
+    completedAt: z.iso
+      .datetime({ offset: true })
+      .transform((t) => new Date(t).toISOString())
+      .optional(),
   })
   .strict();
+
+// El Atajo puede omitir la posición solo en acciones sobre el turno completo.
+export const watchCommandSchema = z.union([
+  watchSyncSchema.omit({ completedAt: true }).extend({ action: z.enum(['confirm', 'adjust']) }),
+  watchSyncSchema.partial({ exerciseId: true, setIndex: true }).extend({
+    action: z.enum(['start', 'undo', 'finish']),
+  }),
+]);
