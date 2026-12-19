@@ -79,6 +79,7 @@ export interface WatchPrefs {
 }
 
 export interface UserState {
+  tutorial_v1?: "done" | "skipped";
   warmup_rev?: number;
   warmup?: import('@/lib/warmup').WarmupPrefs;
   watch?: WatchPrefs;
