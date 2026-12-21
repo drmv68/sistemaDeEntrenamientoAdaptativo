@@ -447,7 +447,7 @@ export const sessionService = {
     const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
 
     const [logs, exercises] = await Promise.all([
-      userRepo.getLogs(userId, opts?.watch ? { date } : { dates: [date, addDays(date, -7)] }),
+      userRepo.getLogs(userId, { date }),
       userRepo.getExercises(),
     ]);
 
@@ -471,7 +471,10 @@ export const sessionService = {
     const summary =
       log?.closed_at && !log.log_obj.pending_close
         ? {
-            ...weeklySummary(log, logs),
+            ...weeklySummary(log, opts?.watch ? [] : await userRepo.getLogs(userId,{
+              previous:{plan:plan.id,day:dayKey,run:log.log_obj.run_id,before:date},
+              from:plan_start_date,limit:1,progressOnly:true,
+            })),
             records: log.log_obj.records,
           }
         : undefined;

@@ -107,7 +107,7 @@ export const NUTRITION = {
   kcal_per_kg_week: 1100,
   clamp: 200,
   step: 50,
-  min_weeks: 2,
+  min_weeks: 3,
 } as const;
 
 export const PROJECTION_WEEKS = 4;

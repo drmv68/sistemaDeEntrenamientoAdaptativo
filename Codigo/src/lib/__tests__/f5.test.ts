@@ -177,3 +177,10 @@ it('rechaza una reserva vacía sin confundirla con cero y respeta la fila físic
   expect(explainExcel(err)).toContain('«2»');
   expect(parse(0).ok).toBe(true);
 });
+
+it('rechaza hojas sobredimensionadas antes de convertirlas a registros',()=>{
+  const wb = XLSX.read(readFileSync('data/plans/vacacional_8s.xlsx'), {type:'buffer'});
+  XLSX.utils.sheet_add_aoa(wb.Sheets.RUTINA!,[['extra']],{origin:'A10001'});
+  const result = parseAndValidateExcel(XLSX.write(wb,{type:'buffer',bookType:'xlsx'}));
+  expect(result.errors[0]).toMatchObject({sheet:'RUTINA',row:10001});
+});

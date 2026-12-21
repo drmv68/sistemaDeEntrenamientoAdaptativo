@@ -105,7 +105,7 @@ export interface UserState {
   >;
   deload_flag: boolean;
   deload_until: string | null;
-  plan_history: { plan_id: string; start: string; end: string | null; goal?: PlanGoal }[];
+  plan_history: { plan_id: string; start: string; end: string | null; sessions?: number; weeksTrained?: number; strengthChangePct?: Record<string, number>; goal?: PlanGoal }[];
   body_weights: { date: string; kg: number }[]; // máx 90
 }
 

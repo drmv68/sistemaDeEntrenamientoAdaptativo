@@ -106,9 +106,11 @@ it.each([
       goal,
       weight_kg,
       body_weights: [
+        { date: '2026-12-07', kg: weight_kg * (1 - 2 * rate / 100) },
         { date, kg: weight_kg * (1 - rate / 100) },
         { date: '2026-12-21', kg: weight_kg },
       ],
+      today: '2026-12-28',
     });
     expect(result.rate_pct_week).toBeCloseTo(rate);
     expect(result.kcal_adjust).toBe(0);

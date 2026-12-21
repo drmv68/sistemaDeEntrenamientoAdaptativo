@@ -65,7 +65,7 @@ export const progressService = {
       streak.push({ date: d, status: statusByDate.get(d) ?? 'rest' });
     }
 
-    // 3) Series de fuerza + proyección 4 semanas (hasta 6 ejercicios principales)
+    // 3) Series de fuerza + proyección 4 semanas (historial acotado por ejercicio)
     const planExOrder = new Set<string>();
     if (plan) {
       for (const weekDays of Object.values(plan.plan_obj.weeks)) {
@@ -107,6 +107,7 @@ export const progressService = {
     // 4) Nutrición y tendencia de peso corporal
     const nutEngine = new NutritionEngine();
     const nutrition = nutEngine.compute({
+      today,
       goal: overrides?.goal ?? user.state_obj.active_goal ?? 'muscle',
       weight_kg: user.weight_kg,
       body_weights: user.state_obj.body_weights,

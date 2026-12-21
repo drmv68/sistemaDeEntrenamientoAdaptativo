@@ -20,7 +20,7 @@ constants.ts (export const, `as const`):
   REST_DEFAULT={isolation:75, compound:150}; REST_MIN=60
   EDIT_WINDOW_H=24
   NUTRITION.rates en % del peso por semana según objetivo.
-  NUTRITION={rates, kcal_per_kg_week:1100, clamp:200, step:50, min_weeks:2}
+  NUTRITION={rates, kcal_per_kg_week:1100, clamp:200, step:50, min_weeks:3}
   CACHE_TTL_S={holidays:2592000, weather:3600, media:604800}
   HOT_TEMP_C=30; DEFAULT_COORDS={lat:2.9273, lon:-75.2819} (Neiva); TIMEZONE='America/Bogota'
   COOKIE_NAME='gym_session'; JWT_DAYS=30

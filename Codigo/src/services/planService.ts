@@ -1,3 +1,4 @@
+import { cycleChanges } from '@/engines/summary';
 import { cycleAt } from '@/engines/returnPlan';
 import { validCalibration } from '@/engines/loadChecks';
 import 'server-only';
@@ -194,7 +195,16 @@ export const planService = {
     const start = today;
     const history = structuredClone(user.state_obj.plan_history);
     const currentOpen = history[history.length - 1];
+    const [prior,logs] = await Promise.all([
+      userRepo.getPlanOverrides(userId,plan.id),
+      currentOpen && !currentOpen.end ? userRepo.getLogs(userId,{from:currentOpen.start,progressOnly:true}) : [],
+    ]);
+    const manual = Object.fromEntries(Object.entries(prior?.overrides_obj ?? {}).filter(([,v])=>v.source==='user'));
     if (currentOpen && currentOpen.end === null) {
+      const done = logs.filter(l=>belongs(l,user.state_obj) && l.closed_at && !l.log_obj.pending_close && l.log_obj.sets.length);
+      currentOpen.strengthChangePct = cycleChanges(done);
+      currentOpen.sessions = done.length;
+      currentOpen.weeksTrained = new Set(done.map(l=>l.week_num)).size;
       currentOpen.end = today;
     }
     history.push({ plan_id: plan.id, start, end: null, goal });
@@ -220,7 +230,7 @@ export const planService = {
       user_id: userId,
       plan_id: plan.id,
       goal,
-      overrides_obj: {},
+      overrides_obj: manual,
     });
 
     return { active_plan_id: plan.id, goal };

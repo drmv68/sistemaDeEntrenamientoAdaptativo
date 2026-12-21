@@ -102,11 +102,21 @@ export function parseAndValidateExcel(
   buffer: Buffer | ArrayBuffer,
   knownExercises: ReadonlyMap<string, Exercise> = new Map(),
 ): ExcelParseResult {
-  const wb = XLSX.read(buffer, { type: 'buffer' });
+  const limits = {META: 200, EJERCICIOS: 2000, RUTINA: 10000};
+  const wb = XLSX.read(buffer, { type: 'buffer', sheets: Object.keys(limits), sheetRows: 10001 });
   const errors: ExcelError[] = [];
   const warnings: string[] = [];
 
-  for (const reqSheet of ['META', 'EJERCICIOS', 'RUTINA']) {
+  for (const [reqSheet,limit] of Object.entries(limits)) {
+    const sheet = wb.Sheets[reqSheet];
+    const ref = sheet?.['!fullref'] ?? sheet?.['!ref'];
+    if (ref) {
+      const end = XLSX.utils.decode_range(ref).e;
+      if (end.r >= limit || end.c >= 64) {
+        errors.push({sheet:reqSheet,row:end.r >= limit ? limit+1 : 1,col:end.c >= 64 ? 'BM' : '-',
+          msg: `La hoja admite hasta ${limit} filas y 64 columnas. Elimina las filas o columnas sobrantes.`});
+      }
+    }
     if (!wb.SheetNames.includes(reqSheet)) {
       errors.push({ sheet: reqSheet, row: 1, col: '-', msg: `Falta la hoja obligatoria "${reqSheet}".` });
     }

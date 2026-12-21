@@ -31,9 +31,9 @@ export function storyData(session: SessionDTO) {
     comparison:
       pct === null
         ? data.baseline
-          ? 'Sin referencia de la semana pasada.'
+          ? 'Primera sesión de este turno.'
           : 'Sin ejercicios de fuerza en común.'
-        : 'Frente al mismo turno de la semana pasada.',
+        : 'Frente al turno anterior del mismo tipo.',
     records: records.slice(0, 3),
     extra: Math.max(0, records.length - 3),
   };

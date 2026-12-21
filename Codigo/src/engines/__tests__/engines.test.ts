@@ -233,6 +233,7 @@ describe('VolumeMatrixEngine, ReadinessEngine, NutritionEngine & PlainLanguageAd
 
     const nEng = new NutritionEngine();
     const nOut = nEng.compute({
+      today: '2026-12-22',
       goal: 'muscle',
       weight_kg: 78,
       start_date: '2026-12-01',

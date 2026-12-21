@@ -155,6 +155,7 @@ export const userRepo = {
       date?: string;
       limit?: number;
       exerciseId?: string;
+      previous?: { plan: string; day: string; run?: string; before: string };
       progressOnly?: boolean;
     },
   ): Promise<SessionLog[]> {
@@ -170,6 +171,12 @@ export const userRepo = {
       .order('session_date', { ascending: false })
       .order('id');
     if (opts?.offset !== undefined) q = q.range(opts.offset, opts.offset + 249);
+    if (opts?.previous) {
+      const {plan,day,run,before} = opts.previous;
+      q = q.eq('plan_id',plan).eq('day_key',storageKey(day,run)).lt('session_date',before)
+        .not('closed_at','is',null).not('log_obj->sets','eq','[]')
+        .or('log_obj->>pending_close.is.null,log_obj->>pending_close.eq.false');
+    }
     if (opts?.dates) q = q.in('session_date', opts.dates);
     if (opts?.date) q = q.eq('session_date', opts.date);
     if (opts?.from) q = q.gte('session_date', opts.from);

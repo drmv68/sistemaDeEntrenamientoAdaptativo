@@ -645,7 +645,12 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     const progress = await progressService.get('dani');
     expect(progress.streak).toHaveLength(84);
     expect(progress.volume.length).toBeGreaterThan(10);
-    expect(progress.nutrition.weekly_avg.length).toBeGreaterThanOrEqual(2);
+    expect(progress.nutrition.weekly_avg).toHaveLength(1);
+    expect(progress.nutrition.kcal_adjust).toBe(0);
+    vi.setSystemTime(new Date('2026-12-28T15:00Z'));
+    const later = await progressService.get('dani');
+    expect(later.nutrition.weekly_avg).toHaveLength(3);
+    expect(later.nutrition.rate_kg_week).toBeNull();
   });
 
   it('apiClient nunca lanza excepciones ante fallo de red', async () => {
@@ -727,13 +732,13 @@ describe('memoria por sesión', () => {
 
 it('avisa solo si coinciden pérdida rápida y descenso repetido reciente del plan activo', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date('2026-12-30T16:00:00Z'));
+  vi.setSystemTime(new Date('2027-01-04T16:00:00Z'));
   try {
-    const date = '2026-12-30',
+    const date = '2027-01-04',
       id = 'press_inclinado_30';
     const { BaselineEngine } = await import('@/engines');
     const m = new BaselineEngine(mockUser).fromTest(30, 10, 1, date);
-    m.samples = ['2026-12-14', '2026-12-21', date].map((date, i) => ({ date, e1rm: 60 - i * 4 }));
+    m.samples = ['2026-12-14', '2026-12-21', '2026-12-28', date].map((date, i) => ({ date, e1rm: 60 - i * 4 }));
     savedState = {
       ...mockUser.state_obj,
       active_goal: 'cut',
@@ -746,7 +751,7 @@ it('avisa solo si coinciden pérdida rápida y descenso repetido reciente del pl
       day_key: 'lun_am',
       plan_id: vacPlan.id,
       session_date: date,
-      week_num: i + 1,
+      week_num: Math.min(i + 1,3),
       closed_at: date,
       status: 'solid',
       log_obj: {

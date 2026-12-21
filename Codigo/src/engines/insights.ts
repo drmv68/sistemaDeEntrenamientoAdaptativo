@@ -1,3 +1,4 @@
+import { trendInterval } from './trendInterval';
 import { coveredTurns } from './adherence';
 import type { ExerciseMemory, SessionLog } from '@/types/contracts';
 import { EWMA_ALPHA, SLOPE_WINDOW } from '@/config/constants';
@@ -5,40 +6,46 @@ import { mean, roundTo, linearSlope, weeksBetween } from './math';
 import { intervalsByExercise, medianInterval } from './pacing';
 
 type Samples = ExerciseMemory['samples'];
-function predict(series: Samples, date: string, trend: boolean) {
-  const latest = series.at(-1)!;
-  if (!trend) return latest.e1rm;
-  const points = series
-    .slice(-SLOPE_WINDOW)
-    .map((s) => ({ x: weeksBetween(latest.date, s.date), y: s.e1rm }));
-  const smoothed = series.reduce((a, b) => a * (1 - EWMA_ALPHA) + b.e1rm * EWMA_ALPHA, series[0]!.e1rm);
-  return Math.max(0, smoothed + linearSlope(points) * weeksBetween(latest.date, date));
-}
-
 // Comparación retrospectiva, siempre entrenando con datos anteriores al punto evaluado.
 export function diagnose(samples: Samples) {
   const s = samples
-    .filter((p) => p.e1rm > 0)
+    .filter((p) => Number.isFinite(p.e1rm) && p.e1rm > 0 && Number.isFinite(Date.parse(p.date)))
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date));
-  const scores = (trend: boolean) =>
-    s.slice(2).map((p, i) => Math.abs(p.e1rm - predict(s.slice(0, i + 2), p.date, trend)));
-  const smooth = mean(scores(true)),
-    constant = mean(scores(false));
+  // Cada error se calcula antes de incorporar la observación actual.
+  let ewma = s[0]?.e1rm ?? 0;
+  let smooth = 0, constant = 0;
+  for (let i=1;i<s.length;i++) {
+    const p = s[i]!, last = s[i-1]!;
+    if (i >= 2) {
+      const points = s.slice(Math.max(0,i-SLOPE_WINDOW),i)
+        .map(v=>({x:weeksBetween(last.date,v.date),y:v.e1rm}));
+      const predicted = Math.max(0,ewma + linearSlope(points)*weeksBetween(last.date,p.date));
+      smooth += Math.abs(p.e1rm-predicted);
+      constant += Math.abs(p.e1rm-last.e1rm);
+    }
+    ewma += EWMA_ALPHA*(p.e1rm-ewma);
+  }
+  smooth /= Math.max(1,s.length-2);
+  constant /= Math.max(1,s.length-2);
   const trend = s.length >= 6 && smooth < constant;
   const mae = s.length < 4 ? null : roundTo(trend ? smooth : constant, 0.1);
   const relative = mae === null ? Infinity : mae / mean(s.map((p) => p.e1rm));
+  const days = [...new Map(s.map(p=>[p.date,p])).values()].slice(-SLOPE_WINDOW);
+  const fit = trendInterval(days.map(p=>({x:weeksBetween(days[0]!.date,p.date),y:p.e1rm,weight:1})));
+  const uncertainty = fit ? fit.margin/mean(days.map(p=>p.e1rm)) : Infinity;
   const confidence =
-    s.length < 4
+    days.length < 4 || !fit
       ? 'Sin base suficiente'
-      : s.length >= 8 && relative < 0.05
+      : s.length >= 8 && Math.max(relative,uncertainty) < 0.05
         ? 'Alta'
-        : relative < 0.12
+        : Math.max(relative,uncertainty) < 0.12
           ? 'Media'
           : 'Baja';
   const tail = s.slice(-4).map((p) => p.e1rm);
   const stable = tail.length === 4 && Math.max(...tail) <= Math.min(...tail) * 1.02;
-  const declining = !stable && tail.length >= 3 && tail.at(-1)! < tail.at(-2)! && tail.at(-2)! < tail.at(-3)!;
+  // Un límite superior negativo equivale al contraste unilateral del 90 %.
+  const declining = !stable && days.length >= 4 && !!fit && fit.high < 0;
   return { mae, confidence, stable, declining, trend, count: s.length };
 }
 

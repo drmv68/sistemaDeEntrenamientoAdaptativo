@@ -11,13 +11,13 @@ export function resultText(data: NonNullable<SessionDTO['summary']>) {
   const pct = data.percent;
   if (pct === null)
     return data.baseline
-      ? 'Sin referencia de la semana pasada. Guardamos este turno como base.'
-      : 'Sin ejercicios de fuerza comparables con la semana pasada.';
+      ? 'Primera sesión de este turno. Guardamos este turno como base.'
+      : 'Sin ejercicios de fuerza comparables con el turno anterior.';
   const sign = pct > 0 ? '↑ +' : pct < 0 ? '↓ ' : '';
   return (
     sign +
     pct.toLocaleString('es-CO', { maximumFractionDigits: 1 }) +
-    ' % de fuerza estimada frente al mismo turno de la semana pasada'
+    ' % de fuerza estimada frente al turno anterior del mismo tipo'
   );
 }
 
@@ -105,13 +105,13 @@ export function SessionSummary({ session, actions }: { session: SessionDTO; acti
           <div className="mt-2 space-y-1.5 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">
             {data.matched > 0 && (
               <p>
-                Promedio del cambio porcentual de la mejor serie de cada ejercicio en común ({data.matched})
+                Mediana del cambio porcentual de la mejor serie de cada ejercicio en común ({data.matched})
                 frente al {data.reference}. Estimación de Epley con carga y hasta {E1RM_REP_CAP} repeticiones.
                 A partir de {EPLEY_LINEAR}, cada repetición adicional cuenta un poco menos.
               </p>
             )}
             <p>
-              Duración entre primera y última serie (omitida en registros sin celular). Las marcas recientes
+              La duración llega hasta el cierre. Si falta el inicio, estimamos 45 s para la primera serie. Si el cierre tarda más de 20 min, contamos solo un minuto tras la última serie. Las marcas recientes
               comparan hasta 12 sesiones previas.
             </p>
           </div>
