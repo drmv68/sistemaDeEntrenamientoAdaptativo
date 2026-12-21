@@ -12,7 +12,7 @@ function getSecret(): Uint8Array | null {
   return new TextEncoder().encode(s);
 }
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   // Estas tres rutas autentican exclusivamente el token del reloj en el servidor.
   if (['/api/watch/next', '/api/watch/sync', '/api/watch/hr-batch'].includes(pathname))

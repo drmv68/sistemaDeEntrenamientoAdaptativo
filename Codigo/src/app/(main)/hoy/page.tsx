@@ -25,7 +25,8 @@ import { UI_EVENTS, useAccount } from '@/ui/Account';
 import { DailyCheckIn } from '@/ui/features/DailyCheckIn';
 import { ExerciseCard } from '@/ui/features/ExerciseCard';
 import { ExerciseDeck } from '@/ui/features/ExerciseDeck';
-import { QuickSessionSheet } from '@/ui/features/QuickSessionSheet';
+import dynamic from 'next/dynamic';
+const QuickSessionSheet = dynamic(() => import('@/ui/features/QuickSessionSheet').then(m => m.QuickSessionSheet));
 import { RecoveryLight } from '@/ui/features/RecoveryLight';
 import { SessionHeader } from '@/ui/features/SessionHeader';
 import { SessionSummary } from '@/ui/features/SessionSummary';
@@ -542,7 +543,7 @@ export default function HoyPage() {
         }
       />
 
-      <QuickSessionSheet
+      {quickOpen && <QuickSessionSheet
         open={quickOpen}
         session={session}
         onClose={() => setQuickOpen(false)}
@@ -550,7 +551,7 @@ export default function HoyPage() {
           void refetch();
           void celebrate(sex, 'session');
         }}
-      />
+      />}
     </main>
   );
 }

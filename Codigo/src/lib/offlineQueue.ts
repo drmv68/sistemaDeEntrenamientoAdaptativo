@@ -1,7 +1,5 @@
 'use client';
 import { savePending, startReadCache } from './readCache';
-import type { WatchEvent } from '@/types/contracts';
-import { sessionKey } from '@/engines/WatchSyncEngine';
 import { QUEUE_KEY } from '@/config/constants';
 import { api, account } from '@/lib/apiClient';
 
@@ -89,60 +87,10 @@ function download(onlyReview: boolean) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-type Receipt = Pick<WatchEvent, 'session_id' | 'event_id' | 'device_id'> & { ok: boolean };
-const confirmations = new Set<(r: Receipt) => void>();
-export function onWatchReceipt(fn: (r: Receipt) => void) {
-  confirmations.add(fn);
-  return () => {
-    confirmations.delete(fn);
-  };
+type ArchivedEvent = {type:string; date:string; run_id:string; day_key:string};
+function eventOf(item: Mutation): ArchivedEvent | undefined {
+  return item.url === '/api/watch' ? (item.body as { event?: ArchivedEvent })?.event : undefined;
 }
-
-function eventOf(item: Mutation): WatchEvent | undefined {
-  return item.url === '/api/watch' ? (item.body as { event?: WatchEvent })?.event : undefined;
-}
-function notifyWatch(item: Mutation, ok: boolean) {
-  const ev = eventOf(item);
-  if (!ev) return;
-  const { session_id, event_id, device_id } = ev;
-  confirmations.forEach((fn) => fn({ session_id, event_id, device_id, ok }));
-}
-
-export function enqueueWatch(events: readonly WatchEvent[], owner: string) {
-  if (!account || owner !== account) throw Error('La cuenta cambió.');
-  for (const event of events) {
-    if (
-      !event?.event_id ||
-      !event.device_id ||
-      sessionKey(decodeURIComponent(owner), event) !== event.session_id
-    )
-      continue;
-    const item: Mutation = {
-      id: event.event_id,
-      url: '/api/watch',
-      method: 'PATCH',
-      body: { action: 'event', event },
-    };
-    const sameEvent = (raw: string | null) => {
-      try {
-        const stored = JSON.parse(raw ?? 'null');
-        if (!stored) return false;
-        delete stored.conflicts;
-        return JSON.stringify(stored) === JSON.stringify(item);
-      } catch {
-        return false;
-      }
-    };
-    if (keys().some((k) => sameEvent(window.localStorage.getItem(k)))) continue;
-    if (reviewKeys().some((k) => sameEvent(JSON.parse(window.localStorage.getItem(k) ?? '{}')?.raw))) {
-      notifyWatch(item, false);
-      continue;
-    }
-    enqueue(item);
-  }
-  return pendingCount();
-}
-
 function blocksClose(item: Mutation) {
   const ev = eventOf(item);
   const current = ev ?? (item.body as { action: string; run_id: string; date: string; day_key: string });
@@ -209,62 +157,16 @@ async function drain(owner: string): Promise<SyncResult> {
       }
       if (blocksClose(item)) {
         review(key, raw, 'incomplete · Revisa las series pendientes y vuelve a cerrar el turno.');
-        notifyWatch(item, false);
+
         reviewed++;
         continue;
       }
-      const first = eventOf(item);
-      if (first?.type === 'set' && first.set && !first.set.revision) {
-        const group = [{ key, item, event: first }];
-        for (const otherKey of keys().slice(1, 20)) {
-          let other: Mutation;
-          try {
-            other = JSON.parse(window.localStorage.getItem(otherKey) ?? 'null');
-          } catch {
-            break;
-          }
-          if (!other || other.method !== 'PATCH') break;
-          const ev = eventOf(other);
-          if (
-            ev?.type !== 'set' ||
-            ev.session_id !== first.session_id ||
-            ev.device_id !== first.device_id ||
-            !ev.set ||
-            group.some((row) => row.event.event_id === ev.event_id) ||
-            ev.set.revision ||
-            ev.set.ex_id !== first.set.ex_id ||
-            ev.set.set_idx !== first.set.set_idx + group.length
-          )
-            break;
-          group.push({ key: otherKey, item: other, event: ev });
-        }
-        if (group.length > 1) {
-          const batch = await api<{ receipts: Receipt[] }>('/api/watch', {
-            method: 'POST',
-            body: JSON.stringify({ action: 'events', events: group.map((row) => row.event) }),
-          });
-          if (owner !== account) return result({ error: 'Cambió la cuenta.' });
-          if (!batch.ok && (!batch.error.status || batch.error.status >= 500))
-            return result({ retry: true, error: batch.error.message });
-          if (batch.ok && Array.isArray(batch.data?.receipts)) {
-            for (const row of group) {
-              const receipt = batch.data.receipts.find(
-                (r) =>
-                  r.event_id === row.event.event_id &&
-                  r.session_id === row.event.session_id &&
-                  r.device_id === row.event.device_id,
-              );
-              if (receipt?.ok) {
-                window.localStorage.removeItem(row.key);
-                notifyWatch(row.item, true);
-                sent++;
-              }
-            }
-            if (window.localStorage.getItem(key) === null) continue;
-          }
-        }
+      if (eventOf(item)) {
+        review(key,raw,'Reloj anterior · Comprueba este registro antes de cerrar.');
+        reviewed++;
+        continue;
       }
-      const res = await api<Receipt>(item.url, { method: item.method, body: JSON.stringify(item.body) });
+      const res = await api<unknown>(item.url, { method: item.method, body: JSON.stringify(item.body) });
       if (owner !== account) return result({ error: 'Cambió la cuenta.' });
       if (!res.ok) {
         const { status, message, code } = res.error;
@@ -276,22 +178,13 @@ async function drain(owner: string): Promise<SyncResult> {
         }
         if ([400, 403, 404, 409].includes(status ?? 0)) {
           review(key, raw, code + ' · ' + message);
-          notifyWatch(item, false);
+
           reviewed++;
           continue;
         }
         return result({ retry: true, error: message });
       }
-      const ev = eventOf(item);
-      if (
-        ev &&
-        (res.data?.event_id !== ev.event_id ||
-          res.data?.device_id !== ev.device_id ||
-          res.data?.session_id !== ev.session_id)
-      )
-        return result({ retry: true, error: 'Esperando confirmación del registro.' });
       window.localStorage.removeItem(key);
-      notifyWatch(item, true);
       sent++;
     }
     return result(reviewed ? { error: 'Hay registros por revisar en Hoy.' } : {});

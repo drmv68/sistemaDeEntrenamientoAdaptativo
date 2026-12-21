@@ -1,8 +1,7 @@
 import { known, ratings } from './evidence';
-import { dailyState } from './daily';
-import { INFERENCE_MAX_REPS, BOOST_COOLDOWN_DAYS, GOAL_PROFILES, PAIN_SHIFT_REPS } from '@/config/constants';
+import { INFERENCE_MAX_REPS, GOAL_PROFILES, PAIN_SHIFT_REPS } from '@/config/constants';
 import { BaseEngine } from '@/engines/BaseEngine';
-import { clamp, roundTo, repsFor, weeksBetween } from '@/engines/math';
+import { clamp, roundTo, repsFor } from '@/engines/math';
 import { isStrength } from '@/engines/units';
 import type {
   CheckIn,
@@ -33,7 +32,6 @@ export interface OverrideAdaptInput {
   memory: ExerciseMemory;
   sets: readonly SetLog[];
   checkin?: CheckIn;
-  volumeAlert?: 'low' | 'ok' | 'high';
   existing?: PlanOverrideEntry;
   date: string;
 }
@@ -127,7 +125,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
    * Devuelve undefined si el ejercicio no necesita apartarse del plan base.
    */
   adaptOverride(input: OverrideAdaptInput): PlanOverrideEntry | undefined {
-    const { goal, baseItem, effectiveItem, memory, sets, checkin, volumeAlert, existing, date } = input;
+    const { goal, baseItem, effectiveItem, memory, sets, checkin, existing, date } = input;
     const profile = GOAL_PROFILES[goal];
     const { maxPain, minTech } = ratings(sets);
     const clean = known(maxPain) && maxPain <= 1 && known(minTech) && minTech >= 4;
@@ -167,30 +165,6 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
         reason: profile.deload_cut_sets
           ? `Objetivo ${profile.label}: fatigado hoy, ajustamos a ${nextSets} series efectivas para proteger recuperación.`
           : `Caída fuerte de repeticiones (${effort.rep_drop_pct} %) con fatiga: ajustamos a ${nextSets} series efectivas.`,
-        source: 'auto',
-        updated_at: date,
-      };
-    }
-
-    // Regla 3: Aumento inteligente (+1 serie, máx +2 sobre base) solo si el objetivo lo permite,
-    // dolor <= 1, buena técnica, sin alerta de volumen alto, y estancamiento >= 2 sesiones
-    if (
-      profile.allow_volume_boost &&
-      (!memory.last_boost || weeksBetween(memory.last_boost, date) * 7 >= BOOST_COOLDOWN_DAYS) &&
-      dailyState(checkin) !== 'protect' &&
-      !memory.ceiling &&
-      memory.last_complete !== false &&
-      clean &&
-      volumeAlert !== 'high' &&
-      (memory.stagnant_sessions ?? 0) >= 2 &&
-      effectiveItem.sets < baseItem.sets + 2
-    ) {
-      const nextSets = effectiveItem.sets + 1;
-      return {
-        ...existing,
-        sets: nextSets,
-        goal,
-        reason: `Varias sesiones estables con buena técnica (${profile.label}): sumamos a ${nextSets} series.`,
         source: 'auto',
         updated_at: date,
       };

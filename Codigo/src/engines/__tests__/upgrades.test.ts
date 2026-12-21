@@ -105,7 +105,6 @@ describe('EffortInferenceEngine — RIR automático, memoria global y reglas de 
       effectiveItem: item,
       memory: mem,
       sets: cleanSets,
-      volumeAlert: 'ok',
       date: '2026-12-14',
     });
     expect(muscleBoost).toBeUndefined();
@@ -116,7 +115,6 @@ describe('EffortInferenceEngine — RIR automático, memoria global y reglas de 
       effectiveItem: item,
       memory: mem,
       sets: cleanSets,
-      volumeAlert: 'ok',
       date: '2026-12-14',
     });
     expect(cutNoBoost).toBeUndefined();

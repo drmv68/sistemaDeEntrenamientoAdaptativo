@@ -223,7 +223,7 @@ export function ExerciseCard({
           />
 
           <ExerciseGuide key={item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
-          <div className="flex items-center gap-1 pt-1" aria-label={`Series ${doneCount} de ${targetSets}`}>
+          <div role="img" className="flex items-center gap-1 pt-1" aria-label={`Series ${doneCount} de ${targetSets}`}>
             {Array.from({ length: targetSets }, (_, i) => (
               <span
                 key={i}

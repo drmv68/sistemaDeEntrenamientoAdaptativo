@@ -4,7 +4,6 @@ import { validPain, validateTrainingEvidence } from '@/engines/evidence';
 import { resolveSyncConflict } from '@/engines/WatchSyncEngine';
 import { warmupFor, mergeWarmup, type Warmup } from '@/lib/warmup';
 import { intervalsByExercise, medianInterval } from '@/engines/pacing';
-import { weeklySets } from '@/engines/VolumeMatrixEngine';
 import { strongRun, recordTurn, roomForExtra, turnEvidence } from '@/engines/streak';
 import { dailyAdjustment, dailyState } from '@/engines/daily';
 import { CHECKIN_DEFAULTS, DROP_TOLERANCE, EDIT_WINDOW_H, GOAL_PROFILES } from '@/config/constants';
@@ -15,7 +14,6 @@ import {
   BaselineEngine,
   PlainLanguageAdapter,
   ReadinessEngine,
-  VolumeMatrixEngine,
   addDays,
 } from '@/engines';
 import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
@@ -1382,20 +1380,7 @@ export const sessionService = {
       const declined = new Set<string>();
       const records: string[] = [];
 
-      // Calcular alertas de volumen de esta semana para no recomendar +1 serie en zona roja
-      const weekSetsByEx = weeklySets(
-        logs.filter((l) => belongs(l, user.state_obj)),
-        week,
-        existing.id,
-      );
       const cadence = intervalsByExercise(existing.log_obj.sets.filter(validateTrainingEvidence));
-      const volEng = new VolumeMatrixEngine({
-        exercises: [...exCatalog.values()],
-        priority: plan.plan_obj.priority,
-      });
-      const volAlerts = new Map(volEng.compute(weekSetsByEx).map((v) => [v.muscle, v.alert]));
-      volEng.dispose();
-
       const nextOverrides: Record<string, PlanOverrideEntry> = { ...(overrides?.overrides_obj ?? {}) };
       let overridesChanged = false;
       if (prior.goal === goal)
@@ -1487,15 +1472,10 @@ export const sessionService = {
             memory: updated,
             sets,
             checkin: existing.log_obj.reported ? existing.log_obj.checkin : undefined,
-            volumeAlert: volAlerts.get(target.chip),
             existing: original,
             date,
           });
           if (adapted && JSON.stringify(adapted) !== JSON.stringify(original)) {
-            if ((adapted.sets ?? 0) > target.plan.sets) {
-              updated.stagnant_sessions = 0;
-              updated.last_boost = date;
-            }
             nextOverrides[ovKey] = adapted;
             overridesChanged = true;
           }

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CACHE_TTL_S } from '@/config/constants';
 import { AppError, ok, withErrors } from '@/lib/http';
-import { externalService, wgerGuide } from '@/services/externalService';
+import { externalService, exerciseGif, wgerGuide } from '@/services/externalService';
 
 export const runtime = 'nodejs';
 
@@ -44,10 +44,13 @@ export const GET = withErrors(async (req: Request, ctx: { params: Promise<{ serv
   if (service === 'media') {
     const parsed = MediaQuery.safeParse(sp);
     if (!parsed.success) throw new AppError('bad_query', 'Falta parámetro de búsqueda q.', 400);
-    const data = await externalService.getExerciseMedia(parsed.data.q);
-    return ok(data, 200, {
-      'Cache-Control': `public, s-maxage=${CACHE_TTL_S.media}`,
-    });
+    const gif = await exerciseGif(parsed.data.q);
+    if (!gif) return new Response(null,{status:404});
+    return new Response(gif,{headers:{
+      'Content-Type':'image/gif',
+      'Cache-Control':`private, max-age=${CACHE_TTL_S.media}`,
+      'X-Content-Type-Options':'nosniff',
+    }});
   }
 
   throw new AppError('not_found', `Servicio externo "${service}" no soportado.`, 404);

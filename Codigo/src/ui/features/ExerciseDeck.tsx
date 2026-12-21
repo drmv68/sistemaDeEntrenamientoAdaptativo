@@ -248,7 +248,7 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
                 type="button"
                 ref={toggle}
                 aria-expanded={choosing}
-                aria-label={'Cambiar vista · ' + modes[mode]}
+                aria-label={(mode === 'auto' ? 'Auto' : modes[mode]) + ' · Cambiar vista'}
                 onClick={() => setChoosing((v) => !v)}
                 className="flex h-11 cursor-pointer items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 text-xs font-medium text-[var(--accent)]"
               >

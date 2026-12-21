@@ -284,7 +284,6 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       inferred_rir: inferred.inferred_rir,
       learned_rir: inferred.learned_rir,
       stagnant_sessions: stagnant,
-      last_boost: prev?.last_boost,
       ceiling,
       watchTop,
       intervals: prev?.intervals,

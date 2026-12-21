@@ -16,7 +16,7 @@
   --text: #F4F4F5;
   --text-soft: #E4E4E7;
   --muted: #A1A1AA;
-  --faint: #71717A;
+  --faint: #9999A4;
   --accent: #10B981;
   --accent-text: #06281E;
   --accent-soft: rgba(16, 185, 129, 0.14);
@@ -35,8 +35,8 @@
   --danger-border: rgba(239, 68, 68, 0.34);
   --shadow-card: 0 8px 24px -14px rgba(0, 0, 0, 0.65);
   --shadow-float: 0 18px 40px -12px rgba(0, 0, 0, 0.78);
-  --font-body: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-body: ui-sans-serif, system-ui, sans-serif;
+  --font-display: ui-sans-serif, system-ui, sans-serif;
 }
 
 /* Estética femenina luminosa: blanco marfil + rosado fucsia + morado orquídea + amarillo solar */
@@ -56,7 +56,7 @@
   --text: #1F1530;
   --text-soft: #3B2B54;
   --muted: #6C5A82;
-  --faint: #9B8AB0;
+  --faint: #705D80;
   --accent: #DB2777;
   --accent-text: #FFFFFF;
   --accent-soft: rgba(236, 72, 153, 0.13);
@@ -75,8 +75,8 @@
   --danger-border: #FDA4AF;
   --shadow-card: 0 10px 28px -14px rgba(147, 51, 234, 0.18), 0 2px 6px -2px rgba(219, 39, 119, 0.08);
   --shadow-float: 0 20px 44px -12px rgba(147, 51, 234, 0.24);
-  --font-body: var(--font-dm), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-fraunces), Georgia, serif;
+  --font-body: ui-sans-serif, system-ui, sans-serif;
+  --font-display: ui-sans-serif, system-ui, sans-serif;
 }
 
 html,

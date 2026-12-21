@@ -1,0 +1,4 @@
+{
+  "entry": ["public/sw.js", "scripts/*.mjs", "wearable/integrate.mjs"],
+  "ignoreDependencies": ["pg"]
+}

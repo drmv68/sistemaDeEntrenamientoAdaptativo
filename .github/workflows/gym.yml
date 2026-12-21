@@ -25,6 +25,8 @@ jobs:
           cache: npm
           cache-dependency-path: Codigo/package-lock.json
       - run: npm ci --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npx --yes knip@6.57.0 --include files,dependencies
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
@@ -64,7 +66,7 @@ jobs:
         run: |
           createdb gym_source
           createdb gym_restore
-          psql -v ON_ERROR_STOP=1 -d gym_source -f supabase/schema.sql -f supabase/watch_v2_block1.sql
+          psql -v ON_ERROR_STOP=1 -d gym_source -f supabase/schema.sql -f supabase/watch_v2_block1.sql -f supabase/watch_limit.sql
           psql -v ON_ERROR_STOP=1 -d gym_source -c "insert into plans(id,title,weeks_total,plan_obj) values ('prueba','Plan de prueba',1,'{}')"
           PGDATABASE=gym_source node scripts/backup.mjs "$RUNNER_TEMP"
           pg_restore --exit-on-error --no-owner --dbname=gym_restore "$RUNNER_TEMP"/gym-*/gym.dump

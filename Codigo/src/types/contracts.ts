@@ -61,7 +61,6 @@ export interface ExerciseMemory {
   learned_rir?: number;
   intervals?: number[];
   stagnant_sessions?: number;
-  last_boost?: string;
   watchTop?: { reps: number; sets: number; technique: PlanItem['technique']; count: number };
   ceiling?: { reps: number; sets: number; count: number };
   pending_jump?: { date: string; kg: number; estimate: number };
@@ -380,80 +379,6 @@ export interface PlanCardDTO {
   finished?: boolean;
   current_week: number | null;
   goal?: PlanGoal;
-}
-
-export interface WatchExerciseCard {
-  ex_id: string;
-  original_ex_id: string;
-  name: string;
-  muscle: MuscleId;
-  is_compound: boolean;
-  step_kg: number;
-  target_sets: number;
-  target_reps: number;
-  target_kg: number;
-  target_rir: number;
-  rep_min: number;
-  rep_max: number;
-  rest_s: number;
-  action: PredictionAction;
-  reason_simple: string;
-  tempo_hint?: string;
-  technique_hint?: string;
-  prev_label?: string;
-  inferred_rir?: number;
-  ramps: { percent: number; load: number }[];
-  substitutes: { id: string; name: string }[];
-  done: SetLog[];
-}
-
-export interface WatchSessionSnapshot {
-  rest_until?: number;
-  rest_set?: string;
-  session_id?: string;
-  deleted_ids?: string[];
-  rev: number;
-  updated_at: string;
-  date: string;
-  day_key: string;
-  day_label: string;
-  run_id: string;
-  week: number;
-  weeks_total: number;
-  goal?: PlanGoal;
-  status: Readiness | null;
-  is_deload: boolean;
-  editable: boolean;
-  closed: boolean;
-  daily_mode: 'protect' | 'normal' | 'push';
-  warmup: import('@/lib/warmup').Warmup;
-  exercises: WatchExerciseCard[];
-}
-
-export type WatchEvent = {
-  date: string;
-  day_key: string;
-  run_id: string;
-  event_id: string;
-  device_id: string;
-  session_id: string;
-  recorded_at: string;
-} & (
-  | { type: 'set'; set: SetLog; confirmed: true }
-  | { type: 'undo'; id: string; revision: number }
-  | { type: 'warmup'; state: 'done' | 'skipped'; revision: number }
-  | { type: 'swap'; from_ex_id: string; to_ex_id: string; revision: number }
-  | { type: 'close'; revision: number }
-);
-
-export interface WatchImportSummary {
-  sport: string;
-  duration_min: number | null;
-  avg_hr: number | null;
-  max_hr: number | null;
-  laps: number;
-  activity_id: string;
-  measurements: { id: string; kg: number; reps: number; done_at: string }[];
 }
 
 export type ApiResult<T> =

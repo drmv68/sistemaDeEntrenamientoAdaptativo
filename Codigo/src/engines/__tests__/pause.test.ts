@@ -65,7 +65,7 @@ it('una carga redondeada nunca aumenta ni se queda igual por dolor 2 si hay un e
   expect(predict(40).kg).toBe(35);
   expect(predict(5).kg).toBe(5);
 });
-it('conserva el volumen previo incluso cuando termina la espera de 14 días', () => {
+it('conserva el volumen previo al pasar dos semanas', () => {
   const engine = new EffortInferenceEngine();
   const effectiveItem = { ...item, sets: 4 };
   const adjust = (when: string) =>
@@ -73,7 +73,7 @@ it('conserva el volumen previo incluso cuando termina la espera de 14 días', ()
       goal: 'muscle',
       baseItem: item,
       effectiveItem,
-      memory: { ...memory, last_boost: date, stagnant_sessions: 5 },
+      memory: { ...memory, stagnant_sessions: 5 },
       sets: [...sets, sets[2]!],
       date: when,
       existing: { sets: 4, updated_at: '2026-12-23' },
@@ -285,14 +285,14 @@ it('penaliza unir sobre un músculo saturado sin alterar las demás opciones', (
     recommended: false,
   });
 });
-it('conserva la espera de 14 días aunque cambie el turno del ejercicio', () => {
+it('no aumenta el volumen por estancamiento al cambiar de turno', () => {
   const result = new EffortInferenceEngine().adaptOverride({
     goal: 'muscle',
     date,
     sets,
     baseItem: item,
     effectiveItem: item,
-    memory: { ...memory, last_boost: '2026-12-12', stagnant_sessions: 4 },
+    memory: { ...memory, stagnant_sessions: 4 },
   });
   expect(result).toBeUndefined();
 });

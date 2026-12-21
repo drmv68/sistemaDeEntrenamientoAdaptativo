@@ -11,8 +11,10 @@ const db = vi.hoisted(() => ({
 const saved = vi.hoisted(()=>({state: vi.fn(), overrides:vi.fn()}));
 vi.mock('@/services/userRepo', () => ({
   userRepo: {
+    getExercises: async () => new Map([['press',{id:'press',base_ratio:0.5}]]),
     getPublic: async (id: string) => ({
-      state_obj: { plan_history:[{plan_id:'p',start:todayBogota(),end:null}], active_plan_id: id === 'active' ? 'p' : null, plan_start_date: todayBogota() },
+      weight_kg:80,sex:"M",level:"intermedio",
+      state_obj: { e1rm_map:{},plan_history:[{plan_id:'p',start:todayBogota(),end:null}], active_plan_id: id === 'active' ? 'p' : null, plan_start_date: todayBogota() },
     }),
     getPlanOverrides: async () => ({goal:'muscle',overrides_obj:{a:{source:'user'}, b:{source:'auto'}}}),
     getLogs: async () => [{session_date:todayBogota(),plan_id:'p',week_num:1,closed_at:todayBogota(),log_obj:{sets:[{ex_id:'press',kg:40,reps:8}]}}],
@@ -55,4 +57,18 @@ it('conserva solo ajustes manuales y resume el ciclo cerrado',async()=>{
   await planService.selectPlan('active','p');
   expect(saved.overrides.mock.calls.at(-1)?.[0].overrides_obj).toEqual({a:{source:'user'}});
   expect(saved.state.mock.calls.at(-1)?.[1].plan_history[0]).toMatchObject({sessions:1,weeksTrained:1});
+});
+it('rechaza una calibración desproporcionada sin tocar la memoria',async()=>{
+  saved.state.mockClear();
+  await expect(planService.calibrate('new','press',400,8)).rejects.toMatchObject({code:'calibration'});
+  expect(saved.state).not.toHaveBeenCalled();
+});
+it('calibra sin convertir el esfuerzo omitido en medición explícita',async()=>{
+  await planService.calibrate('new','press',40,8);
+  expect(saved.state.mock.calls.at(-1)?.[1].e1rm_map.press.shadow).toMatchObject({lower:1,measured:0});
+});
+it('limita las ediciones de incrementos a los permitidos',async()=>{
+  await expect(planService.lightEdit('new',{type:'step',ex_id:'press',step:80})).rejects.toMatchObject({code:'edit_locked'});
+  await planService.lightEdit('new',{type:'step',ex_id:'press',step:2.5});
+  expect(saved.state.mock.calls.at(-1)?.[1].step_overrides.press).toBe(2.5);
 });

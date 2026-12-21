@@ -15,7 +15,8 @@ import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 import { Skeleton } from '@/ui/primitives/Skeleton';
-import { BodyMapSVG } from '@/ui/visuals/BodyMapSVG';
+import dynamic from 'next/dynamic';
+const BodyMapSVG = dynamic(() => import('@/ui/visuals/BodyMapSVG').then(m=>m.BodyMapSVG));
 import { StreakCalendar } from '@/ui/visuals/StreakCalendar';
 import { StrengthChart } from '@/ui/visuals/StrengthChart';
 

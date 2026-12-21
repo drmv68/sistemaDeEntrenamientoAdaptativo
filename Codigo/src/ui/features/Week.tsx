@@ -3,7 +3,8 @@ import { ArrowLeftRight, CalendarPlus, ChevronDown, ChevronUp } from 'lucide-rea
 import { useState } from 'react';
 import { calendarLink, downloadWeekIcs, loadCalendar, syncWeek } from '@/lib/googleCalendar';
 import { useAccount } from '@/ui/Account';
-import { ScheduleMoveSheet } from '@/ui/features/ScheduleMoveSheet';
+import dynamic from 'next/dynamic';
+const ScheduleMoveSheet = dynamic(() => import('@/ui/features/ScheduleMoveSheet').then(m => m.ScheduleMoveSheet));
 import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
@@ -163,7 +164,7 @@ export function Week() {
         )}
       </Card>
 
-      <ScheduleMoveSheet
+      {moveTarget && <ScheduleMoveSheet
         open={Boolean(moveTarget)}
         fromDate={moveTarget?.date ?? ''}
         fromKey={moveTarget?.key ?? ''}
@@ -173,7 +174,7 @@ export function Week() {
           setMessage('Agenda actualizada.');
           void refetch();
         }}
-      />
+      />}
     </>
   );
 }

@@ -78,3 +78,35 @@ export async function wgerGuide(term: string) {
   if (!row || row.name.toLowerCase() !== name.toLowerCase() || !Number.isInteger(row.exercise)) return null;
   return { name: row.name, url: 'https://wger.de/en/exercise/' + row.exercise + '/view/' };
 }
+
+// El navegador nunca recibe la dirección externa. No aceptar URLs del cliente.
+export async function exerciseGif(query: string) {
+  const media = await getExerciseMedia(query);
+  if (!media) return null;
+  try {
+    const url = new URL(media.gifUrl);
+    if (!['https://static.exercisedb.dev','https://exercisedb-api.vercel.app',
+          'https://static.exercisedb.io','https://v2.exercisedb.io'].includes(url.origin)
+        || url.username || url.password) return null;
+    const response = await fetch(url, { redirect:'error', signal:AbortSignal.timeout(4000),
+      cache:'no-store' });
+    const max = 3 * 1024 * 1024;
+    if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'image/gif'
+        || Number(response.headers.get('content-length')) > max || !response.body) {
+      await response.body?.cancel();
+      return null;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let size = 0;
+    while (true) {
+      const { value,done } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > max) { await reader.cancel(); return null; }
+      chunks.push(value.slice());
+    }
+    const gif = new Blob(chunks,{type:'image/gif'});
+    return /^GIF8[79]a$/.test(await gif.slice(0,6).text()) ? gif : null;
+  } catch { return null; }
+}

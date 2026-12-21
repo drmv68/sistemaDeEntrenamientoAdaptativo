@@ -5,7 +5,7 @@ constants.ts (export const, `as const`):
   VOLUME_TARGETS = {1:{min:12,max:16,alert:18}, 2:{min:8,max:12,alert:14}, 3:{min:4,max:8,alert:10}}
     (musculo sin prioridad en el plan = nivel 2)
   E1RM_REP_CAP=30, EPLEY_LINEAR=12, EPLEY_DAMPING=8, EPLEY_DIVISOR=30
-  INFERENCE_MAX_REPS=25, BOOST_COOLDOWN_DAYS=14
+  INFERENCE_MAX_REPS=25
   EWMA_ALPHA=0.7; SLOPE_WINDOW=6; SAMPLES_MAX=12
   DROP_TOLERANCE=0.97 (caida = e1rm sesion < ewma previo * 0.97)
   DROPS_FOR_DELOAD=2 (mismo ejercicio seguidas); WEEK_DROPS_FOR_DELOAD=3 (ejercicios distintos misma semana)

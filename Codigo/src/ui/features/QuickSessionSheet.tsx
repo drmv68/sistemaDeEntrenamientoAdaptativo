@@ -5,7 +5,8 @@ import { api } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
 import type { SessionDTO } from '@/types/contracts';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
-import { ScheduleMoveSheet } from '@/ui/features/ScheduleMoveSheet';
+import dynamic from 'next/dynamic';
+const ScheduleMoveSheet = dynamic(() => import('@/ui/features/ScheduleMoveSheet').then(m => m.ScheduleMoveSheet));
 import type { Turn } from '@/ui/features/Week';
 import { clearAccountCache } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
@@ -268,14 +269,14 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
         )}
       </BottomSheet>
 
-      <ScheduleMoveSheet
+      {moveOpen && <ScheduleMoveSheet
         open={moveOpen}
         fromDate={session.date}
         fromKey={session.day_key}
         fromLabel={session.day_label}
         onClose={() => setMoveOpen(false)}
         onMoved={onDone}
-      />
+      />}
     </>
   );
 }

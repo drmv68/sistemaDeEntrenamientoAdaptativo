@@ -13,9 +13,9 @@ function Demo({ name, query, tip }: Props) {
     () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
   const fallback = demoFor(query);
-  const path = query && !still ? '/api/proxy/media?q=' + encodeURIComponent(query) : null;
-  const { data, loading } = useApi<{ gifUrl: string }>(path, { revalidateOnFocus: false });
-  const gif = !failed && !still && data?.gifUrl;
+  const path = query && !still ? '/api/proxy/media?v=2&q=' + encodeURIComponent(query) : null;
+  const gif = !failed && path;
+  const loading = !!gif && !loaded;
   const src = gif || (!missing && fallback?.url);
   useEffect(() => {
     if (!gif || loaded) return;

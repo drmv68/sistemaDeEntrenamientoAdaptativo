@@ -108,3 +108,13 @@ it('un conflicto de versión persistente no paraliza otros registros', async () 
   expect(await flush()).toMatchObject({ sent: 1, reviewed: 1, remaining: 0 });
   expect(exportQueue(true)[0].item.id).toBe('set');
 });
+it('conserva para revisión el evento antiguo y sincroniza la corrección V2',async()=>{
+  install();
+  const request=vi.fn(async()=>Response.json({ok:true,data:{}}));
+  vi.stubGlobal('fetch',request);
+  enqueue({id:'v1',url:'/api/watch',method:'PATCH',body:{action:'event',event:{type:'set'}}});
+  enqueue({id:'v2',url:'/api/watch',method:'PATCH',body:{action:'set'}});
+  expect(await flush()).toMatchObject({sent:1,reviewed:1,remaining:0});
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(exportQueue(true))).toContain('v1');
+});

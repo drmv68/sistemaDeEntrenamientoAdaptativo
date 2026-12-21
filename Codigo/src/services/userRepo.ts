@@ -2,6 +2,7 @@ import { BODY_WEIGHTS_MAX } from '@/config/constants';
 import { todayBogota } from '@/lib/calendar';
 import { namePattern, MAX_MATCHES } from '@/lib/login';
 import 'server-only';
+import { validBelief } from '@/engines/strengthShadow';
 import { storageKey } from '@/lib/cycle';
 import { AppError } from '@/lib/http';
 function conflict(): never {
@@ -24,8 +25,26 @@ import {
 const EXERCISE_TTL_MS = 5 * 60_000;
 let exCache: { at: number; map: Map<string, Exercise> } | null = null;
 
-function mergeState(raw: Partial<UserState> | null | undefined): UserState {
+function realDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(value+'T00:00:00Z');
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10) === value;
+}
+
+export function mergeState(raw: Partial<UserState> | null | undefined): UserState {
   const state = { ...emptyUserState(), ...(raw ?? {}) };
+  if (state.plan_start_date && !realDate(state.plan_start_date))
+    throw new AppError('invalid_calendar','Revisa la fecha de inicio del plan antes de guardar.',409);
+  state.body_weights = (Array.isArray(state.body_weights) ? state.body_weights : [])
+    .filter(w=>realDate(w?.date) && Number.isFinite(w.kg) && w.kg>0).slice(-BODY_WEIGHTS_MAX);
+  state.e1rm_map = Object.fromEntries(Object.entries(state.e1rm_map ?? {}).map(([id,m])=>{
+    if (!m || !realDate(m.updated) || ![m.ewma,m.e1rm,m.last_kg].every(v=>Number.isFinite(v) && v>=0))
+      throw new AppError('invalid_memory','Revisa el historial de fuerza antes de guardar.',409);
+    const samples = (Array.isArray(m.samples) ? m.samples : [])
+      .filter(s=>realDate(s?.date) && Number.isFinite(s.e1rm) && s.e1rm>0);
+    return [id,{...m,samples, slope:Number.isFinite(m.slope)?m.slope:0,
+      sd:Number.isFinite(m.sd)?m.sd:0, shadow:validBelief(m.shadow)?m.shadow:undefined}];
+  }));
   if (state.watch) {
     const { platform, auto_sync, device_name } = state.watch;
     state.watch = { platform, auto_sync, device_name };
@@ -121,29 +140,6 @@ export const userRepo = {
       .maybeSingle();
     if (error) throw error;
     if (!data) conflict();
-  },
-
-  async watchRevision(userId: string, date: string, day: string, run: string) {
-    const db = getSupabase();
-    const [log, user] = await Promise.all([
-      db
-        .from('logs')
-        .select('day_key,rev:log_obj->>sync_rev')
-        .eq('user_id', userId)
-        .eq('session_date', date)
-        .in('day_key', [day, storageKey(day, run)]),
-      db
-        .from('users')
-        .select('state:state_obj->>revision,warm:state_obj->>warmup_rev,run:state_obj->>run_id')
-        .eq('id', userId)
-        .single(),
-    ]);
-    if (log.error || user.error) throw log.error ?? user.error;
-    const matching = log.data.find((l) => l.day_key === storageKey(day, user.data.run ?? undefined));
-    return {
-      rev: 1 + Number(matching?.rev ?? 0) + Number(user.data.warm ?? 0),
-      state: user.data.state ?? '',
-    };
   },
 
   async getLogs(

@@ -14,7 +14,6 @@ export const E1RM_REP_CAP = 30;
 export const EPLEY_LINEAR = 12;
 export const EPLEY_DAMPING = 8;
 export const INFERENCE_MAX_REPS = 25;
-export const BOOST_COOLDOWN_DAYS = 14;
 export const TRANSFER = { min: 0.65, max: 1.55, referenceReps: 9, referenceRir: 2 } as const;
 export const EPLEY_DIVISOR = 30;
 

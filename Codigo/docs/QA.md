@@ -1,19 +1,19 @@
 # Entrenamiento adaptativo · verificación
 
 ## Configuración
-Esta actualización usa el esquema de cinco tablas de supabase/schema.sql y las columnas existentes weight_kg y height_cm. No borres tablas ni repitas la carga inicial de producción. Revisa ACCESO.md y DEPLOY.txt. En Planes, como administrador, usa Importar Excel y Revisar Excel del despliegue. El banco reconoce el contenido por huella SHA-256. Publicar otra versión conserva las inscripciones anteriores. En las nuevas activaciones, day_key en logs incluye el identificador del ciclo tras @. La interfaz lo separa al leer.
+La instalación completa usa ocho tablas. Para una base nueva aplica supabase/schema.sql, supabase/watch_v2_block1.sql y supabase/watch_limit.sql en ese orden. En bases existentes aplica solo las migraciones pendientes y comprueba supabase/verify.sql. No borres tablas ni repitas la carga inicial de producción. Revisa ACCESO.md y DEPLOY.txt. En Planes, como administrador, usa Importar Excel y Revisar Excel del despliegue. El banco reconoce el contenido por huella SHA-256. Publicar otra versión conserva las inscripciones anteriores. En las nuevas activaciones, day_key en logs incluye el identificador del ciclo tras @. La interfaz lo separa al leer.
 
 La sincronización manual hacia Google Calendar es opcional. Sin configuración, cada turno abre un evento editable. Para enviar la semana completa activa Calendar API en Google Cloud, crea un cliente OAuth web, registra los orígenes de la aplicación y configura NEXT_PUBLIC_GOOGLE_CLIENT_ID antes de compilar. El token solo se usa en memoria, con permiso calendar.events.owned. Se actualizan eventos de la semana por turno. No se importan cambios de Google ni se borran eventos anteriores. El usuario confirma los horarios propuestos de Bogotá (07–08 y 17–18).
 
 ## Qué medir
-La comparación semanal usa la misma fecha menos siete días, turno y ciclo. Se promedian cambios porcentuales por ejercicio de fuerza común, con la mejor serie de 1 a 30 repeticiones, sin RIR. No estima porcentajes con datos ausentes. El tiempo transcurrido entre registros excluye el calentamiento anterior a la primera serie. La proyección selecciona la última marca o una tendencia según error retrospectivo. La confianza es orientativa. El intervalo entre registros incluye la ejecución.
+El resumen usa la mediana del cambio frente al último turno del mismo ciclo con ejercicios comunes. La duración se estima desde la primera serie si falta el inicio y se acota si el cierre se retrasa más de veinte minutos. La proyección selecciona la última marca o una tendencia según error retrospectivo. La confianza es orientativa. El intervalo entre registros incluye la ejecución.
 
 ## Comprobaciones antes de publicar
 1. Ejecutar npm ci, npm run typecheck, npm run lint, npm test y npm run build en Codigo.
 2. En una cuenta de prueba abrir Hoy, guardar, corregir y deshacer una serie. Completar AM, corregir la última sesión y abrir PM. El segundo turno sigue abierto.
 3. Con el turno cargado y el service worker activo, cortar la conexión, anotar, recargar y reconectar. Confirmar que se guarda una sola vez. Simular un conflicto y comprobar la exportación de revisados, la cancelación y la limpieza sin borrar los pendientes. Cerrar sesión en dispositivos compartidos.
 4. Revisar Progreso, descarga CSV, catálogo, incremento y agenda. Verificar que una cuenta sin permiso no pueda publicar.
-5. Verificar contra un proyecto Supabase de pruebas que las escrituras condicionales den conflicto si cambia la revisión. La sesión usa una escritura atómica por fila y un cierre reanudable con recibo entre tablas. No es una transacción SQL entre tablas.
+5. Verificar contra un proyecto Supabase de pruebas que las escrituras condicionales den conflicto si cambia la revisión. El cierre usa la transacción gym_close_v2 con control de revisión y recibo de reintento.
 6. Probar avisos y pantalla activa con permiso del usuario en el equipo final. El descanso necesita que el navegador permita ejecutar la aplicación. El modo sin conexión permite retomar turnos descargados hoy, no crear una sesión nueva desde cero.
 
 ## Avisos opcionales
@@ -47,8 +47,8 @@ La alerta de fatiga compara los dos primeros y los dos últimos ejercicios disti
 - Corrige la última serie cerrada y verifica que quede una muestra por turno. Comprueba que los dos turnos del mismo día conserven sus marcas y que un registro anterior no reemplace el más reciente. Una carga sin confirmar en un turno sin celular cuenta para asistencia y volumen, queda identificada en el CSV y se excluye del aprendizaje de fuerza.
 - El calentamiento comparte la plantilla por turno entre dispositivos al sincronizar. Cada día y ciclo distingue omitir de completar. No suma series efectivas. Sin red se usa la copia en este dispositivo y la cola de esa cuenta.
 - El reloj usa hasta doce intervalos por ejercicio. Tras cinco muestras válidas de 30 a 600 segundos, el cálculo descuenta 45 segundos estimados de ejecución y limita el ajuste normal a 15 segundos. En compuestos con recuperación baja añade entre 20 y 30 segundos al descanso prescrito. No hay lectura de sensores.
-- En definición, la alerta de rendimiento exige una pérdida semanal superior al 0,8 % y descensos sucesivos en un ejercicio compuesto o prioritario de las últimas cuatro semanas. Descarta registros tardíos sin celular, descargas y cierres pendientes.
-- No hay migración SQL. Las preferencias y los nuevos campos son opcionales en los objetos existentes. Los registros antiguos se conservan.
+- En definición, la alerta exige una tendencia de pérdida rápida con tres semanas completas y un descenso estadístico en al menos cuatro fechas recientes de un ejercicio clave.
+- Las preferencias se guardan en los objetos existentes. El reloj requiere las migraciones indicadas en Configuración.
 
 ## Rachas en hipertrofia
 
@@ -59,6 +59,6 @@ La alerta de fatiga compara los dos primeros y los dos últimos ejercicios disti
 ## Progresión al completar el rango, sustituciones y reloj
 
 - Con dos sesiones comparables al tope o un incremento de al menos 5 kg, el motor compara la estimación de fuerza de la serie más baja con la necesaria para un solo escalón. Admite hasta un punto menos de reserva inferida si queda margen, nunca rebaja una reserva declarada. Si el salto aún es grande, propone una repetición extra cada vez, hasta dos. Si sigue sin alcanzar, mantiene el peso y sugiere revisar el incremento. Se excluyen las técnicas especiales de esta extensión.
-- Solo un aumento real de series inicia los 14 días de espera. Se mantienen los filtros de fatiga, objetivo, técnica y volumen. Al alcanzar el tope se prioriza resolver la progresión antes de añadir series.
+- El motor no añade series automáticamente. Verifica que la fatiga y el dolor sigan limitando la progresión.
 - En series normales ya sincronizadas, Máquina ocupada permite cambiar lo que falta del turno. El bloque anterior sigue disponible en completados. Ambos pesos se registran por separado y ninguna fracción equivale a una sesión completa del ejercicio. Se pueden corregir las series. Al deshacer una del bloque anterior queda una más disponible en la máquina actual.
 - La app autenticada puede reenviar un registro del reloj mediante PATCH a /api/watch con la cuenta activa en x-gym-account y el cuerpo de la acción set de /api/session. Son obligatorios date, day_key, run_id y set. Mantener set.id, ex_id y set_idx en reintentos y correcciones. El reloj no puede cerrar el turno ni cambiar el plan por esta ruta. No hay conexión directa a un dispositivo físico.

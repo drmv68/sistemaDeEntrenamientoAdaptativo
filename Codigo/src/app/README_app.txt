@@ -1,5 +1,5 @@
-MODULO: src/app/ (paginas) + src/middleware.ts
-middleware.ts (F4): matcher ['/hoy','/progreso','/planes','/api/:path*']. Excluye /api/auth. Verifica JWT
+MODULO: src/app/ (paginas) + src/proxy.ts
+proxy.ts (F4): matcher ['/hoy','/progreso','/planes','/api/:path*']. Excluye /api/auth. Verifica JWT
   (jose) de COOKIE_NAME. Sin JWT: paginas → redirect /login; /api → 401 JSON ApiResult. Pasa x-user-id en headers.
 layout.tsx (F2/F7): html lang es, fondo OLED, fuente system-ui (sin Google Fonts = 0 KB), metadata + viewport
   (themeColor #09090B, width device-width, maximumScale 1), link manifest.
