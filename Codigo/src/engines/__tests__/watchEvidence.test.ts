@@ -139,3 +139,36 @@ it('V2 no acredita un día duplicado, carga variable, series incompletas o dolor
     expect(engine.predict(plan, again, 40, ctx).action).not.toBe('up');
   }
 });
+
+const web: SetLog[] = series.map(s => ({
+  ...s, source: 'web', confidence_level: undefined, ratings_explicit: true,
+}));
+it('separa el 0/4 histórico de una valoración explícita en web', () => {
+  const old = { ...web[0]!, pain: 0 as const, tech: 4 as const, ratings_explicit: undefined };
+  expect(ratings([old])).toEqual({ maxPain: null, minTech: null });
+  expect(ratings([{ ...old, ratings_explicit: true }])).toEqual({ maxPain: 0, minTech: 4 });
+});
+it.each(['web','watch'] as const)('la web progresa tras dos sesiones comparables con %s', source => {
+  const one = engine.updateMemory(undefined, web, date, 3, 'normal', plan)!;
+  expect(engine.predict(plan, one, 40, ctx).action).not.toBe('up');
+  const two = engine.updateMemory(one, source === 'web' ? web : series, '2026-12-15', 3, 'normal', plan)!;
+  expect(engine.predict(plan, two, 40, ctx)).toMatchObject({ action: 'up', sets: 3 });
+});
+it.each([2,3] as const)('dolor %i protege dos sesiones y un día parcial no consume la pausa', pain => {
+  const hurt = engine.updateMemory(undefined, web.map(s => ({ ...s, pain })), date, 3, 'normal', plan)!;
+  expect(hurt.pain_guard).toBe(2);
+  const partial = engine.updateMemory(hurt, web.slice(0,1), '2026-12-15', 3, 'normal', plan)!;
+  expect(partial.pain_guard).toBe(2);
+  const one = engine.updateMemory(partial, series, '2026-12-16', 3, 'normal', plan)!;
+  expect(one).toMatchObject({ pain_guard: 1, last_pain: null });
+  expect(engine.predict(plan, one, 40, ctx).action).toBe('hold');
+  expect(engine.updateMemory(one, web, '2026-12-16', 3, 'normal', plan)?.pain_guard).toBe(1);
+  expect(engine.updateMemory(one, web, '2026-12-17', 3, 'normal', plan)?.pain_guard).toBe(0);
+});
+it('una corrección explícita de 0/4 web sustituye el valor automático antiguo', async () => {
+  const { resolveSyncConflict } = await import('../WatchSyncEngine');
+  const old = { ...web[0]!, pain: 0 as const, tech: 4 as const, ratings_explicit: undefined };
+  const corrected = { ...old, revision: 0, ratings_explicit: true };
+  expect(resolveSyncConflict(old, corrected)).toBe('update');
+  expect(resolveSyncConflict(corrected, corrected)).toBe('replay');
+});

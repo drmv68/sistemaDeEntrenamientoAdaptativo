@@ -16,8 +16,8 @@ export function validTech(value: unknown): value is number {
 // Los clientes V1 enviaban siempre 4/0 sin evaluar el esfuerzo.
 export function hasLegacyDefaults(s: SetLog) {
   return (
-    (s.source === 'watch' || s.source === 'watch_import') &&
-    !s.confidence_level &&
+    !s.ratings_explicit &&
+    (s.source === 'web' || ((s.source === 'watch' || s.source === 'watch_import') && !s.confidence_level)) &&
     s.tech === 4 &&
     s.pain === 0
   );
@@ -93,7 +93,7 @@ export function rebuildExerciseMemory(
     sets.forEach((s) => seen.add(s.id));
     candidate = engine.updateMemory(
       candidate,
-      structuredClone(sets),
+      structuredClone(sets).map(s => ({ ...s, source: s.source ?? 'web' })),
       log.session_date,
       target.prediction.sets,
       target.plan.technique,

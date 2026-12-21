@@ -448,6 +448,7 @@ export const planService = {
       mem.intervals = previous.intervals;
       mem.last_boost = previous.last_boost;
       mem.last_pain = previous.last_pain;
+      mem.pain_guard = previous.pain_guard;
     }
     eng.dispose();
 

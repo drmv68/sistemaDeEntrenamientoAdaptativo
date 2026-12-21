@@ -63,6 +63,7 @@ export interface ExerciseMemory {
   last_boost?: string;
   watchTop?: { reps: number; sets: number; technique: PlanItem['technique']; count: number };
   ceiling?: { reps: number; sets: number; count: number };
+  pain_guard?: number; // Sesiones completas pendientes de precaución
   last_pain: number | null;
   last_tech: number | null;
   drops_in_row: number;
@@ -169,6 +170,7 @@ export interface Plan {
 
 // ---------- Registros ----------
 export interface SetLog {
+  ratings_explicit?: boolean;
   confirmed?: boolean;
   revision?: number;
   device_id?: string;

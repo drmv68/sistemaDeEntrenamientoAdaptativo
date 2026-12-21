@@ -159,7 +159,13 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
           }
         : undefined;
 
-    // Dos sesiones de reloj comparables acreditan rendimiento, jamás técnica o ausencia de dolor.
+    // Un día repetido o incompleto no consume la protección. El silencio no significa dolor cero.
+    const priorGuard = prev?.pain_guard ?? (validPain(prev?.last_pain) && prev.last_pain >= 2 ? 2 : 0);
+    const completeDay = prev && prev.updated < date && valid.length === expectedSets &&
+      valid.length === sets.length && valid.every((s, i) => s.confirmed && s.set_idx === i + 1);
+    const painGuard = known(maxPain) && maxPain >= 2 ? 2 : Math.max(0, priorGuard - (completeDay ? 1 : 0));
+
+    // watchTop conserva su clave histórica y admite también series web confirmadas.
     const watched =
       planItem &&
       valid.length === expectedSets &&
@@ -169,7 +175,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       valid.every(
         (s, i) =>
           s.set_idx === i + 1 &&
-          s.source === 'watch' &&
+          (s.source === 'watch' || s.source === 'web') &&
           s.confirmed === true &&
           (s.pain === null || (validPain(s.pain) && s.pain <= 1)) &&
           (s.tech === null || (validTech(s.tech) && s.tech >= TECH_MIN_PROGRESS)) &&
@@ -213,6 +219,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       ceiling,
       watchTop,
       intervals: prev?.intervals,
+      pain_guard: painGuard,
       last_pain: maxPain,
       last_tech: minTech,
       drops_in_row: dropsInRow,
@@ -323,6 +330,11 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     if (is_deload) {
       const deloadSets = Math.max(1, Math.round(item.sets * DELOAD_SET_FACTOR));
       return make('deload', mem.last_kg, item.rep_min, deloadSets, targetRir + DELOAD_RIR_PLUS);
+    }
+
+    if (known(mem.pain_guard) && mem.pain_guard > 0) {
+      return make('hold', mem.last_kg, item.rep_min, item.sets, Math.max(targetRir, 2), undefined,
+        'Mantenemos la carga por la molestia reciente. Si persiste, omite el ejercicio.');
     }
 
     // Técnicas de densidad: progresar solo con la serie de activación (S1)

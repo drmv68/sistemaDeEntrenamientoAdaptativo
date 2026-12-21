@@ -1,6 +1,7 @@
 'use client';
 import { RotateCcw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import { hasLegacyDefaults } from '@/engines/evidence';
 import { SET_DEFAULTS, STEP_OPTIONS } from '@/config/constants';
 import { COPY } from '@/config/copy';
 import { MUSCLE_LABEL } from '@/config/muscles';
@@ -139,6 +140,7 @@ export function ExerciseCard({
       reps,
       rir: item.prediction.rir,
       effort_reported: false,
+      ratings_explicit: true,
       pain,
       tech,
       revision: editing ? (editing.revision ?? 0) : undefined,
@@ -296,8 +298,8 @@ export function ExerciseCard({
                   setEditing(s);
                   setKg(s.kg);
                   setReps(s.reps);
-                  setPain(s.pain);
-                  setTech(s.tech);
+                  setPain(hasLegacyDefaults(s) ? null : s.pain);
+                  setTech(hasLegacyDefaults(s) ? null : s.tech);
                 }}
               >
                 {s.set_idx} · {unit !== 'min' && s.kg + ' kg × '}

@@ -141,7 +141,8 @@ export function resolveSyncConflict(
   if (
     previous.kg === incoming.kg &&
     previous.reps === incoming.reps &&
-    ((previous.tech === incoming.tech && previous.pain === incoming.pain) ||
+    ((previous.tech === incoming.tech && previous.pain === incoming.pain &&
+      !(hasLegacyDefaults(previous) && incoming.ratings_explicit)) ||
       (hasLegacyDefaults(previous) &&
         incoming.source === 'watch' &&
         incoming.tech === null &&

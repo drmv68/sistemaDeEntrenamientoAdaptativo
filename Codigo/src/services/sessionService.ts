@@ -1389,7 +1389,10 @@ export const sessionService = {
           // Conservar la señal de dolor sin aprender una caída por entrenar ligero.
           if (prev && isDeloadSession && prev.updated <= date) {
             const pain = [prev.last_pain, ...sets.map((s) => s.pain)].filter(validPain);
-            if (pain.length) nextMap[exId] = { ...prev, last_pain: Math.max(...pain) };
+            if (pain.length) {
+              const max = Math.max(...pain);
+              nextMap[exId] = { ...prev, last_pain: max, pain_guard: max >= 2 ? 2 : prev.pain_guard };
+            }
           }
           continue;
         }

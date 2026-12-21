@@ -12,7 +12,7 @@ constants.ts (export const, `as const`):
   DELOAD_SET_FACTOR=0.6; DELOAD_RIR_PLUS=1
   PAIN_STOP=3, PAIN_SHIFT_REPS=2, PAIN_LOAD_CUT=0.10
   TECH_MIN_PROGRESS=4; TECH_CONSOLIDATE=2
-  CHECKIN_DEFAULTS={sleep_h:7, energy:3, pain:0}; SET_DEFAULTS={pain:0, tech:4}
+  CHECKIN_DEFAULTS={sleep_h:7, energy:3, pain:0}; SET_DEFAULTS={pain:null, tech:null}
   READINESS_W={sleep:0.45, energy:0.35, pain:0.20}; READINESS_MIX={recovery:0.6, performance:0.4}
   READINESS_CUT={fire:0.75, solid:0.50}
   SEX_FACTOR={M:1, F:0.65}; LEVEL_FACTOR={novato:0.75, intermedio:1, avanzado:1.2}

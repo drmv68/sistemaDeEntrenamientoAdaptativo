@@ -78,7 +78,7 @@ export const DEFAULT_WARMUP_ITEMS = [
 ] as const;
 
 export const CHECKIN_DEFAULTS = { sleep_h: 7, energy: 3, pain: 0 } as const;
-export const SET_DEFAULTS = { pain: 0, tech: 4 } as const;
+export const SET_DEFAULTS = { pain: null, tech: null } as const;
 
 export const READINESS_W = { sleep: 0.45, energy: 0.35, pain: 0.2 } as const;
 export const READINESS_MIX = { recovery: 0.6, performance: 0.4 } as const;
