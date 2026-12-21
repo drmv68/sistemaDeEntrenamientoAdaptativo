@@ -47,6 +47,7 @@ export interface UserPlanOverrides {
 
 // ---------- Usuario ----------
 export interface ExerciseMemory {
+  shadow?: import('@/engines/strengthShadow').Belief;
   e1rm: number;
   ewma: number;
   slope: number; // kg de e1RM por semana

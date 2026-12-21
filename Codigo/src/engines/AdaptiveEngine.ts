@@ -1,3 +1,4 @@
+import { learnSession } from './strengthShadow';
 import {
   DELOAD_RIR_PLUS,
   DELOAD_SET_FACTOR,
@@ -270,6 +271,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         : 0;
 
     return {
+      shadow: learnSession(prev?.shadow,date,valid,expectedSets,proposedKg),
       e1rm: roundTo(sessionE1rm, 0.01),
       ewma: roundTo(ewma, 0.01),
       slope: roundTo(slope, 0.01),

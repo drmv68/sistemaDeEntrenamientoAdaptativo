@@ -50,6 +50,7 @@ export function linearSlope(points: readonly { x: number; y: number }[]): number
 }
 
 function epleyFactor(reps: number, rir: number) {
+  if (reps === 1) return 1;
   const r = clamp(reps + rir, 0, E1RM_REP_CAP);
   const adjusted =
     r <= EPLEY_LINEAR ? r : EPLEY_LINEAR + EPLEY_DAMPING * Math.log1p((r - EPLEY_LINEAR) / EPLEY_DAMPING);
@@ -66,6 +67,7 @@ export function loadFor(e1rm: number, reps: number, rir = 0) {
 
 export function repsFor(e1rm: number, kg: number) {
   if (kg <= 0) return 0;
+  if (e1rm === kg) return 1;
   const r = (e1rm / kg - 1) * EPLEY_DIVISOR;
   return clamp(
     r <= EPLEY_LINEAR ? r : EPLEY_LINEAR + EPLEY_DAMPING * Math.expm1((r - EPLEY_LINEAR) / EPLEY_DAMPING),

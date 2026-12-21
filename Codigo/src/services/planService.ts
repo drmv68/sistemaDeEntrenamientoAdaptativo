@@ -1,3 +1,4 @@
+import { observe } from '@/engines/strengthShadow';
 import { cycleChanges } from '@/engines/summary';
 import { cycleAt } from '@/engines/returnPlan';
 import { validCalibration } from '@/engines/loadChecks';
@@ -440,8 +441,9 @@ export const planService = {
     exId: string,
     kg: number,
     reps: number,
-    rir = 1,
+    reportedRir?: number,
   ): Promise<{ e1rm: number }> {
+    const rir = reportedRir ?? 1;
     const user = await userRepo.getPublic(userId);
     if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
 
@@ -459,6 +461,7 @@ export const planService = {
     });
     const mem = eng.fromTest(kg, reps, rir, todayBogota());
     const previous = user.state_obj.e1rm_map[exId];
+    mem.shadow = observe(previous?.shadow,mem.updated,kg,reps,reportedRir);
     if (previous) {
       mem.samples = [...previous.samples, ...mem.samples].slice(-SAMPLES_MAX);
       mem.learned_rir = previous.learned_rir;
