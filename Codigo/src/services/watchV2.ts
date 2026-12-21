@@ -1,3 +1,4 @@
+import { userRepo } from './userRepo';
 import { unusualSet } from '@/engines/loadChecks';
 import 'server-only';
 import { todayBogota } from '@/lib/calendar';
@@ -14,7 +15,7 @@ export function turnId(user: string, date: string, run: string, day: string) {
   return date + '.' + digest(JSON.stringify([user, date, run, day])).slice(0, 32);
 }
 function load(user: string, id?: string) {
-  const date = todayBogota();
+  const date = id?.slice(0, 10) ?? todayBogota();
   return sessionService.getToday(user, {
     date,
     watch: true,
@@ -59,6 +60,22 @@ function card(user: string, s: SessionDTO) {
   return result;
 }
 export async function nextCard(user: string) {
+  // Al reabrir el Atajo después de medianoche no se conserva el id local.
+  const prior = todayBogota(new Date(Date.now() - 6 * 3600000));
+  if (prior !== todayBogota()) {
+    const logs = await userRepo.getLogs(user, {date: prior});
+    const recent = logs.filter(l => l.session_date === prior && !l.closed_at &&
+      !l.log_obj.pending_close && l.log_obj.watch_started).map(l => ({
+        id: turnId(user,prior,l.log_obj.run_id ?? l.plan_id,l.day_key),
+        at: Math.max(...[l.log_obj.watch_started_at, ...l.log_obj.sets.map(s => s.done_at)]
+          .map(v => Date.parse(v ?? '')).filter(Number.isFinite)),
+      })).filter(l => l.at <= Date.now() && Date.now()-l.at <= 6*3600000)
+      .sort((a,b) => b.at-a.at)[0];
+    if (recent) {
+      const last = card(user,await load(user,recent.id));
+      if (last.sessionId === recent.id && !last.finished) return last;
+    }
+  }
   return card(user, await load(user));
 }
 
@@ -66,7 +83,7 @@ export async function sync(device: Device, raw: unknown) {
   const b = watchSyncSchema.parse(raw);
   const user = device.user_id,
     db = getSupabase();
-  const hash = digest(JSON.stringify({ ...b, forceConfirm: undefined }));
+  const hash = digest(JSON.stringify({ ...b, forceConfirm: undefined, ...((b.action === "confirm" || b.action === "adjust") && { completedAt: undefined }) }));
   const mark = hash.slice(0, 32);
   const [saved, s] = await Promise.all([
     db
@@ -168,13 +185,13 @@ export async function sync(device: Device, raw: unknown) {
         effort_reported: false,
         pain: null,
         tech: null,
-        done_at: new Date().toISOString(),
+        done_at: watchTimestamp(b.completedAt, s.items.flatMap(i => i.done)),
         source: 'watch',
         confirmed: true,
         confidence_level: 'watch_confirmed',
       };
       // saveSet ya persiste watch_started y la marca en la misma escritura que la serie.
-      await sessionService.saveSet(user, { ...scope, set });
+      await sessionService.saveSet(user, { ...scope, set }, [], item);
       s.watch_started = true;
       item.done.push(set);
     }
@@ -214,4 +231,13 @@ export async function sync(device: Device, raw: unknown) {
     .eq('payload_hash', hash);
   if (error) throw error;
   return receipt;
+}
+
+// La marca de red no identifica el evento. Evitar invertir el orden de deshacer.
+function watchTimestamp(value: string | undefined, sets: SetLog[]) {
+  const now = Date.now();
+  const requested = Date.parse(value ?? '');
+  const at = Math.abs(now - requested) <= 300000 ? Math.min(now, requested) : now;
+  const prior = Math.max(0, ...sets.map(s => Date.parse(s.done_at)).filter(Number.isFinite));
+  return new Date(Math.max(at, Math.min(now, prior) + 1)).toISOString();
 }

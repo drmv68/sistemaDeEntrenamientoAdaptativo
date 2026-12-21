@@ -54,7 +54,7 @@ export const watchSyncSchema = z
 
 // El Atajo puede omitir la posición solo en acciones sobre el turno completo.
 export const watchCommandSchema = z.union([
-  watchSyncSchema.omit({ completedAt: true }).extend({ action: z.enum(['confirm', 'adjust']) }),
+  watchSyncSchema.extend({ action: z.enum(['confirm', 'adjust']) }),
   watchSyncSchema.partial({ exerciseId: true, setIndex: true }).extend({
     action: z.enum(['start', 'undo', 'finish']),
   }),

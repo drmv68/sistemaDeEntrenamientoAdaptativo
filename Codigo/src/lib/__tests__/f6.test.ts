@@ -834,6 +834,23 @@ describe('V2 Atajos con sesión real del plan', () => {
   });
   const send = async (body: unknown) => (await sync(req(body))).json();
   const start = async () => send(input(await read(), 'start'));
+  it('mantiene el turno de Bogotá al cruzar medianoche y respeta la hora de la serie', async () => {
+    vi.setSystemTime(new Date('2026-12-15T04:50Z'));
+    const first = await start();
+    vi.setSystemTime(new Date('2026-12-15T05:10Z'));
+    expect((await read()).sessionId).toBe(first.sessionId);
+    const body = input(first, 'confirm');
+    const saved = await send({...body, completedAt:'2026-12-15T00:09:50-05:00'});
+    expect(saved.status).toBe('ok');
+    expect(storedLogs[0]?.session_date).toBe('2026-12-14');
+    expect(storedLogs[0]?.log_obj.sets[0]?.done_at).toBe('2026-12-15T05:09:50.000Z');
+    expect(await send(body)).toEqual(saved);
+    expect(await send(input(saved,'finish'))).toMatchObject({finished:true});
+  });
+  it('usa la hora del servidor si el reloj está atrasado más de cinco minutos', async () => {
+    await send({...input(await read(),'confirm'), completedAt:'2026-12-14T14:54:59Z'});
+    expect(storedLogs[0]?.log_obj.sets[0]?.done_at).toBe(new Date().toISOString());
+  });
   it('V2.1 inicia al confirmar la primera serie y no duplica el inicio ni la serie', async () => {
     const first = await read();
     const body = { ...input(first, 'confirm'), autoFinish: true };

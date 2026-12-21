@@ -70,7 +70,7 @@ export function SessionSummary({ session, actions }: { session: SessionDTO; acti
         {session.status && <StatusPill status={session.status} />}
       </div>
       <p className="text-sm text-[var(--text-soft)]">
-        {data.minutes ? `${data.minutes} min · ` : ''}
+        {data.minutes ? `${data.duration_source === 'measured' ? '' : '≈'}${data.minutes} min${data.duration_source === 'clamped' ? ' (cierre tardío)' : ''} · ` : ''}
         {data.sets} {data.sets === 1 ? 'serie' : 'series'} · {data.exercises}{' '}
         {data.exercises === 1 ? 'ejercicio' : 'ejercicios'}
       </p>

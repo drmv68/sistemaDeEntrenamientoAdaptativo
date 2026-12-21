@@ -29,12 +29,19 @@ export const POST = withErrors(async (req: Request) => {
     .object({ type: z.enum(['apple_watch', 'other']) })
     .strict()
     .parse(await req.json().catch(() => null));
+  const active = await getSupabase().from('user_watch_tokens')
+    .select('id', { count: 'exact', head: true }).eq('user_id', user).is('revoked_at', null);
+  if (active.error) throw active.error;
+  if ((active.count ?? 0) >= 5)
+    throw new AppError('limit', 'Ya tienes cinco relojes. Desvincula uno para continuar.', 409);
   const token = 'gym_' + randomBytes(32).toString('base64url');
   const { data, error } = await getSupabase()
     .from('user_watch_tokens')
     .insert({ user_id: user, watch_type: type, token_hash: digest(token) })
     .select(fields)
     .single();
+  if (error?.message === 'watch_limit')
+    throw new AppError('limit', 'Ya tienes cinco relojes. Desvincula uno para continuar.', 409);
   if (error) throw error;
   return ok({ token, device: data }, 201, headers);
 });

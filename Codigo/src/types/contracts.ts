@@ -203,6 +203,7 @@ export interface CheckIn {
 }
 
 export interface LogObj {
+  watch_started_at?: string;
   watch_started?: boolean;
   watch_marks?: string[];
   sync_rev?: number;

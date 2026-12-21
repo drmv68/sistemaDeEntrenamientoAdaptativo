@@ -401,6 +401,7 @@ export const sessionService = {
         checkin: { ...CHECKIN_DEFAULTS },
         run_id: user.state_obj.run_id,
         ...log?.log_obj,
+        watch_started_at: new Date().toISOString(),
         ...watchChange(input.watch, user, log),
       },
     });
@@ -768,6 +769,7 @@ export const sessionService = {
     userId: string,
     input: { date?: string; run_id?: string; day_key: string; set: SetLog; watch?: WatchWrite },
     following: readonly SetLog[] = [],
+    watchItem?: SessionItemDTO,
   ): Promise<{ ok: true }> {
     const date = input.date ?? todayBogota();
     const [{ user, plan, week, turn }, logs] = await Promise.all([
@@ -815,7 +817,12 @@ export const sessionService = {
       ([key,t]) => (t.effective_id ?? key) === input.set.ex_id);
     const done = prevSets.filter(s => s.ex_id === input.set.ex_id);
     let item: Pick<SessionItemDTO,'ex_id'|'original_ex_id'|'done'|'prediction'|'plan'|'split'> | undefined;
-    if (frozen.length === 1 && done.length && !existing?.log_obj.segments?.length) {
+    // Solo la ruta interna puede aportar la tarjeta ya resuelta. watchChange
+    // acaba de contrastar las revisiones del usuario y del turno con la BD.
+    if (input.watch && watchItem && watchItem.ex_id === input.set.ex_id &&
+        watchItem.done.length === done.length && watchItem.done.every((v,i) => v.id === done[i]?.id))
+      item = watchItem;
+    if (!item && frozen.length === 1 && done.length && !existing?.log_obj.segments?.length) {
       const [key,t] = frozen[0]!;
       if (key === t.plan.ex_id && existing?.log_obj.swaps?.[key] === input.set.ex_id &&
           Number.isInteger(t.prediction.sets) && Number.isFinite(t.prediction.rir)) {

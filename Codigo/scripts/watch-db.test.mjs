@@ -32,6 +32,8 @@ test('PostgreSQL · cierre V2', async (t) => {
   // Comprobar el esquema tras aplicar la migración idempotente.
   await a.query(sql('watch_v2_block1'));
   await a.query(sql('watch_v2_block1'));
+  await a.query(sql('watch_limit'));
+  await a.query(sql('watch_limit'));
   await t.test('ocho tablas presentes, privadas y con RLS', async () => {
     const [tables] = await a.query(sql('verify'));
     assert.equal(tables.rows.length, 8);
@@ -42,6 +44,17 @@ test('PostgreSQL · cierre V2', async (t) => {
     values('u','Prueba','M','test',70,'{"active_plan_id":"p","revision":"v1"}');`);
   await a.query('set role service_role');
   await b.query('set role service_role');
+  await t.test('solo cinco dispositivos activos incluso con altas simultáneas', async () => {
+    const register = client => client.query(
+      "insert into user_watch_tokens(user_id,token_hash,watch_type) values ('u',$1,'other')",
+      [crypto.randomUUID().replaceAll('-', '').repeat(2)]);
+    for (let i=0;i<4;i++) await register(a);
+    const both = await Promise.allSettled([register(a), register(b)]);
+    assert.equal(both.filter(r=>r.status==='fulfilled').length,1);
+    assert.match(both.find(r=>r.status==='rejected').reason.message,/watch_limit/);
+    await a.query("update user_watch_tokens set revoked_at=now() where user_id='u'");
+    await register(b);
+  });
   const insert = async (client, date, day, obj = {}) =>
     (
       await client.query(

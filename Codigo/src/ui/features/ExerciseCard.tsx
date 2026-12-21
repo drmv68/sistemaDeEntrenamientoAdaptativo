@@ -117,8 +117,7 @@ export function ExerciseCard({
     if (wasEditing) {
       setReps(null);
     } else {
-      if (doneCount + 1 < targetSets) timer.start(restSeconds ?? item.plan.rest_s);
-      else timer.skip();
+      timer.start(restSeconds ?? item.plan.rest_s);
     }
     setPain(SET_DEFAULTS.pain);
     setTech(SET_DEFAULTS.tech);

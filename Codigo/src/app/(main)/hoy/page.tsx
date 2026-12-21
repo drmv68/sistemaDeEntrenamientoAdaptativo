@@ -57,6 +57,11 @@ export default function HoyPage() {
   // Solo consultamos festivos de Colombia (el clima fue eliminado para reducir ruido y tráfico)
   const [extras, setExtras] = useState<{ date: string; holiday?: string }>();
   const date = session?.date;
+  const turn = session?.day_key ? JSON.stringify([date,session.run_id,session.day_key]) : '';
+  useEffect(() => {
+    if (!session) return;
+    timer.bind(session.closed ? "" : turn);
+  }, [turn, session, timer]);
   useEffect(() => {
     if (!date || !navigator.onLine) return;
     const controller = new AbortController();
@@ -295,7 +300,6 @@ export default function HoyPage() {
   };
 
   const handleClose = async () => {
-    timer.skip();
     setClosing(true);
     setActionError(null);
     const result = await sendOrQueue('close', '/api/session', 'PATCH', {
@@ -303,6 +307,7 @@ export default function HoyPage() {
       date: session.date,
       day_key: session.day_key,
     });
+    if (result && !result.reviewed) timer.skip();
     if (result && !result.remaining && !result.reviewed) {
       await refetch();
       void celebrate(sex, 'session');
@@ -404,7 +409,6 @@ export default function HoyPage() {
         doneSets={doneSets}
         totalSets={totalSets}
         onSelectDay={(dk) => {
-          timer.skip();
           setDayParam(dk === session.sibling_days[0] ? null : dk);
         }}
       />

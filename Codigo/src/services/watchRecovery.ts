@@ -49,7 +49,7 @@ export async function savePulse(user: string, raw: unknown) {
     throw new AppError('time', 'Revisa las horas del entrenamiento.');
   const dates = sessionId
     ? [sessionId.slice(0, 10)]
-    : [...new Set([todayBogota(new Date(first)), todayBogota(new Date(last))])];
+    : [...new Set([todayBogota(new Date(first - 6 * 3600000)), todayBogota(new Date(first)), todayBogota(new Date(last))])];
   const logs = (await userRepo.getLogs(user, { dates })).filter(
     (l) =>
       !l.log_obj.retroactive &&
