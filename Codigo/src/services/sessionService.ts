@@ -158,6 +158,7 @@ async function loadActiveContext(
   userId: string,
   date: string,
   preferredDayKey?: string,
+  deferOverrides = false,
 ): Promise<{
   user: UserPublic;
   plan: Plan;
@@ -178,7 +179,7 @@ async function loadActiveContext(
 
   const [plan, overrides] = await Promise.all([
     planService.getPlan(active_plan_id),
-    userRepo.getPlanOverrides(userId, active_plan_id),
+    deferOverrides ? null : userRepo.getPlanOverrides(userId, active_plan_id),
   ]);
   if (!plan) throw new AppError('plan_not_found', 'Tu plan activo no existe en el banco.', 404);
 
@@ -769,10 +770,9 @@ export const sessionService = {
     following: readonly SetLog[] = [],
   ): Promise<{ ok: true }> {
     const date = input.date ?? todayBogota();
-    const [{ user, plan, week, turn, overrides, goal }, logs, exercises] = await Promise.all([
-      loadActiveContext(userId, date, input.day_key),
+    const [{ user, plan, week, turn }, logs] = await Promise.all([
+      loadActiveContext(userId, date, input.day_key, true),
       userRepo.getLogs(userId, { date }),
-      userRepo.getExercises(),
     ]);
     if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
       throw new AppError('changed_plan', 'El registro pertenece a otro ciclo.', 409);
@@ -809,22 +809,29 @@ export const sessionService = {
       await this.close(userId, input, input.set);
       return { ok: true };
     }
-    const allowed = buildSessionItems(
-      user,
-      plan,
-      week,
-      turn,
-      date,
-      plan.plan_obj.deload_weeks.includes(week) ||
-        Boolean(
-          user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until),
-        ),
-      existing,
-      exercises,
-      overrides,
-      goal,
-    );
-    const item = allowed.find((it) => it.ex_id === input.set.ex_id);
+    // El primer registro fija la prescripción. Los cambios de equipo y tramos
+    // divididos conservan la resolución completa para validar su cupo.
+    const frozen = Object.entries(existing?.log_obj.targets ?? {}).filter(
+      ([key,t]) => (t.effective_id ?? key) === input.set.ex_id);
+    const done = prevSets.filter(s => s.ex_id === input.set.ex_id);
+    let item: Pick<SessionItemDTO,'ex_id'|'original_ex_id'|'done'|'prediction'|'plan'|'split'> | undefined;
+    if (frozen.length === 1 && done.length && !existing?.log_obj.segments?.length) {
+      const [key,t] = frozen[0]!;
+      if (key === t.plan.ex_id && existing?.log_obj.swaps?.[key] === input.set.ex_id &&
+          Number.isInteger(t.prediction.sets) && Number.isFinite(t.prediction.rir)) {
+        item = {ex_id:input.set.ex_id, original_ex_id:key, done, plan:t.plan, prediction:t.prediction};
+      }
+    }
+    if (!item) {
+      const [exercises,overrides] = await Promise.all([
+        userRepo.getExercises(), userRepo.getPlanOverrides(userId,plan.id),
+      ]);
+      const goal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
+      const light = plan.plan_obj.deload_weeks.includes(week) ||
+        Boolean(user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until));
+      item = buildSessionItems(user,plan,week,turn,date,light,existing,exercises,overrides,goal)
+        .find(it => it.ex_id === input.set.ex_id);
+    }
     if (
       !item ||
       (item.split === 'previous' && !original) ||
@@ -1389,14 +1396,19 @@ export const sessionService = {
           overridesChanged = true;
         }
 
-      for (const [exId, sets] of byEx.entries()) {
-        if (!isStrength(exId) || !sets.every(validateTrainingEvidence)) continue;
+      for (const [exId, rawSets] of byEx.entries()) {
+        if (!isStrength(exId)) continue;
+        const sets = rawSets.filter(validateTrainingEvidence);
+        const partial = sets.length !== rawSets.length;
+        const painSignals = rawSets.filter(s=>s.confirmed !== false && s.confidence_level !== 'estimated')
+          .flatMap(s=>validPain(s.pain) ? [s.pain] : []);
+        const painAlert = painSignals.length ? Math.max(...painSignals) : null;
         const rawPrev = nextMap[exId];
         const prev = rawPrev ? { ...rawPrev } : undefined;
         if (isDeloadSession || (prev && prev.updated > date)) {
           // Conservar la señal de dolor sin aprender una caída por entrenar ligero.
           if (prev && isDeloadSession && prev.updated <= date) {
-            const pain = [prev.last_pain, ...sets.map((s) => s.pain)].filter(validPain);
+            const pain = [prev.last_pain, ...painSignals].filter(validPain);
             if (pain.length) {
               const max = Math.max(...pain);
               nextMap[exId] = { ...prev, last_pain: max, pain_guard: max >= 2 ? 2 : prev.pain_guard };
@@ -1405,17 +1417,30 @@ export const sessionService = {
           continue;
         }
 
+        if (!sets.length) {
+          if (prev && painAlert !== null && painAlert >= 2) nextMap[exId] = {...prev,last_pain:painAlert,pain_guard:2};
+          continue;
+        }
         const target = targets.find((it) => it.ex_id === exId);
         const updated = adaptive.updateMemory(
           prev,
           sets,
           date,
-          target?.split ? Infinity : (target?.prediction.sets ?? Infinity),
+          partial || target?.split ? Infinity : (target?.prediction.sets ?? Infinity),
           target?.plan.technique,
           target ? { ...target.plan, rir: target.prediction.rir } : undefined,
           target?.prediction.kg,
         );
         if (!updated || updated === prev) continue;
+        if (partial) {
+          // Una muestra parcial no autoriza un récord, aumento, descarga ni adaptación.
+          if (painAlert !== null && painAlert >= 2) {updated.last_pain = painAlert; updated.pain_guard = 2;}
+          updated.drops_in_row = prev?.drops_in_row ?? 0;
+          updated.stagnant_sessions = prev?.stagnant_sessions ?? 0;
+          updated.last_complete = false;
+          nextMap[exId] = updated;
+          continue;
+        }
         if (updated.pending_jump) {
           nextMap[exId] = updated;
           continue;

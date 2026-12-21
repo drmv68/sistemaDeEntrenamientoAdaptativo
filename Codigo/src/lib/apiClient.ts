@@ -18,7 +18,9 @@ const REQUEST_TIMEOUT_MS = 8000;
 
 export async function api<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const initialRead =
+    (init?.method ?? 'GET') === 'GET' && /^\/api\/(session|watch\/next)(\?|$)/.test(path);
+  const timer = setTimeout(() => controller.abort(), initialRead ? 15000 : REQUEST_TIMEOUT_MS);
 
   const extSignal = init?.signal;
   const onExtAbort = () => controller.abort();

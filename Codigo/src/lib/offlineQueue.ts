@@ -1,4 +1,5 @@
 'use client';
+import { savePending, startReadCache } from './readCache';
 import type { WatchEvent } from '@/types/contracts';
 import { sessionKey } from '@/engines/WatchSyncEngine';
 import { QUEUE_KEY } from '@/config/constants';
@@ -9,6 +10,7 @@ interface Mutation {
   url: string;
   method: 'PATCH' | 'POST';
   body: unknown;
+  conflicts?: number;
 }
 interface SyncResult {
   sent: number;
@@ -48,12 +50,13 @@ export async function clearReviewed(confirmRemoval: (count: number) => boolean |
   const snapshot = reviewKeys().map((key) => [key, window.localStorage.getItem(key)] as const);
   if (!snapshot.length || !(await confirmRemoval(snapshot.length)) || owner !== account) return;
   for (const [key, value] of snapshot) {
-    if (value !== null && window.localStorage.getItem(key) === value) window.localStorage.removeItem(key);
+    if (value !== null && window.localStorage.getItem(key) === value)
+      window.localStorage.removeItem(key);
   }
 }
 function review(key: string, raw: string, reason: string) {
   // Primero guardar el original. Si falta espacio, se conserva la entrada pendiente.
-  window.localStorage.setItem('gym.review:' + key, JSON.stringify({ raw, reason }));
+  savePending('gym.review:' + key, JSON.stringify({ raw, reason, savedAt: Date.now() }));
   window.localStorage.removeItem(key);
 }
 export function exportQueue(onlyReview = false) {
@@ -77,7 +80,9 @@ export function downloadReviewed() {
 }
 function download(onlyReview: boolean) {
   const body = exportQueue(onlyReview);
-  const url = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], { type: 'application/json' }));
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(body, null, 2)], { type: 'application/json' }),
+  );
   const link = document.createElement('a');
   link.href = url;
   link.download = onlyReview ? 'revisados.json' : 'pendientes.json';
@@ -118,12 +123,18 @@ export function enqueueWatch(events: readonly WatchEvent[], owner: string) {
       method: 'PATCH',
       body: { action: 'event', event },
     };
-    if (keys().some((k) => window.localStorage.getItem(k) === JSON.stringify(item))) continue;
-    if (
-      reviewKeys().some(
-        (k) => JSON.parse(window.localStorage.getItem(k) ?? '{}')?.raw === JSON.stringify(item),
-      )
-    ) {
+    const sameEvent = (raw: string | null) => {
+      try {
+        const stored = JSON.parse(raw ?? 'null');
+        if (!stored) return false;
+        delete stored.conflicts;
+        return JSON.stringify(stored) === JSON.stringify(item);
+      } catch {
+        return false;
+      }
+    };
+    if (keys().some((k) => sameEvent(window.localStorage.getItem(k)))) continue;
+    if (reviewKeys().some((k) => sameEvent(JSON.parse(window.localStorage.getItem(k) ?? '{}')?.raw))) {
       notifyWatch(item, false);
       continue;
     }
@@ -139,7 +150,8 @@ function blocksClose(item: Mutation) {
   return reviewKeys().some((k) => {
     const saved: Mutation = JSON.parse(JSON.parse(window.localStorage.getItem(k) ?? '{}').raw ?? '{}');
     const body =
-      eventOf(saved) ?? (saved.body as { action: string; run_id: string; date: string; day_key: string });
+      eventOf(saved) ??
+      (saved.body as { action: string; run_id: string; date: string; day_key: string });
     return (
       body &&
       body.run_id === current.run_id &&
@@ -149,19 +161,22 @@ function blocksClose(item: Mutation) {
     );
   });
 }
-let sequence = 0;
+
 export function enqueue(item: Mutation) {
   if (!account) throw Error('Inicia sesión antes de guardar.');
+  const scope = prefix();
+  const last = keys().reduce((max, k) => {
+    const n = Number(k.slice(scope.length).split('-')[0]);
+    return Number.isSafeInteger(n) ? Math.max(max, n) : max;
+  }, 0);
   const key =
-    prefix() +
-    Date.now() +
-    '-' +
-    String(sequence++).padStart(8, '0') +
+    scope +
+    String(Math.max(Date.now(), last + 1)).padStart(13, '0') +
     '-' +
     item.id +
     '-' +
     (crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-'));
-  window.localStorage.setItem(key, JSON.stringify(item));
+  savePending(key, JSON.stringify(item));
   return pendingCount();
 }
 let flushing: Promise<SyncResult> | null = null;
@@ -182,7 +197,10 @@ async function drain(owner: string): Promise<SyncResult> {
       let item: Mutation;
       try {
         item = JSON.parse(raw);
-        if (!['/api/session', '/api/progress', '/api/watch'].includes(item.url) || item.method !== 'PATCH')
+        if (
+          !['/api/session', '/api/progress', '/api/watch'].includes(item.url) ||
+          item.method !== 'PATCH'
+        )
           throw Error();
       } catch {
         review(key, raw, 'Formato no válido');
@@ -252,7 +270,10 @@ async function drain(owner: string): Promise<SyncResult> {
         const { status, message, code } = res.error;
         if (status === 401)
           return result({ login: true, error: 'Vuelve a iniciar sesión. Tus pendientes se conservan.' });
-        if (code === 'conflict') return result({ retry: true, error: message });
+        if (status === 409 && code === 'conflict' && (item.conflicts ?? 0) < 2) {
+          savePending(key, JSON.stringify({ ...item, conflicts: (item.conflicts ?? 0) + 1 }));
+          return result({ retry: true, error: message });
+        }
         if ([400, 403, 404, 409].includes(status ?? 0)) {
           review(key, raw, code + ' · ' + message);
           notifyWatch(item, false);
@@ -285,7 +306,8 @@ function retryLater() {
   if (retryTimer || !listeners.size) return;
   retryTimer = setTimeout(() => {
     retryTimer = undefined;
-    if (navigator.onLine && pendingCount()) void flush().then((res) => listeners.forEach((fn) => fn(res)));
+    if (navigator.onLine && pendingCount())
+      void flush().then((res) => listeners.forEach((fn) => fn(res)));
   }, retryDelay);
   retryDelay = Math.min(60000, retryDelay * 2);
 }
@@ -312,6 +334,7 @@ export function flush() {
   return flushing;
 }
 export function initOfflineSync(onFlushed: (res: SyncResult) => void) {
+  startReadCache();
   listeners.add(onFlushed);
   const tryFlush = () => {
     if (navigator.onLine && pendingCount()) void flush().then(onFlushed);
@@ -343,8 +366,10 @@ export function nextNotice() {
     const raw = window.localStorage.getItem(key);
     let reason = 'No se pudo leer el registro guardado en este dispositivo.';
     let label = 'Registro';
+    let old = false;
     try {
       const stored = JSON.parse(raw ?? '{}');
+      old = Number.isFinite(stored.savedAt) && Date.now() - stored.savedAt >= 30 * 86400000;
       const [code = '', ...parts] = String(stored.reason ?? '').split(' · ');
       const message = parts.join(' · ');
       if (message && !['validation_error', 'invalid_response', 'server_error'].includes(code))
@@ -361,7 +386,16 @@ export function nextNotice() {
     } catch {
       /* Mantener respaldo incluso si el formato es antiguo. */
     }
-    return { key, raw, count: keys.length, message: label + ' sin guardar. ' + reason };
+    return {
+      key,
+      raw,
+      count: keys.length,
+      message:
+        label +
+        ' sin guardar. ' +
+        reason +
+        (old ? ' Lleva 30 días o más pendiente. Guarda una copia antes de descartarlo.' : ''),
+    };
   } catch {
     return null;
   }

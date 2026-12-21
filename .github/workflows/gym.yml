@@ -1,7 +1,7 @@
 name: Validar entrenamiento
 on:
   push:
-    branches: [main, 'ci/**']
+    branches: [main, 'ci/**', 'cierre/**']
   pull_request:
     branches: [main]
 permissions:
@@ -29,3 +29,44 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: local_ci_only
+      PGDATABASE: postgres
+    defaults:
+      run:
+        working-directory: Codigo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role bypassrls;'
+      - run: node --test scripts/watch-db.test.mjs
+      - name: Probar respaldo y restauración en bases desechables
+        run: |
+          createdb gym_source
+          createdb gym_restore
+          psql -v ON_ERROR_STOP=1 -d gym_source -f supabase/schema.sql -f supabase/watch_v2_block1.sql
+          psql -v ON_ERROR_STOP=1 -d gym_source -c "insert into plans(id,title,weeks_total,plan_obj) values ('prueba','Plan de prueba',1,'{}')"
+          PGDATABASE=gym_source node scripts/backup.mjs "$RUNNER_TEMP"
+          pg_restore --exit-on-error --no-owner --dbname=gym_restore "$RUNNER_TEMP"/gym-*/gym.dump
+          test "$(psql -At -d gym_restore -c "select count(*) from plans where id='prueba'")" = 1
+          psql -v ON_ERROR_STOP=1 -d gym_restore -f supabase/verify.sql

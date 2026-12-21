@@ -33,6 +33,8 @@ self.addEventListener('activate', (event) =>
 
 async function staticAsset(req) {
   const cache = await caches.open(CACHE);
+  const cached = await cache.match(req);
+  if (cached) return cached;
   try {
     const fresh = await fetch(req);
     if (fresh.ok && !fresh.redirected && !fresh.headers.get('content-type')?.includes('text/html')) {

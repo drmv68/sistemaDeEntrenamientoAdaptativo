@@ -29,8 +29,14 @@ test('PostgreSQL · cierre V2', async (t) => {
     }
   });
   await a.query(sql('schema'));
+  // Comprobar el esquema tras aplicar la migración idempotente.
   await a.query(sql('watch_v2_block1'));
   await a.query(sql('watch_v2_block1'));
+  await t.test('ocho tablas presentes, privadas y con RLS', async () => {
+    const [tables] = await a.query(sql('verify'));
+    assert.equal(tables.rows.length, 8);
+    for (const row of tables.rows) assert.ok(row.presente && row.rls && row.privada, row.tabla);
+  });
   await a.query(`insert into plans(id,title,weeks_total,plan_obj) values('p','Prueba',8,'{}');
     insert into users(id,name,sex,pass_hash,weight_kg,state_obj)
     values('u','Prueba','M','test',70,'{"active_plan_id":"p","revision":"v1"}');`);

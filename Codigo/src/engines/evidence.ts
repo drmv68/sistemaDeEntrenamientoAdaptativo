@@ -17,7 +17,8 @@ export function validTech(value: unknown): value is number {
 export function hasLegacyDefaults(s: SetLog) {
   return (
     !s.ratings_explicit &&
-    (s.source === 'web' || ((s.source === 'watch' || s.source === 'watch_import') && !s.confidence_level)) &&
+    (s.source === 'web' ||
+      ((s.source === 'watch' || s.source === 'watch_import') && !s.confidence_level)) &&
     s.tech === 4 &&
     s.pain === 0
   );
@@ -71,19 +72,24 @@ export function rebuildExerciseMemory(
     seen = new Set<string>();
   for (const log of [...logs].sort(
     (a, b) =>
-      a.session_date.localeCompare(b.session_date) || (a.closed_at ?? '').localeCompare(b.closed_at ?? ''),
+      a.session_date.localeCompare(b.session_date) ||
+      (a.closed_at ?? '').localeCompare(b.closed_at ?? ''),
   )) {
     const obj = log.log_obj,
-      sets = obj.sets.filter((s) => s.ex_id === exId);
-    if (!sets.length) continue;
-    const target = Object.values(obj.targets ?? {}).find((t) => (t.effective_id ?? t.plan.ex_id) === exId);
+      raw = obj.sets.filter((s) => s.ex_id === exId),
+      sets = raw.filter(validateTrainingEvidence);
+    if (!raw.length) continue;
+    const target = Object.values(obj.targets ?? {}).find(
+      (t) => (t.effective_id ?? t.plan.ex_id) === exId,
+    );
     if (
       !log.closed_at ||
       obj.pending_close ||
       obj.deload ||
       !target ||
       obj.segments?.length ||
-      sets.some((s) => !validateTrainingEvidence(s) || seen.has(s.id) || s.confirmed !== true) ||
+      !sets.length ||
+      sets.some((s) => seen.has(s.id) || s.confirmed !== true) ||
       new Set(sets.map((s) => s.set_idx)).size !== sets.length ||
       new Set(sets.map((s) => s.id)).size !== sets.length
     ) {
@@ -91,14 +97,33 @@ export function rebuildExerciseMemory(
       continue;
     }
     sets.forEach((s) => seen.add(s.id));
+    const before = candidate;
     candidate = engine.updateMemory(
       candidate,
-      structuredClone(sets).map(s => ({ ...s, source: s.source ?? 'web' })),
+      structuredClone(sets).map((s) => ({ ...s, source: s.source ?? 'web' })),
       log.session_date,
-      target.prediction.sets,
+      sets.length === raw.length ? target.prediction.sets : Infinity,
       target.plan.technique,
       { ...target.plan, rir: target.prediction.rir },
+      target.prediction.kg,
     );
+    if (candidate && candidate !== before && sets.length !== raw.length) {
+      const warning = ratings(
+        raw.filter((s) => s.confirmed !== false && s.confidence_level !== 'estimated'),
+      ).maxPain;
+      if (known(warning) && warning >= 2) {
+        candidate.last_pain = warning;
+        candidate.pain_guard = 2;
+      }
+      candidate.last_complete = false;
+      candidate.drops_in_row = before?.drops_in_row ?? 0;
+      candidate.stagnant_sessions = before?.stagnant_sessions ?? 0;
+    }
   }
-  return { current, candidate, skipped, delta: current && candidate ? candidate.e1rm - current.e1rm : null };
+  return {
+    current,
+    candidate,
+    skipped,
+    delta: current && candidate ? candidate.e1rm - current.e1rm : null,
+  };
 }

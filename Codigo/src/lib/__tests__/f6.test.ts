@@ -678,6 +678,26 @@ describe('memoria por sesión', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+  it('una meta congelada evita catálogo y ajustes, sin permitir saltos de serie',async()=>{
+    const { userRepo } = await import('@/services/userRepo');
+    await sessionService.saveSet('dani',{...shift,set});
+    vi.mocked(userRepo.getExercises).mockClear();
+    vi.mocked(userRepo.getPlanOverrides).mockClear();
+    await expect(sessionService.saveSet('dani',{...shift,set:{...set,id:'c',set_idx:3}})).rejects.toMatchObject({status:409});
+    await sessionService.saveSet('dani',{...shift,set:{...set,id:'b',set_idx:2}});
+    expect(userRepo.getExercises).not.toHaveBeenCalled();
+    expect(userRepo.getPlanOverrides).not.toHaveBeenCalled();
+    expect(storedLogs[0]!.log_obj.sets).toHaveLength(2);
+  });
+  it('aprende de las series válidas sin premiar la incompleta y conserva el dolor',async()=>{
+    await sessionService.saveSet('dani',{...shift,set});
+    storedLogs[0]!.log_obj.sets.push({...set,id:'b',set_idx:2,kg:0,pain:3,confirmed:true});
+    await sessionService.close('dani',shift);
+    const memory=savedState.e1rm_map[ex_id]!;
+    expect(memory.samples).toHaveLength(1);
+    expect(memory).toMatchObject({last_kg:25,last_complete:false,last_pain:3,pain_guard:2});
+    expect(storedLogs[0]!.log_obj.records).toEqual([]);
+  });
   it('un registro sin medición suma asistencia pero no aprende sus propias sugerencias', async () => {
     await sessionService.completeRetroactive('dani', shift);
     expect(savedState.e1rm_map).toEqual({});

@@ -26,7 +26,7 @@ export const progressService = {
     const fromDate = addDays(today, -(STREAK_DAYS - 1));
     const since = user.state_obj.plan_start_date;
     const [logs, base, plan, overrides] = await Promise.all([
-      userRepo.getLogs(userId, { from: since && since < fromDate ? since : fromDate }),
+      userRepo.getLogs(userId, { progressOnly: true, from: since && since < fromDate ? since : fromDate }),
       userRepo.getExercises(),
       user.state_obj.active_plan_id ? planService.getPlan(user.state_obj.active_plan_id) : null,
       user.state_obj.active_plan_id ? userRepo.getPlanOverrides(userId, user.state_obj.active_plan_id) : null,

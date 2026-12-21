@@ -155,12 +155,17 @@ export const userRepo = {
       date?: string;
       limit?: number;
       exerciseId?: string;
+      progressOnly?: boolean;
     },
   ): Promise<SessionLog[]> {
     const db = getSupabase();
+    // Las gráficas no necesitan copias de memoria, recetas, swaps ni recibos por sesión.
+    const fields = 'id,user_id,plan_id,session_date,week_num,day_key,status,closed_at,';
+    const detail = 'sets,run_id,deload,pending_close,retroactive,merged,source_day_keys,confirmed'
+      .split(',').map(k=>k+':log_obj->'+k).join(',');
     let q = db
       .from('logs')
-      .select('id,user_id,plan_id,session_date,week_num,day_key,status,log_obj,closed_at')
+      .select(fields + (opts?.progressOnly ? detail : 'log_obj'))
       .eq('user_id', userId)
       .order('session_date', { ascending: false })
       .order('id');
@@ -172,7 +177,12 @@ export const userRepo = {
     if (opts?.limit) q = q.limit(opts.limit);
     const { data, error } = await q;
     if (error) throw error;
-    return ((data ?? []) as SessionLog[]).map((log) => ({
+    const rows = opts?.progressOnly ? (data ?? []).map(row => {
+      const {id,user_id,plan_id,session_date,week_num,day_key,status,closed_at,...log_obj} =
+        row as unknown as Record<string,unknown>;
+      return {id,user_id,plan_id,session_date,week_num,day_key,status,closed_at,log_obj};
+    }) : data;
+    return ((rows ?? []) as unknown as SessionLog[]).map((log) => ({
       ...log,
       day_key: log.log_obj.run_id ? log.day_key.split('@')[0]! : log.day_key,
     }));

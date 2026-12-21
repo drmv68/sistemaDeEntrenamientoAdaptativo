@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mondayOfWeek, todayBogota } from '@/lib/calendar';
+import { saveRead } from '@/lib/readCache';
 import { pendingCount } from '@/lib/offlineQueue';
 import { CACHE_PREFIX } from '@/config/constants';
 import { api, account } from '@/lib/apiClient';
@@ -54,7 +55,7 @@ function writeCached<T>(path: string, value: T) {
   const key = account + ':' + path;
   const entry = remember(key, { savedAt: Date.now(), value });
   try {
-    window.localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(entry));
+    saveRead(CACHE_PREFIX + key, JSON.stringify(entry));
   } catch {
     /* Solo memoria en modo privado. */
   }

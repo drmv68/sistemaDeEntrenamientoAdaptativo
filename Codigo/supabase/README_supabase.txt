@@ -19,3 +19,12 @@ schema.sql (pegar en Supabase > SQL Editor):
   Crear usuarios con hashes bcrypt siguiendo docs/ACCESO.md.
 seed.sql: INSERT del catalogo base de ejercicios (copiar de src/config/exerciseCatalog.ts). Los planes
   se cargan con el importador (/planes) o con planService.seedDefaults().
+
+Respaldo privado del esquema public
+Usa los clientes pg_dump y pg_restore compatibles con la versión de PostgreSQL del proyecto.
+Configura PGHOST, PGPORT, PGUSER, PGDATABASE, PGSSLMODE y PGPASSFILE fuera del repositorio.
+Ejecuta desde Codigo: node scripts/backup.mjs /ruta/privada/cifrada
+El archivo contiene datos personales y hashes. Guárdalo en una unidad cifrada con acceso restringido.
+El script verifica el índice. Para comprobar una restauración usa solo una base vacía de pruebas
+con los roles de Supabase: pg_restore --exit-on-error --no-owner --dbname=prueba gym.dump
+Ejecuta verify.sql en esa copia y compara los recuentos. Nunca uses producción como destino.
