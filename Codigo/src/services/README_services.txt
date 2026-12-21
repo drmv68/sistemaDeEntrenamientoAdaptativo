@@ -5,7 +5,7 @@ userRepo.ts (F4): getUser(id) → UserRow|null; getPublic(id) → UserPublic; sa
 planService.ts (F5):
   list(userId) → PlanCardDTO[]. importExcel(buffer) → parser → upsert exercises + insert plan (si plan_id
   existe → error 'plan_exists' salvo flag replace). selectPlan(userId, planId): cierra plan_history actual,
-  active_plan_id=planId, plan_start_date=lunes de la semana actual (o hoy si es lunes), deload_flag=false,
+  active_plan_id=planId, plan_start_date=fecha de selección, deload_flag=false,
   CONSERVA e1rm_map. lightEdit(userId, edit):
     {type:'swap', ex_id, to}: `to` debe estar en exercise.meta_obj.substitutes, si no → 400 'swap_not_allowed'.
     {type:'step', ex_id, step}: step ∈ STEP_OPTIONS.  {type:'move_day', from, to}: to dentro de la misma semana

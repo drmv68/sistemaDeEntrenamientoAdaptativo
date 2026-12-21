@@ -1,3 +1,4 @@
+import { Onboarding } from '@/ui/tutorial/Onboarding';
 import { canPublish } from '@/lib/access';
 import { readSession } from '@/lib/auth';
 import { redirect } from 'next/navigation';
@@ -26,6 +27,7 @@ export default async function MainLayout({ children }: { children: ReactNode }) 
             {children}
             <AppDrawer />
             <BottomNav />
+            <Onboarding />
           </div>
         </TimerProvider>
       </Account>

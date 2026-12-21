@@ -1,3 +1,4 @@
+import { cycleAt, currentOverride } from '@/engines/returnPlan';
 import 'server-only';
 import { validPain, validateTrainingEvidence } from '@/engines/evidence';
 import { resolveSyncConflict } from '@/engines/WatchSyncEngine';
@@ -27,7 +28,6 @@ import {
   mondayOfWeek,
   resolvedTurnsFor,
   todayBogota,
-  weekOf,
   type ResolvedTurn,
 } from '@/lib/calendar';
 import { belongs, catalog } from '@/lib/cycle';
@@ -119,13 +119,15 @@ function mergePlanItemsForTurn(
 function applyOverride(
   item: PlanItem,
   dayKey: string,
+  date: string,
   overrides?: Record<string, PlanOverrideEntry>,
 ): { effective: PlanItem; adapted?: SessionItemDTO['adapted'] } {
   if (!overrides) return { effective: item };
   const specificKey = `${dayKey}:${item.ex_id}`;
   const key = overrides[specificKey] ? specificKey : overrides[item.ex_id] ? item.ex_id : null;
   if (!key) return { effective: item };
-  const ov = overrides[key]!;
+  const ov = currentOverride(overrides[key], date);
+  if (!ov) return { effective: item };
   const effective: PlanItem = {
     ...item,
     ...(ov.sets !== undefined ? { sets: ov.sets } : {}),
@@ -180,7 +182,7 @@ async function loadActiveContext(
   ]);
   if (!plan) throw new AppError('plan_not_found', 'Tu plan activo no existe en el banco.', 404);
 
-  const rawWeek = weekOf(plan_start_date, date);
+  const rawWeek = cycleAt(user.state_obj, date).week;
   if (rawWeek > plan.weeks_total) {
     throw new AppError('plan_finished', 'Ya completaste todas las semanas de este plan.', 400);
   }
@@ -240,8 +242,9 @@ function buildSessionItems(
       byExercise.set(set.ex_id, group);
     }
     const scheduled = plan.plan_obj.deload_weeks.includes(week);
+    const returning = cycleAt(user.state_obj, date).returning;
     for (const baseItem of planItems) {
-      const applied = applyOverride(baseItem, turn.key, isDeload ? undefined : overrides?.overrides_obj);
+      const applied = applyOverride(baseItem, turn.key, date, isDeload ? undefined : overrides?.overrides_obj);
       const adapted = applied.adapted;
       const orig = baseItem.ex_id;
       const previous = segments.filter((part) => part.plan.ex_id === orig);
@@ -271,7 +274,7 @@ function buildSessionItems(
         const basePrediction =
           frozen?.prediction ??
           adaptive.predict(item, mem, baseRes.kg, {
-            scheduled,
+            scheduled, returning,
             is_deload: isDeload,
             step_kg: stepKg,
             substitutes: ex.meta_obj.substitutes,
@@ -425,7 +428,7 @@ export const sessionService = {
     ]);
     if (!plan) return emptySession(date, true);
 
-    const week = weekOf(plan_start_date, date);
+    const week = cycleAt(user.state_obj, date).week;
     if (week > plan.weeks_total) return emptySession(date, true);
 
     const resolved = resolvedTurnsFor(plan, date, day_moves, turn_moves ?? []);
@@ -491,6 +494,7 @@ export const sessionService = {
       week,
       weeks_total: plan.weeks_total,
       day_key: dayKey,
+      suggest_restart: cycleAt(user.state_obj, date).restart,
       watch: user.state_obj.watch ?? { platform: 'apple', auto_sync: true },
       ...(opts?.watch
         ? { watch_started: log?.log_obj.watch_started, watch_marks: log?.log_obj.watch_marks }
@@ -1126,8 +1130,10 @@ export const sessionService = {
             item.prediction.sets,
             item.plan.technique,
             item.plan,
+            item.prediction.kg,
           );
-          if (updated) {
+          if (updated?.pending_jump) nextMap[item.ex_id] = updated;
+          else if (updated) {
             saveInferredEffort(exSets, updated);
             // Solo declarar récord ★ si el usuario editó explícitamente un peso/reps mayor
             if (
@@ -1176,6 +1182,7 @@ export const sessionService = {
       },
       changes: {
         receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
+        plan_pauses: cycleAt(user.state_obj,date).pauses,
         recentTraining: recordTurn(user.state_obj.recentTraining, {
           date,
           key: turn.key,
@@ -1354,6 +1361,7 @@ export const sessionService = {
       });
       const nextMap: Record<string, ExerciseMemory> = { ...user.state_obj.e1rm_map };
       const perfSamples: ReadinessPerfSample[] = [];
+      const returning = cycleAt(user.state_obj,date).returning;
       const declined = new Set<string>();
       const records: string[] = [];
 
@@ -1405,11 +1413,16 @@ export const sessionService = {
           target?.split ? Infinity : (target?.prediction.sets ?? Infinity),
           target?.plan.technique,
           target ? { ...target.plan, rir: target.prediction.rir } : undefined,
+          target?.prediction.kg,
         );
         if (!updated || updated === prev) continue;
+        if (updated.pending_jump) {
+          nextMap[exId] = updated;
+          continue;
+        }
         const sessionMax = updated.e1rm;
 
-        if (rawPrev && sessionMax > 0 && !target?.split) {
+        if (rawPrev && sessionMax > 0 && !target?.split && !returning) {
           if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {
             records.push(target?.name ?? exId);
           }
@@ -1425,10 +1438,10 @@ export const sessionService = {
         saveInferredEffort(sets, updated);
         nextMap[exId] = updated;
         // Auto-adaptar sparse diff en user_plan_overrides (solo fuera de descarga y si existe en el plan)
-        if (target && !target.split && !isDeloadSession && !existing.log_obj.retroactive) {
+        if (target && !target.split && !isDeloadSession && !returning && !existing.log_obj.retroactive) {
           const baseItem = baseByOrigId.get(target.original_ex_id) ?? target.plan;
           const ovKey = turn.key + ':' + target.original_ex_id;
-          const original = nextOverrides[ovKey] ?? nextOverrides[target.original_ex_id];
+          const original = currentOverride(nextOverrides[ovKey] ?? nextOverrides[target.original_ex_id], date);
           if (original?.source === 'user' || (prior.goal && prior.goal !== goal)) continue;
           if (prior.overrides && !(ovKey in prior.overrides))
             prior.overrides[ovKey] = nextOverrides[ovKey] ?? null;
@@ -1476,7 +1489,7 @@ export const sessionService = {
 
       const evidence = turnEvidence(
         targets,
-        !isDeloadSession &&
+        !isDeloadSession && !returning &&
           !existing.log_obj.segments?.length &&
           !existing.log_obj.retroactive &&
           existing.log_obj.reported === true &&
@@ -1488,6 +1501,7 @@ export const sessionService = {
 
       const triggerDeload =
         !isDeloadSession &&
+        declined.size > 0 && weekDrops.size >= 2 &&
         adaptive.needsDeload(
           [...byEx.keys()].flatMap((id) => (nextMap[id] ? [nextMap[id]] : [])),
           weekDrops.size,
@@ -1518,6 +1532,7 @@ export const sessionService = {
         overrides: overridesChanged ? { goal, overrides_obj: nextOverrides } : undefined,
         changes: {
           receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
+          plan_pauses: cycleAt(user.state_obj,date).pauses,
           recentTraining: recordTurn(user.state_obj.recentTraining, { date, key: turn.key, ...evidence }),
           e1rm_map: nextMap,
           deload_flag: triggerDeload ? true : expiredDeload ? false : user.state_obj.deload_flag,

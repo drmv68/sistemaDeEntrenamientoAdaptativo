@@ -23,7 +23,7 @@ export function mondayOfWeek(dateIso: string): string {
 }
 
 export function weekOf(startDate: string, today: string): number {
-  const w = Math.floor(weeksBetween(mondayOfWeek(startDate), today)) + 1;
+  const w = Math.floor(weeksBetween(startDate, today)) + 1;
   return Math.max(1, w);
 }
 

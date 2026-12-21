@@ -1,4 +1,5 @@
 'use client';
+import { unusualSet } from '@/engines/loadChecks';
 import { RotateCcw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { hasLegacyDefaults } from '@/engines/evidence';
@@ -9,7 +10,7 @@ import { unitFor } from '@/engines/units';
 import type { Pain, SessionItemDTO, SetLog, Tech } from '@/types/contracts';
 import { PlainLanguageAdapter } from '@/engines/PlainLanguageAdapter';
 import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
-import { useApi } from '@/ui/hooks/useApi';
+import { ExerciseGuide } from './ExerciseGuide';
 import { useHaptics } from '@/ui/hooks/useHaptics';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
@@ -17,39 +18,6 @@ import { NumberStepper } from '@/ui/primitives/NumberStepper';
 import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
 import { SwapSheet } from './SwapSheet';
-
-function MediaHint({ query }: { query?: string }) {
-  const path = query ? `/api/proxy/media?q=${encodeURIComponent(query)}` : null;
-  const { data } = useApi<{ name: string; gifUrl: string }>(path, { revalidateOnFocus: false });
-  const { data: guide } = useApi<{ name: string; url: string } | null>(
-    query ? '/api/proxy/wger?q=' + encodeURIComponent(query) : null,
-    { revalidateOnFocus: false },
-  );
-  if (!data?.gifUrl && !guide) return null;
-  return (
-    <>
-      {guide && (
-        <a
-          className="block py-2 text-[var(--accent)] hover:underline"
-          href={guide.url}
-          target="_blank"
-          rel="noreferrer"
-        >
-          wger · {guide.name} ↗
-        </a>
-      )}
-      {data?.gifUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={data.gifUrl}
-          alt={data.name}
-          loading="lazy"
-          className="mt-2 h-36 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-inset)] object-contain"
-        />
-      )}
-    </>
-  );
-}
 
 const PAIN_HINTS: Record<Pain, string> = {
   0: 'Sin molestia',
@@ -113,14 +81,10 @@ export function ExerciseCard({
     if ((disabled && !(correctable && editing)) || (completed && !editing)) return;
     if (
       unit === 'reps' &&
-      item.prediction.kg > 0 &&
-      kg > 1.5 * item.prediction.kg &&
+      unusualSet(kg, reps, item.prediction.kg, item.prediction.reps) &&
       !(await ask({
-        title: '¿Registrar ' + kg + ' kg?',
-        message:
-          'Superas en más del 50 % la carga sugerida de ' +
-          item.prediction.kg +
-          ' kg. Revisa el peso antes de guardar.',
+        title: '¿Registrar ' + kg + ' kg × ' + reps + ' repeticiones?',
+        message: 'Es distinto de lo previsto. Comprueba el peso y las repeticiones antes de guardar.',
         accept: 'Registrar',
       }))
     )
@@ -232,7 +196,7 @@ export function ExerciseCard({
                     )}
                   </div>
                 )}
-                <MediaHint query={item.layer1.media_query} />
+
               </div>
             )}
             tech={() => (
@@ -259,6 +223,7 @@ export function ExerciseCard({
             )}
           />
 
+          <ExerciseGuide key={item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
           <div className="flex items-center gap-1 pt-1" aria-label={`Series ${doneCount} de ${targetSets}`}>
             {Array.from({ length: targetSets }, (_, i) => (
               <span

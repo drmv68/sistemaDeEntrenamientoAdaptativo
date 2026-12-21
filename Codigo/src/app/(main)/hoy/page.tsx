@@ -394,6 +394,11 @@ export default function HoyPage() {
 
   return (
     <main className="space-y-4 animate-fade-up">
+      {session.suggest_restart && !doneSets && !closedInfo && (
+        <p className="text-sm text-[var(--muted)]">Tras la pausa, retomamos con calma. También puedes{' '}
+          <Link className="underline" href="/planes">reiniciar o elegir otra rutina</Link>.
+        </p>
+      )}
       <SessionHeader
         session={extras?.date === session.date ? { ...session, extras } : session}
         doneSets={doneSets}

@@ -63,6 +63,7 @@ export interface ExerciseMemory {
   last_boost?: string;
   watchTop?: { reps: number; sets: number; technique: PlanItem['technique']; count: number };
   ceiling?: { reps: number; sets: number; count: number };
+  pending_jump?: { date: string; kg: number; estimate: number };
   pain_guard?: number; // Sesiones completas pendientes de precaución
   last_pain: number | null;
   last_tech: number | null;
@@ -80,6 +81,7 @@ export interface WatchPrefs {
 }
 
 export interface UserState {
+  tutorial_v1?: "done" | "skipped";
   warmup_rev?: number;
   warmup?: import('@/lib/warmup').WarmupPrefs;
   watch?: WatchPrefs;
@@ -90,6 +92,7 @@ export interface UserState {
   active_plan_id: string | null;
   active_goal?: PlanGoal;
   plan_start_date: string | null;
+  plan_pauses?: { date: string; days: number }[];
   e1rm_map: Record<string, ExerciseMemory>;
   temporary?: { date: string; swaps: Record<string, string> };
   custom_swaps: Record<string, string>; // ex_id original -> sustituto
@@ -288,6 +291,7 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  suggest_restart?: boolean;
   watch_started?: boolean;
   watch_marks?: string[];
   watch?: WatchPrefs;

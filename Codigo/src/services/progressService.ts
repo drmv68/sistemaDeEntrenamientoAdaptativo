@@ -1,3 +1,4 @@
+import { cycleAt } from '@/engines/returnPlan';
 import 'server-only';
 import { cardiacInsights } from '@/engines/cardio';
 import { weeklySets } from '@/engines/VolumeMatrixEngine';
@@ -8,7 +9,7 @@ import { diagnose, trainingInsights } from '@/engines/insights';
 import { attendance } from '@/engines/adherence';
 import { belongs, catalog } from '@/lib/cycle';
 import { isStrength } from '@/engines/units';
-import { todayBogota, weekOf } from '@/lib/calendar';
+import { todayBogota } from '@/lib/calendar';
 import { AppError } from '@/lib/http';
 import { planService } from '@/services/planService';
 import { userRepo } from '@/services/userRepo';
@@ -32,7 +33,7 @@ export const progressService = {
     ]);
 
     const exercises = catalog(plan, base);
-    const rawWeek = user.state_obj.plan_start_date ? weekOf(user.state_obj.plan_start_date, today) : 1;
+    const rawWeek = user.state_obj.plan_start_date ? cycleAt(user.state_obj, today).week : 1;
     const week = plan ? Math.min(plan.weeks_total, rawWeek) : rawWeek;
 
     // 1) Volumen semanal fraccional (series realizadas esta semana del plan activo)

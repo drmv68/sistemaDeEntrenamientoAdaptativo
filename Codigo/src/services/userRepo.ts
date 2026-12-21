@@ -184,7 +184,7 @@ export const userRepo = {
     revision?: string;
     changes:
       | (Pick<UserState, 'receipts' | 'recentTraining' | 'e1rm_map'> &
-          Partial<Pick<UserState, 'deload_flag' | 'deload_until'>>)
+          Partial<Pick<UserState, 'deload_flag' | 'deload_until' | 'plan_pauses'>>)
       | null;
     overrideVersion?: string;
     overrides?: Pick<UserPlanOverrides, 'goal' | 'overrides_obj'>;

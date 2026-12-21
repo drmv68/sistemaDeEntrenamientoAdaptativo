@@ -409,6 +409,7 @@ function OpenDrawer() {
               <span className="text-[11px] text-[var(--muted)]">Abrir</span>
             </button>
 
+            <button type="button" className="w-full min-h-11 text-left px-3 text-sm text-[var(--accent)]" onClick={() => {setDrawerOpen(false); window.dispatchEvent(new Event("gym:guide"));}}>Repetir guía rápida →</button>
             <button
               type="button"
               onClick={() => {

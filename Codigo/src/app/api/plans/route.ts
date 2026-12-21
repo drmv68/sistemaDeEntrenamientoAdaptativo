@@ -39,7 +39,7 @@ const PatchPlanSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('calibrate'),
     ex_id: z.string().min(1),
-    kg: z.number().positive(),
+    kg: z.number().positive().max(1000),
     reps: z.number().int().min(1).max(30),
     rir: z.number().int().min(0).max(5).optional(),
   }),

@@ -26,6 +26,7 @@ import type {
   PredictionAction,
   SetLog,
 } from '@/types/contracts';
+import { daysApart } from './returnPlan';
 import { known, ratings, validPain, validTech, validateTrainingEvidence } from './evidence';
 import { BaseEngine } from './BaseEngine';
 import { EffortInferenceEngine } from './EffortInferenceEngine';
@@ -85,6 +86,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     expectedSets?: number,
     technique: PlanItem['technique'] = 'normal',
     planItem?: PlanItem,
+    proposedKg?: number,
   ): ExerciseMemory | undefined {
     const valid = sets.filter(validateTrainingEvidence).sort((a, b) => a.set_idx - b.set_idx);
     if (valid.length === 0) return prev;
@@ -115,7 +117,66 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
 
     const efforts = seriesEfforts(valid, inferred.inferred_rir);
     const sessionE1rm = Math.max(...valid.map((s, i) => epley(s.kg, s.reps, efforts[i])));
-    const ewma = prev ? EWMA_ALPHA * sessionE1rm + (1 - EWMA_ALPHA) * prev.ewma : sessionE1rm;
+    if (!Number.isFinite(sessionE1rm)) return prev;
+    // La primera cifra extrema se conserva como candidata sin inventar muestras.
+    const empty = !prev || (prev.samples.length === 0 && !!prev.pending_jump);
+    const pending = prev?.pending_jump;
+    const repeat =
+      pending &&
+      valid.length === expectedSets &&
+      valid.every(
+        (s, i) =>
+          s.confirmed === true &&
+          s.set_idx === i + 1 &&
+          (technique === 'drop_set' ? s.kg <= valid[0]!.kg : s.kg === valid[0]!.kg),
+      ) &&
+      pending.date < date &&
+      pending.date >= addDays(date, -28) &&
+      Math.abs(valid[0]!.kg - pending.kg) <= pending.kg * 0.1 &&
+      Math.abs(sessionE1rm - pending.estimate) <= pending.estimate * 0.1;
+    const extremeReps = valid.some((s) => s.reps > Math.max(30, 2 * syntheticItem.rep_max));
+    if (
+      empty &&
+      !repeat &&
+      known(proposedKg) &&
+      proposedKg > 0 &&
+      (valid.some((s) => s.kg > Math.max(proposedKg * 3, proposedKg + 30)) || extremeReps)
+    ) {
+      const { maxPain, minTech } = ratings(valid);
+      return {
+        e1rm: 0,
+        ewma: 0,
+        sd: 0,
+        slope: 0,
+        samples: [],
+        last_kg: proposedKg,
+        last_reps: [],
+        last_rir: syntheticItem.rir,
+        last_pain: maxPain ?? prev?.last_pain ?? null,
+        last_tech: minTech,
+        drops_in_row: 0,
+        updated: date,
+        pending_jump: { date, kg: valid[0]!.kg, estimate: sessionE1rm },
+      };
+    }
+    if (
+      prev &&
+      prev.ewma > 0 &&
+      prev.last_kg > 0 &&
+      (sessionE1rm > 1.65 * prev.ewma || valid.some((s) => s.kg > prev.last_kg * 1.5) || extremeReps)
+    ) {
+      if (!repeat) {
+        const { maxPain } = ratings(valid);
+        return {
+          ...prev,
+          watchTop: undefined,
+          ceiling: undefined,
+          ...(known(maxPain) && maxPain >= 2 ? { last_pain: maxPain, pain_guard: 2 } : {}),
+          pending_jump: { date, kg: valid[0]!.kg, estimate: sessionE1rm },
+        };
+      }
+    }
+    const ewma = prev && !empty ? EWMA_ALPHA * sessionE1rm + (1 - EWMA_ALPHA) * prev.ewma : sessionE1rm;
 
     const samples = [...(prev?.samples ?? []), { date, e1rm: roundTo(sessionE1rm, 0.01) }].slice(
       -SAMPLES_MAX,
@@ -128,7 +189,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         : 0;
 
     const sdVal = sd(win.map((s) => s.e1rm));
-    const dropped = prev ? sessionE1rm < prev.ewma * DROP_TOLERANCE : false;
+    const dropped =
+      prev && daysApart(prev.updated, date) <= 7 ? sessionE1rm < prev.ewma * DROP_TOLERANCE : false;
     const dropsInRow = dropped ? (prev?.drops_in_row ?? 0) + 1 : 0;
 
     const dropSet = technique === 'drop_set';
@@ -161,9 +223,14 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
 
     // Un día repetido o incompleto no consume la protección. El silencio no significa dolor cero.
     const priorGuard = prev?.pain_guard ?? (validPain(prev?.last_pain) && prev.last_pain >= 2 ? 2 : 0);
-    const completeDay = prev && prev.updated < date && valid.length === expectedSets &&
-      valid.length === sets.length && valid.every((s, i) => s.confirmed && s.set_idx === i + 1);
-    const painGuard = known(maxPain) && maxPain >= 2 ? 2 : Math.max(0, priorGuard - (completeDay ? 1 : 0));
+    const completeDay =
+      prev &&
+      prev.updated < date &&
+      valid.length === expectedSets &&
+      valid.length === sets.length &&
+      valid.every((s, i) => s.confirmed && s.set_idx === i + 1);
+    const painGuard =
+      known(maxPain) && maxPain >= 2 ? 2 : Math.max(0, priorGuard - (completeDay ? 1 : 0));
 
     // watchTop conserva su clave histórica y admite también series web confirmadas.
     const watched =
@@ -232,7 +299,13 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     item: PlanItem,
     mem: ExerciseMemory | undefined,
     baselineKg: number,
-    ctx: { scheduled?: boolean; is_deload: boolean; step_kg: number; substitutes: string[] },
+    ctx: {
+      returning?: boolean;
+      scheduled?: boolean;
+      is_deload: boolean;
+      step_kg: number;
+      substitutes: string[];
+    },
   ): Prediction {
     const { is_deload, step_kg, substitutes } = ctx;
     const goal = this.cfg.goal ?? 'muscle';
@@ -278,8 +351,25 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         item.rep_min,
       );
 
+    const gap = mem ? daysApart(mem.updated, this.cfg.today) : 0;
+    if (!is_deload && (pain === null || pain < PAIN_SHIFT_REPS) && (ctx.returning || gap > 7)) {
+      // Reducción provisional acotada. No descontar otra vez dentro de la semana de regreso.
+      const factor = gap > 7 ? Math.max(0.75, 0.95 - (gap - 8) * 0.0025) : 1;
+      const base = mem?.last_kg ? Math.min(mem.last_kg, baselineKg) : baselineKg;
+      const kg = Math.min(base, Math.max(step_kg, roundTo(base * factor, step_kg)));
+      return make(
+        'hold',
+        kg,
+        item.rep_min,
+        item.sets,
+        Math.max(2, targetRir),
+        undefined,
+        'Volvemos poco a poco después de la pausa. Deja al menos dos repeticiones en reserva.',
+      );
+    }
+
     // 1. Sin historial previo -> estimación inicial (usa memoria global e1RM si existe de otro plan)
-    if (!mem || mem.last_reps.length === 0) {
+    if (!mem || (mem.last_reps.length === 0 && (pain === null || pain < PAIN_SHIFT_REPS))) {
       return is_deload
         ? make(
             'deload',
@@ -312,7 +402,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       const lower = Math.floor((mem.last_kg - 1e-6) / step_kg) * step_kg;
       const estimate =
         mem.ewma > 0 ? loadFor(mem.ewma, saferReps, Math.max(targetRir, 2)) : mem.last_kg * 0.92;
-      const eqKg = lower > 0 ? roundTo(Math.max(step_kg, Math.min(lower, estimate)), step_kg) : mem.last_kg;
+      const eqKg =
+        lower > 0 ? roundTo(Math.max(step_kg, Math.min(lower, estimate)), step_kg) : mem.last_kg;
       return make(
         'consolidate',
         eqKg,
@@ -326,6 +417,17 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       );
     }
 
+    if (mem.pending_jump && !is_deload)
+      return make(
+        'hold',
+        mem.last_kg,
+        item.rep_min,
+        item.sets,
+        targetRir,
+        undefined,
+        'Tu última marca fue muy distinta. Conservamos la carga anterior hasta confirmar el cambio.',
+      );
+
     // 4. Semana de descarga -> mantener carga, recortar series y subir RIR
     if (is_deload) {
       const deloadSets = Math.max(1, Math.round(item.sets * DELOAD_SET_FACTOR));
@@ -333,13 +435,21 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     }
 
     if (known(mem.pain_guard) && mem.pain_guard > 0) {
-      return make('hold', mem.last_kg, item.rep_min, item.sets, Math.max(targetRir, 2), undefined,
-        'Mantenemos la carga por la molestia reciente. Si persiste, omite el ejercicio.');
+      return make(
+        'hold',
+        mem.last_kg,
+        item.rep_min,
+        item.sets,
+        Math.max(targetRir, 2),
+        undefined,
+        'Mantenemos la carga por la molestia reciente. Si persiste, omite el ejercicio.',
+      );
     }
 
     // Técnicas de densidad: progresar solo con la serie de activación (S1)
     const evalReps = item.technique === 'normal' ? mem.last_reps : mem.last_reps.slice(0, 1);
-    const effectiveRir = mem.effort_reported === true ? mem.last_rir : (mem.inferred_rir ?? mem.last_rir);
+    const effectiveRir =
+      mem.effort_reported === true ? mem.last_rir : (mem.inferred_rir ?? mem.last_rir);
 
     if (!(mem.last_complete ?? mem.last_reps.length >= item.sets)) {
       return make('hold', mem.last_kg, item.rep_min);
@@ -376,7 +486,13 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
             'Completaste dos sesiones al máximo del rango. Prueba un paso más si mantienes la técnica.',
         };
     }
-    if (atTop && known(pain) && pain <= 1 && validTech(mem.last_tech) && mem.last_tech >= TECH_MIN_PROGRESS) {
+    if (
+      atTop &&
+      known(pain) &&
+      pain <= 1 &&
+      validTech(mem.last_tech) &&
+      mem.last_tech >= TECH_MIN_PROGRESS
+    ) {
       const repeated =
         mem.ceiling?.reps === item.rep_max && mem.ceiling.sets === item.sets && mem.ceiling.count >= 2;
       const large = step_kg >= 5;
@@ -398,7 +514,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
           true,
         );
         const completed = Math.min(...evalReps);
-        const supported = epley(mem.last_kg, completed, effectiveRir) >= epley(kg, item.rep_min, targetRir);
+        const supported =
+          epley(mem.last_kg, completed, effectiveRir) >= epley(kg, item.rep_min, targetRir);
         if (supported) return { ...make('up', kg, item.rep_min), evidence };
         const limit = Math.min(item.rep_max + 2, E1RM_REP_CAP - targetRir);
         if (completed < limit && pain === 0 && effectiveRir > 0) {

@@ -1,4 +1,5 @@
 import 'server-only';
+import { sameMovement } from '@/lib/exerciseDemo';
 import { CACHE_TTL_S } from '@/config/constants';
 
 const EXT_TIMEOUT_MS = 4000;
@@ -55,7 +56,8 @@ export async function getExerciseMedia(query: string): Promise<ExerciseMedia | n
     CACHE_TTL_S.media,
   );
   const first = data?.data?.[0];
-  if (!first?.gifUrl) return null;
+  if (!first?.gifUrl || !first.name || typeof first.name !== 'string' ||
+      !/^https:\/\//i.test(first.gifUrl) || !sameMovement(q, first.name)) return null;
   return { name: first.name ?? q, gifUrl: first.gifUrl };
 }
 

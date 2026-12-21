@@ -1,3 +1,4 @@
+import { unusualSet } from '@/engines/loadChecks';
 import 'server-only';
 import { todayBogota } from '@/lib/calendar';
 import { restStep } from '@/engines/pacing';
@@ -115,10 +116,7 @@ export async function sync(device: Device, raw: unknown) {
     if (
       writing &&
       !b.forceConfirm &&
-      (weight >= 500 ||
-        weight > Math.max(current.weight * 1.5, current.weight + 15) ||
-        (current.weight > 0 && weight < current.weight / 2) ||
-        reps > Math.max(2 * current.reps, current.reps + 10))
+      unusualSet(weight, reps, current.weight, current.reps)
     )
       return {
         status: 'needs_confirmation',

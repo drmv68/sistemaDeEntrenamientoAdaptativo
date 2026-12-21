@@ -1,3 +1,5 @@
+import { cycleAt } from '@/engines/returnPlan';
+import { validCalibration } from '@/engines/loadChecks';
 import 'server-only';
 import { SAMPLES_MAX } from '@/config/constants';
 import { createHash } from 'node:crypto';
@@ -17,7 +19,6 @@ import {
   resolvedTurnsFor,
   resolveWeekTurns,
   todayBogota,
-  weekOf,
 } from '@/lib/calendar';
 import { belongs, catalog } from '@/lib/cycle';
 import { explainExcel, parseAndValidateExcel } from '@/lib/excelPlanParser';
@@ -103,7 +104,7 @@ export const planService = {
 
     return (data ?? [])
       .map((p) => {
-        const finished = Boolean(p.id === activeId && start && weekOf(start, today) > p.weeks_total);
+        const finished = Boolean(p.id === activeId && start && cycleAt(user!.state_obj, today).week > p.weeks_total);
         const active = p.id === activeId && !finished;
         return {
           archived: p.archived === 'true',
@@ -113,7 +114,7 @@ export const planService = {
           weeks_total: p.weeks_total,
           finished,
           active,
-          current_week: active && start ? Math.min(p.weeks_total, weekOf(start, today)) : null,
+          current_week: active && start ? Math.min(p.weeks_total, cycleAt(user!.state_obj, today).week) : null,
           ...(active ? { goal: activeGoal } : {}),
         };
       })
@@ -190,7 +191,7 @@ export const planService = {
 
     if (plan.plan_obj.archived) throw new AppError('archived', 'Esta versión está archivada.', 409);
     const today = todayBogota();
-    const start = mondayOfWeek(today);
+    const start = today;
     const history = structuredClone(user.state_obj.plan_history);
     const currentOpen = history[history.length - 1];
     if (currentOpen && currentOpen.end === null) {
@@ -209,6 +210,7 @@ export const planService = {
       custom_swaps: {},
       active_plan_id: plan.id,
       plan_start_date: start,
+      plan_pauses: [],
       deload_flag: false,
       deload_until: null,
       plan_history: history,
@@ -270,7 +272,7 @@ export const planService = {
     if (monday !== mondayOfWeek(today)) {
       throw new AppError('edit_locked', 'Solo puedes reorganizar turnos de la semana actual.', 400);
     }
-    const week = weekOf(user.state_obj.plan_start_date, today);
+    const week = cycleAt(user.state_obj, today).week;
     const [logs, base] = await Promise.all([
       userRepo.getLogs(userId, { from: addDays(today, -60) }),
       userRepo.getExercises(),
@@ -291,7 +293,7 @@ export const planService = {
             log.day_key === t.key &&
             Boolean(log.closed_at || log.log_obj.sets.length),
         ),
-        items: combineTurnItems(plan, week, t.source_keys),
+        items: combineTurnItems(plan, cycleAt(user.state_obj, date).week, t.source_keys),
       }));
       return { date, turns };
     });
@@ -433,8 +435,13 @@ export const planService = {
     const user = await userRepo.getPublic(userId);
     if (!user) throw new AppError('user_not_found', 'Usuario no encontrado.', 404);
 
-    const available = await this.exercises(userId);
-    if (!available.some((e) => e.id === exId)) throw new AppError('exercise', 'Ejercicio desconocido.');
+    const active = user.state_obj.active_plan_id;
+    const [plan, base] = await Promise.all([active ? this.getPlan(active) : null, userRepo.getExercises()]);
+    const exercise = catalog(plan, base).get(exId);
+    if (!exercise) throw new AppError('exercise', 'Ejercicio desconocido.');
+    const reference = Math.max(user.weight_kg * exercise.base_ratio, user.state_obj.e1rm_map[exId]?.last_kg ?? 0);
+    if (!validCalibration(kg, reps, rir, reference))
+      throw new AppError('calibration', 'Revisa el peso en kilos y las repeticiones. No cambiamos tu marca.');
     const eng = new BaselineEngine({
       sex: user.sex,
       weight_kg: user.weight_kg,
@@ -470,13 +477,15 @@ export const planService = {
       userRepo.getLogs(userId, { from: monday }),
       userRepo.getExercises(),
     ]);
-    const week = weekOf(state.plan_start_date, today);
+    const week = cycleAt(state, today).week;
     if (!plan || week > plan.weeks_total) return [];
     const ex = catalog(plan, base);
 
     return Array.from({ length: 7 }, (_, i) => {
       const date = addDays(monday, i);
-      const resolved = resolvedTurnsFor(plan, date, state.day_moves, state.turn_moves ?? []);
+      const dayWeek = cycleAt(state, date).week;
+      const resolved = date < state.plan_start_date! || dayWeek > plan.weeks_total ? [] :
+        resolvedTurnsFor(plan, date, state.day_moves, state.turn_moves ?? []);
       const turns = resolved.map((t) => {
         const started = logs.some(
           (log) =>
@@ -485,7 +494,7 @@ export const planService = {
             log.day_key === t.key &&
             Boolean(log.closed_at || log.log_obj.sets.length),
         );
-        const items = combineTurnItems(plan, week, t.source_keys);
+        const items = combineTurnItems(plan, dayWeek, t.source_keys);
         return {
           key: t.key,
           label: dayLabelFor(date, t.key, t.slot, t.merged),
