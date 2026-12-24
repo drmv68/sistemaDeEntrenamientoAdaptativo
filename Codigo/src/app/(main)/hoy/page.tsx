@@ -544,6 +544,7 @@ export default function HoyPage() {
       />
 
       {quickOpen && <QuickSessionSheet
+        onMoved={() => void refetch()}
         open={quickOpen}
         session={session}
         onClose={() => setQuickOpen(false)}

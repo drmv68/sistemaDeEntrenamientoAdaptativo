@@ -108,7 +108,12 @@ function Guide({ scope }: { scope: string }) {
           return;
         }
         plan.current = data.plan;
-        set(readPref(waiting, true) ? (data.plan ? 'practice' : 'plan') : 'welcome');
+        if (readPref(waiting, true)) {
+          set(data.plan ? 'practice' : 'plan');
+        } else if (!readPref(scope + ':offered')) {
+          writePref(scope + ':offered', true);
+          set('welcome');
+        }
       });
     }
     return () => {
@@ -131,7 +136,7 @@ function Guide({ scope }: { scope: string }) {
     manual.current = true;
     set('idle');
     writePref(waiting, undefined, true);
-    if (readPref(scope)) return;
+    if (readPref(scope) === 'done' || readPref(scope) === 'skipped') return;
     writePref(scope, status);
     writePref(pending, status);
     void api('/api/tutorial', { method: 'POST', body: JSON.stringify({ status }) }).then((r) => {

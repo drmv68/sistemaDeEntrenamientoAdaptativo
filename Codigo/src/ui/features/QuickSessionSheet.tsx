@@ -19,9 +19,10 @@ export interface QuickSessionSheetProps {
   session: SessionDTO;
   onClose: () => void;
   onDone: () => void;
+  onMoved: () => void;
 }
 
-export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessionSheetProps) {
+export function QuickSessionSheet({ open, session, onClose, onDone, onMoved }: QuickSessionSheetProps) {
   const [step, setStep] = useState<'menu' | 'retro'>('menu');
   const [moveOpen, setMoveOpen] = useState(false);
   const [pastOptions, setPastOptions] = useState<{ date: string; key: string; label: string }[]>([]);
@@ -103,7 +104,7 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
   return (
     <>
       <BottomSheet
-        open={open}
+        open={open && !moveOpen}
         onClose={onClose}
         title={step === 'menu' ? '¿Sin registro en vivo hoy?' : 'Marcar entrenamiento completado'}
       >
@@ -133,7 +134,6 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
             <button
               type="button"
               onClick={() => {
-                onClose();
                 setMoveOpen(true);
               }}
               className="flex w-full items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-transform hover:border-[var(--border-hi)] active:scale-[0.99] cursor-pointer"
@@ -274,8 +274,8 @@ export function QuickSessionSheet({ open, session, onClose, onDone }: QuickSessi
         fromDate={session.date}
         fromKey={session.day_key}
         fromLabel={session.day_label}
-        onClose={() => setMoveOpen(false)}
-        onMoved={onDone}
+        onClose={onClose}
+        onMoved={onMoved}
       />}
     </>
   );
