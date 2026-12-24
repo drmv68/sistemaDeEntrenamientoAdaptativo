@@ -26,6 +26,7 @@ import { DailyCheckIn } from '@/ui/features/DailyCheckIn';
 import { ExerciseCard } from '@/ui/features/ExerciseCard';
 import { ExerciseDeck } from '@/ui/features/ExerciseDeck';
 import dynamic from 'next/dynamic';
+const RestCoachCard = dynamic(() => import('@/ui/features/RestCoachCard').then(m => m.RestCoachCard));
 const QuickSessionSheet = dynamic(() => import('@/ui/features/QuickSessionSheet').then(m => m.QuickSessionSheet));
 import { RecoveryLight } from '@/ui/features/RecoveryLight';
 import { SessionHeader } from '@/ui/features/SessionHeader';
@@ -381,6 +382,9 @@ export default function HoyPage() {
       )}
     </>
   );
+
+  if (session.coach)
+    return <main className="space-y-4 animate-fade-up">{pendingNotice}<RestCoachCard coach={session.coach}/></main>;
 
   if (session.plan_finished || session.items.length === 0) {
     return (

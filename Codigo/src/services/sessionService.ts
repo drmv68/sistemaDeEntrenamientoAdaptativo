@@ -1,3 +1,5 @@
+import { weekReview, type RestCoach } from '@/engines/weekReview';
+import { SET_SECONDS, restStep } from '@/engines/pacing';
 import { alternatives } from '@/engines/substitution';
 import { cycleAt, currentOverride } from '@/engines/returnPlan';
 import 'server-only';
@@ -428,16 +430,37 @@ export const sessionService = {
 
     const resolved = resolvedTurnsFor(plan, date, day_moves, turn_moves ?? []);
     const siblingDays = resolved.map((t) => t.key);
-    if (siblingDays.length === 0) {
-      return {
-        ...emptySession(date, false),
-        week,
-        weeks_total: plan.weeks_total,
-        goal: overrides?.goal ?? user.state_obj.active_goal ?? 'muscle',
-      };
-    }
-
     const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
+    if (!siblingDays.length || (!opts?.watch && !resolved.some(t=>t.source_keys.some(k=>plan.plan_obj.weeks[String(week)]?.[k]?.length)))) {
+      const rest = { ...emptySession(date, false), week, weeks_total:plan.weeks_total, goal };
+      if (opts?.watch) return rest;
+      const [recent,base] = await Promise.all([
+        userRepo.getLogs(userId,{from:addDays(mondayOfWeek(date),-7),progressOnly:true}),
+        userRepo.getExercises(),
+      ]);
+      const coach: RestCoach = {review:weekReview(recent,user.state_obj,date,catalog(plan,base))};
+      const cycle = cycleAt(user.state_obj,date);
+      for (let offset=1;offset<=14 && !coach.next;offset++) {
+        const day = addDays(date,offset);
+        // Proyectar desde hoy sin inventar una pausa por los días futuros.
+        const futureWeek = cycleAt({plan_start_date,plan_pauses:cycle.pauses,recentTraining:[]},day).week;
+        if (futureWeek > plan.weeks_total) break;
+        const turns = resolvedTurnsFor(plan,day,day_moves,turn_moves ?? []);
+        for (const t of turns) {
+          const light = plan.plan_obj.deload_weeks.includes(futureWeek) || Boolean(deload_flag && (!deload_until || day<=deload_until));
+          const items = buildSessionItems(user,plan,futureWeek,t,day,light,undefined,base,overrides,goal);
+          if (!items.length) continue;
+          const pick = items.find(i=>i.prediction.action==='cut_pain') ?? items.find(i=>isStrength(i.ex_id));
+          coach.next = {date:day,label:dayLabelFor(day,t.key,t.slot,t.merged),
+            exercises:items.map(i=>i.name),
+            optional:optionalAfternoon(plan,turns.map(turn=>turn.key))===t.key,
+            minutes:Math.ceil(items.reduce((n,i)=>n+i.prediction.sets*(SET_SECONDS+restStep(i).seconds),0)/60),
+            focus:pick ? pick.name+' · '+pick.prediction.reason_simple : 'Sigue el ritmo previsto en tu plan.'};
+          break;
+        }
+      }
+      return {...rest,coach};
+    }
 
     const [logs, exercises] = await Promise.all([
       userRepo.getLogs(userId, { date }),

@@ -293,6 +293,7 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  coach?: import('@/engines/weekReview').RestCoach;
   suggest_restart?: boolean;
   watch_started?: boolean;
   watch_marks?: string[];
