@@ -47,3 +47,14 @@ it('una variante distinta no inicia la descarga de un GIF',async()=>{
   expect(await exerciseGif('incline dumbbell press')).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });
+it('busca la coincidencia válida aunque no sea la primera y descarta dominios externos',async()=>{
+  const fetcher=vi.fn().mockResolvedValueOnce(Response.json({data:[
+    {name:'cable rear delt fly',gifUrl:url},
+    {name:'cable fly',gifUrl:'https://example.org/fly.gif'},
+    {name:'cable fly',gifUrl:url},
+  ]})).mockResolvedValueOnce(new Response('GIF89a…',{headers:{'Content-Type':'image/gif'}}));
+  vi.stubGlobal('fetch',fetcher);
+  expect(await exerciseGif('cable fly')).toBeInstanceOf(Blob);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(String(fetcher.mock.calls[1]?.[0])).toBe(url);
+});

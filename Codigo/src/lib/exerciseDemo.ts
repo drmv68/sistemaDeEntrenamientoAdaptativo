@@ -1,4 +1,9 @@
 const images: Record<string, string> = {
+  'straight arm pulldown': 'Straight-Arm_Pulldown',
+  'seated lateral raise': 'Cable_Seated_Lateral_Raise',
+  'close grip lat pulldown': 'Wide-Grip_Lat_Pulldown',
+  'single arm overhead cable triceps extension': 'Cable_Rope_Overhead_Triceps_Extension',
+  'rope hammer curl': 'Hammer_Curls',
   'incline dumbbell press': 'Incline_Dumbbell_Press',
   'chest press machine': 'Machine_Bench_Press',
   'cable fly': 'Cable_Crossover',
@@ -32,13 +37,17 @@ const images: Record<string, string> = {
   'cable crunch': 'Cable_Crunch',
 };
 const variants: Record<string, string> = {
+  'seated lateral raise': 'Variante con polea',
+  'close grip lat pulldown': 'Referencia con agarre ancho. En tu serie usa el agarre cerrado.',
+  'single arm overhead cable triceps extension': 'Referencia a dos manos. En tu serie usa un solo brazo.',
+  'rope hammer curl': 'Referencia con mancuernas en lugar de cuerda',
   'assisted pull up': 'Variante con banda',
   'assisted dip': 'Variante en máquina de empuje sentada',
   'cable lateral raise': 'Variante sentada',
   'cable pushdown': 'Variante a dos manos',
 };
 export function demoFor(query?: string) {
-  const key = query?.trim().toLowerCase() ?? '';
+  const key = query?.trim().toLowerCase().replace(/[-_]+/g,' ').replace(/\s+/g,' ') ?? '';
   if (!Object.hasOwn(images, key)) return null;
   return {
     url: '/ejercicios/' + images[key] + '.svg',
