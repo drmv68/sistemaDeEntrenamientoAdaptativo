@@ -341,6 +341,7 @@ export interface MuscleVolume {
 }
 
 export interface StrengthSeries {
+  pending?: boolean;
   analysis?: ReturnType<typeof import('@/engines/insights').diagnose>;
   ex_id: string;
   name: string;
@@ -361,6 +362,7 @@ export interface NutritionInsight {
 
 export type Profile = Pick<UserPublic, 'weight_kg' | 'height_cm' | 'level'>;
 export interface ProgressDTO {
+  review?: import('@/engines/weekReview').WeekReview & {scheduled:number;covered:number};
   cardio?: ReturnType<typeof import('@/engines/cardio').cardiacInsights> & { name: string };
   profile: Profile;
   fatigue?: ReturnType<typeof import('@/engines/fatigue').fatigueSignals>;

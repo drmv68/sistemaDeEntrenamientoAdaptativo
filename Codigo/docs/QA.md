@@ -62,3 +62,15 @@ La alerta de fatiga compara los dos primeros y los dos últimos ejercicios disti
 - El motor no añade series automáticamente. Verifica que la fatiga y el dolor sigan limitando la progresión.
 - En series normales ya sincronizadas, Máquina ocupada permite cambiar lo que falta del turno. El bloque anterior sigue disponible en completados. Ambos pesos se registran por separado y ninguna fracción equivale a una sesión completa del ejercicio. Se pueden corregir las series. Al deshacer una del bloque anterior queda una más disponible en la máquina actual.
 - La app autenticada puede reenviar un registro del reloj mediante PATCH a /api/watch con la cuenta activa en x-gym-account y el cuerpo de la acción set de /api/session. Son obligatorios date, day_key, run_id y set. Mantener set.id, ex_id y set_idx en reintentos y correcciones. El reloj no puede cerrar el turno ni cambiar el plan por esta ruta. No hay conexión directa a un dispositivo físico.
+
+## Bloque 11 · QA integral después del bloque 10
+
+Pendiente de ejecución. Usar cuentas de prueba y datos sintéticos. Registrar versión, dispositivo, pasos, resultado esperado y observado por caso. Este bloque verifica el sistema y documenta incidencias. Las correcciones van en cambios independientes con repetición de las pruebas afectadas.
+
+- [ ] 01–02 · Mover, cancelar, unir y deshacer jornadas AM/PM. Verificar tutorial en dos dispositivos, chequeo omitido y dos sesiones con cambio extremo de carga.
+- [ ] 03–04 · Reproducir series desiguales y técnicas avanzadas. Sustituir antes y después de la primera serie. Verificar que el peso y el volumen se asignen al ejercicio realizado.
+- [ ] 05–06 · Cancelar el cambio de plan y comprobar que el estado queda idéntico. Confirmar con otra cuenta de prueba y revisar el historial. Probar calibración con esfuerzo cero y omitido. Revisar guías sin conexión y con proveedor caído.
+- [ ] 07–08 · Comparar Hoy y Progreso con los registros confirmados. Probar domingo, cambio de ciclo, turnos dobles, sesiones opcionales, semana vacía, descarga y fechas irregulares. Revisar que el pronóstico no use datos futuros.
+- [ ] 09–10 · Verificar separación de perfiles y frases. Simular 61 días, reabrir en otro dispositivo y cruzar la medianoche de Bogotá. Confirmar horarios 09:30 y 17:00, excepciones por jornada, semana y plan, y ausencia de duplicados al mover.
+- [ ] Transversal · Teclado, lector de pantalla, contraste, movimiento reducido y móvil de 320 a 430 px. Sincronización sin red, recuperación de conflictos y aislamiento entre cuentas. Medir carga de recursos y consultas en reposo.
+- [ ] Salida · Verificar pruebas, tipos, lint, compilación, GitHub Actions, restauración en base desechable y despliegue de prueba. Separar lo validado físicamente de lo simulado. Informar incidencias pendientes antes de publicar.

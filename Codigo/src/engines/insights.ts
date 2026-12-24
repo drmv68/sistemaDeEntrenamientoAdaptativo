@@ -51,7 +51,8 @@ export function diagnose(samples: Samples) {
   const declining = !stable && days.length >= 4 && !!fit && fit.high < 0;
   const comparisons = Math.max(0, s.length - 2);
   const bias = mae === null ? null : roundTo((trend ? trendBias : lastBias) / comparisons, 0.1);
-  return { bias, comparisons, mae, confidence, stable, declining, trend, count: s.length };
+  const interval = fit && days.length >= 4 ? { n:days.length, slope:fit.slope, low:fit.low, high:fit.high } : undefined;
+  return { interval, bias, comparisons, mae, confidence, stable, declining, trend, count: s.length };
 }
 
 export function trainingInsights(logs: SessionLog[], scheduled: number, covered?: number) {

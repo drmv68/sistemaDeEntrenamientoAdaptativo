@@ -32,8 +32,10 @@ export function StrengthChart({ series }: StrengthChartProps) {
   const plotW = W - padX - 10;
   const plotH = H - padY * 2;
 
+  const start = Date.parse(all[0]!.date);
+  const elapsed = Date.parse(all[all.length-1]!.date)-start;
   const coord = (i: number, val: number) => {
-    const x = padX + (all.length === 1 ? plotW / 2 : (i / (all.length - 1)) * plotW);
+    const x = padX + (elapsed > 0 ? (Date.parse(all[i]!.date)-start)/elapsed*plotW : plotW/2);
     const y = padY + plotH - ((val - min) / span) * plotH;
     return { x, y };
   };
@@ -66,15 +68,15 @@ export function StrengthChart({ series }: StrengthChartProps) {
           simple={() => (
             <p>
               {isProj
-                ? `Si mantienes tu ritmo actual, llegarás cerca de ${selPoint.e1rm} kg estimados el ${selPoint.date}.`
+                ? `Si mantienes tu ritmo actual, el pronóstico es de ${selPoint.e1rm} kg estimados el ${selPoint.date}.`
                 : deltaFirst > 0
-                  ? `Subiste ${deltaFirst} kg de fuerza estimada desde tu primera marca.`
+                  ? `Subiste ${deltaFirst} kg de fuerza estimada desde el primer registro visible.`
                   : `Tu fuerza estimada el ${selPoint.date} fue de ${selPoint.e1rm} kg.`}
             </p>
           )}
           tech={() => (
             <p>
-              Fecha: {selPoint.date} · Máximo estimado {selPoint.e1rm} kg · Cambio semanal {series.slope_week}{' '}
+              Fecha: {selPoint.date} · Máximo estimado {selPoint.e1rm} kg · Pendiente histórica {series.slope_week}{' '}
               kg/sem
             </p>
           )}
@@ -140,6 +142,13 @@ export function StrengthChart({ series }: StrengthChartProps) {
           );
         })}
       </svg>
+      <p aria-live="polite" className="text-center text-xs tabular-nums text-[var(--muted)]">
+        {isProj ? 'Proyección' : 'Máximo estimado'} · {selPoint.date.split('-').reverse().join('/')} · {selPoint.e1rm} kg
+      </p>
+      {all.length>1 && <input type="range" min={0} max={all.length-1} step={1}
+        aria-label="Recorrer el historial y las proyecciones"
+        aria-valuetext={selPoint.date+' · '+selPoint.e1rm+' kg'+(isProj?' proyectados':' estimados')}
+        className="h-10 w-full accent-[var(--accent)]" value={Math.min(idx,all.length-1)} onChange={e=>setIdx(Number(e.target.value))}/>}
     </div>
   );
 }
