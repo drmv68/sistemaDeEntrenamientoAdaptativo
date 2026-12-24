@@ -19,6 +19,7 @@ export interface ReadinessPerfSample {
 
 export interface ReadinessInput {
   checkin: CheckIn;
+  reported?: boolean;
   perf: readonly ReadinessPerfSample[];
 }
 
@@ -32,7 +33,7 @@ export class ReadinessEngine extends BaseEngine<Record<string, never>, Readiness
     super({});
   }
 
-  compute({ checkin, perf }: ReadinessInput): ReadinessOutput {
+  compute({ checkin, perf, reported = true }: ReadinessInput): ReadinessOutput {
     const sleepNorm = clamp(checkin.sleep_h / SLEEP_TARGET_H, 0, 1);
     const energyNorm = clamp(checkin.energy / 5, 0, 1);
     const painNorm = validPain(checkin.pain) ? clamp(1 - checkin.pain / 3, 0, 1) : null;
@@ -47,14 +48,16 @@ export class ReadinessEngine extends BaseEngine<Record<string, never>, Readiness
     if (perf.length > 0) {
       const zs = perf.map((p) => {
         const denom = Math.max(p.sd, p.ewma_prev * SD_FLOOR_RATIO, 0.1);
-        return (p.session_e1rm - p.ewma_prev) / denom;
+        // Una marca extrema no puede compensar todo el resto de la sesión.
+        return clamp((p.session_e1rm - p.ewma_prev) / denom, -Z_SCALE / 2, Z_SCALE / 2);
       });
       perfScore = clamp(0.5 + mean(zs) / Z_SCALE, 0, 1);
     }
 
-    const score = roundTo(READINESS_MIX.recovery * recovery + READINESS_MIX.performance * perfScore, 0.001);
+    // Sin chequeo, el sueño y la energía precargados no son evidencia.
+    const score = roundTo(READINESS_MIX.recovery * (reported ? recovery : 0.5) + READINESS_MIX.performance * perfScore, 0.001);
     const status: Readiness =
-      score >= READINESS_CUT.fire ? 'fire' : score >= READINESS_CUT.solid ? 'solid' : 'tired';
+      score >= READINESS_CUT.fire && checkin.energy > 2 && checkin.sleep_h >= 6 && !(validPain(checkin.pain) && checkin.pain >= 2) ? 'fire' : score >= READINESS_CUT.solid ? 'solid' : 'tired';
 
     return { score, status };
   }

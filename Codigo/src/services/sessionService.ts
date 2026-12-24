@@ -1446,7 +1446,8 @@ export const sessionService = {
           if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {
             records.push(target?.name ?? exId);
           }
-          perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
+          // Una calibración aislada no acredita una mejora de rendimiento.
+          if (rawPrev.samples.length >= 2) perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
           if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) declined.add(exId);
         }
 
@@ -1499,6 +1500,7 @@ export const sessionService = {
       }
       const { status } = readiness.compute({
         checkin: existing.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
+        reported: existing.log_obj.reported === true,
         perf: perfSamples,
       });
 
