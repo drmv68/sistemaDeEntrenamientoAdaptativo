@@ -238,6 +238,10 @@ export function BodyMapSVG({
               <p>
                 <strong>{MUSCLE_LABEL[active.muscle]}</strong>: llevas <strong>{active.fractional}</strong> de{' '}
                 {active.target_min}–{active.target_max} series efectivas esta semana.
+                {active.sources?.map(source => (
+                  <span key={source.name} className="block">{source.name} · {source.sets} {source.direct ? 'directas' : 'indirectas'}</span>
+                ))}
+                {active.example && <span className="block">Sin series directas. Un ejemplo es {active.example}.</span>}
                 {active.alert === 'high'
                   ? ' Zona muy cargada, no agregues más.'
                   : active.alert === 'low'

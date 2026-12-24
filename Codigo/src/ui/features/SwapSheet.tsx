@@ -9,7 +9,7 @@ export interface SwapSheetProps {
   partial?: boolean;
   onClose: () => void;
   exerciseName: string;
-  substitutes: { id: string; name: string }[];
+  substitutes: { id: string; name: string; inferred?: boolean }[];
   onSwap: (toExId: string, permanent: boolean) => void;
 }
 
@@ -19,7 +19,7 @@ export function SwapSheet({ partial, open, onClose, exerciseName, substitutes, o
     <BottomSheet open={open} onClose={onClose} title={`Cambiar ${exerciseName}`}>
       <div className="space-y-3">
         <p className="text-xs text-[var(--muted)]">
-          {COPY.session.busy}: elige un equivalente directo para este músculo.
+          {COPY.session.busy}: elige una alternativa y comprueba el peso al cambiar.
         </p>
         {partial ? (
           <p className="text-xs text-[var(--accent)]">
@@ -54,16 +54,17 @@ export function SwapSheet({ partial, open, onClose, exerciseName, substitutes, o
             {substitutes.map((sub) => (
               <Button
                 key={sub.id}
+                disabled={!partial && permanent && Boolean(sub.inferred)}
                 variant="ghost"
                 full
                 className="justify-between"
                 onClick={() => {
-                  onSwap(sub.id, !partial && permanent);
+                  onSwap(sub.id, !partial && !sub.inferred && permanent);
                   setPermanent(false);
                   onClose();
                 }}
               >
-                <span>{sub.name}</span>
+                <span>{sub.name}{sub.inferred && <small className="block text-[var(--muted)]">Mismo músculo · Solo este turno</small>}</span>
                 <span className="text-xs font-semibold text-[var(--accent)]">Usar</span>
               </Button>
             ))}

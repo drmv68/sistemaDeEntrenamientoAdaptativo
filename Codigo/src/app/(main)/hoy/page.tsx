@@ -235,7 +235,8 @@ export default function HoyPage() {
       setActionError('Espera a que se guarden las series antes de cambiar de máquina.');
       return;
     }
-    if (target?.done.length || target?.split) {
+    if (target?.done.length || target?.split || (target?.turnSwap && target.plan.technique === "normal") ||
+        target?.substitutes.some(s => s.id === toId && s.inferred)) {
       const result = await api('/api/session', {
         method: 'PATCH',
         body: JSON.stringify({

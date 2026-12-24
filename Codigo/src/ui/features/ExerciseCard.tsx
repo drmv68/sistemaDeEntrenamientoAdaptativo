@@ -418,7 +418,7 @@ export function ExerciseCard({
       </Card>
 
       <SwapSheet
-        partial={Boolean(doneCount || item.split)}
+        partial={Boolean(doneCount || item.split || item.turnSwap || item.substitutes.every(s => s.inferred))}
         open={swapOpen}
         onClose={() => setSwapOpen(false)}
         exerciseName={item.name}

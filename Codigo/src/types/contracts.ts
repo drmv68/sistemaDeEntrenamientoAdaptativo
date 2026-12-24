@@ -279,7 +279,8 @@ export interface SessionItemDTO {
   step_kg: number;
   layer1: { tip: string; media_query?: string };
   layer2: { tech: string; science: string; e1rm: number | null };
-  substitutes: { id: string; name: string }[];
+  turnSwap?: boolean;
+  substitutes: { id: string; name: string; inferred?: boolean }[];
   adapted?: {
     key: string;
     reason: string;
@@ -326,6 +327,8 @@ export interface SessionDTO {
 }
 
 export interface MuscleVolume {
+  sources?: { name: string; sets: number; direct: boolean }[];
+  example?: string;
   muscle: MuscleId;
   direct: number;
   indirect: number;

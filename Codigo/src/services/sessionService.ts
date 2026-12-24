@@ -1,3 +1,4 @@
+import { alternatives } from '@/engines/substitution';
 import { cycleAt, currentOverride } from '@/engines/returnPlan';
 import 'server-only';
 import { validPain, validateTrainingEvidence } from '@/engines/evidence';
@@ -325,18 +326,12 @@ function buildSessionItems(
             ...PlainLanguageAdapter.layer2({ ...item, rir: prediction.rir }, ex, mem),
             e1rm: mem?.e1rm ?? null,
           },
+          turnSwap: Boolean(log?.log_obj.swaps[orig]),
           substitutes: part
             ? []
-            : [...new Set([item.ex_id, ...(exercises.get(item.ex_id)?.meta_obj.substitutes ?? [])])]
-                .filter(
-                  (id) =>
-                    exercises.has(id) && !planItems.some((other) => other !== baseItem && other.ex_id === id),
-                )
-                .map((sid) => ({ id: sid, name: exercises.get(sid)?.name ?? sid }))
-                .filter(
-                  (s) =>
-                    s.id !== ex.id && !segments.some((seg) => seg.ex_id === s.id) && !byExercise.has(s.id),
-                ),
+            : alternatives(orig, exercises, item.technique === 'normal').filter(({id}) =>
+                id !== ex.id && !planItems.some(other => other !== baseItem && other.ex_id === id) &&
+                !segments.some(seg => seg.ex_id === id) && !byExercise.has(id)),
           ...(adapted ? { adapted } : {}),
           ...(mem?.inferred_rir !== undefined ? { inferred_rir: mem.inferred_rir } : {}),
           done,
@@ -344,7 +339,7 @@ function buildSessionItems(
       }
     }
     const occupied = new Set(out.map((i) => i.ex_id));
-    for (const i of out) i.substitutes = i.substitutes.filter((s) => !occupied.has(s.id));
+    for (const i of out) i.substitutes = i.substitutes.filter((s) => !occupied.has(s.id)).slice(0, 5);
     return out;
   } finally {
     baseline.dispose();

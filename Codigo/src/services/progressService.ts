@@ -49,6 +49,16 @@ export const progressService = {
     });
     const volume = volEngine.compute(setsByEx);
     volEngine.dispose();
+    for (const row of volume) {
+      row.sources = [];
+      for (const [id, sets] of Object.entries(setsByEx)) {
+        const ex = exercises.get(id);
+        const weight = ex?.meta_obj.muscles[row.muscle];
+        if (ex && weight) row.sources.push({ name: ex.name, sets, direct: weight === 1 });
+      }
+      if (!row.direct) row.example = [...exercises.values()].find(ex =>
+        ex.meta_obj.muscles[row.muscle] === 1 && isStrength(ex.id))?.name;
+    }
 
     // 2) Racha de los últimos 84 días
     const statusByDate = new Map<string, Readiness>();
