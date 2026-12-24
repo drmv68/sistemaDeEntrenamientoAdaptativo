@@ -323,11 +323,17 @@ export default function ProgresoPage() {
                         {analysis.trend
                           ? 'Usamos la tendencia porque dio menos error en tu historial.'
                           : 'Usamos tu última marca como referencia.'}
+                        {analysis.bias != null && (
+                          <> En {analysis.comparisons} comparaciones históricas, el pronóstico de fuerza máxima
+                          estimada quedó {analysis.bias === 0 ? 'en promedio sin desvío neto' :
+                            Math.abs(analysis.bias).toLocaleString('es-CO') + ' kg en promedio por ' +
+                            (analysis.bias > 0 ? 'encima' : 'debajo')} de lo observado.</>
+                        )}
                       </p>
                     )}
                   />
-                  {analysis.stable && (
-                    <p>Tu fuerza se mantuvo estable durante las últimas cuatro sesiones.</p>
+                  {analysis.stable && analysis.count >= 4 && (
+                    <p>Tu fuerza se mantuvo estable durante las últimos cuatro registros.</p>
                   )}
                   {!analysis.stable &&
                     !analysis.declining &&
@@ -335,7 +341,7 @@ export default function ProgresoPage() {
                     currentSeries.slope_week > 0 && <p>La tendencia de este ejercicio va en subida.</p>}
                   {analysis.declining && (
                     <p className="text-[var(--gold)]">
-                      Dos descensos seguidos. Revisa descanso, técnica y contexto de esas sesiones.
+                      Tu tendencia reciente va a la baja. Revisa descanso, técnica y contexto de esas sesiones.
                     </p>
                   )}
                 </div>

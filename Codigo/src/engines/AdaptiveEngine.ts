@@ -568,7 +568,12 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         reason_simple: 'Repite la meta con buena técnica y margen antes de subir el peso.',
       };
     // 7. En rango -> mantener peso e intentar +1 rep (dolor 1 se permite porque el cuerpo recupera solo)
-    const nextReps = Math.min(Math.max(...evalReps) + 1, item.rep_max);
+    // Avanza respecto al trabajo total, sin extrapolar una primera serie excepcional.
+    const total = evalReps.reduce((sum, reps) => sum + reps, 0);
+    const nextReps = Math.min(Math.floor(total / evalReps.length) + 1, item.rep_max);
+    if (nextReps <= Math.max(...evalReps))
+      return make('reps_up', mem.last_kg, nextReps, item.sets, targetRir, undefined,
+        'Mantén el peso e intenta completar ' + nextReps + ' repeticiones en cada serie, sin forzar la última.');
     return make('reps_up', mem.last_kg, nextReps);
   }
 

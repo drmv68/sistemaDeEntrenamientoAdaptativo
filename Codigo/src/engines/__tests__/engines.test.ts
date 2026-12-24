@@ -92,6 +92,12 @@ describe('AdaptiveEngine', () => {
     updated: '2026-12-07',
   };
 
+  it('progresa desde el promedio y conserva el tope', () => {
+    const ctx = { is_deload: false, step_kg: 2.5, substitutes: [] };
+    for (const [last_reps, reps] of [[[12,9,8],10], [[11,11,11],12], [[12,12,11],12]] as const)
+      expect(eng.predict(item, {...baseMem, last_reps:[...last_reps]}, 20, ctx).reps).toBe(reps);
+  });
+
   it('covers all 6 prediction rules in priority order', () => {
     const ctx = { is_deload: false, step_kg: 2.5, substitutes: ['press_pecho_maquina'] };
 
