@@ -25,7 +25,7 @@ const steps = [
   [
     'bottom-nav',
     'Ya estás listo',
-    'Consulta tu avance en Progreso y tus rutinas en Planes. En el menú encontrarás Mi reloj.',
+    'En Planes → Calibrar fuerza puedes anotar el peso y las repeticiones de una serie para ajustar tus primeras cargas. Es opcional. Consulta tu avance en Progreso.',
   ],
 ];
 

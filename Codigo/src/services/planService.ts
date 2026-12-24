@@ -1,3 +1,4 @@
+import { calibrationOptions } from '@/engines/calibration';
 import { observe } from '@/engines/strengthShadow';
 import { cycleChanges } from '@/engines/summary';
 import { cycleAt } from '@/engines/returnPlan';
@@ -533,12 +534,10 @@ export const planService = {
   },
 
   async exercises(userId: string) {
-    const id = (await userRepo.getPublic(userId))?.state_obj.active_plan_id;
+    const state = (await userRepo.getPublic(userId))?.state_obj;
+    const id = state?.active_plan_id;
     const [plan, base] = await Promise.all([id ? this.getPlan(id) : null, userRepo.getExercises()]);
-    const map = catalog(plan, base);
-    return [...map.values()]
-      .map(({ id, name, step_kg }) => ({ id, name, step_kg }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    return calibrationOptions(plan, catalog(plan, base), state?.e1rm_map ?? {});
   },
 
   async seedDefaults(): Promise<void> {

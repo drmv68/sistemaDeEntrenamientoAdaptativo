@@ -77,6 +77,17 @@ export default function PlanesPage() {
   const confirmActivate = async (goal: PlanGoal) => {
     if (!pickGoalFor) return;
     const planId = pickGoalFor.id;
+    if (activating) return;
+    if (plans.some(p => p.active || p.finished) && !(await ask({
+      title: '¿Empezar ' + pickGoalFor.title + ' en la semana 1?',
+      message: 'Se cierra el ciclo anterior. Conservas tu historial, tu fuerza y los ajustes manuales del programa elegido. Se reinician la agenda, los cambios de ejercicio, las pausas, la descarga y la racha del ciclo. Si tienes una sesión abierta, cancela y termínala primero.',
+      accept: 'Sí, empezar de nuevo',
+    }))) return;
+    if (pendingCount()) {
+      setPickGoalFor(null);
+      setMsg('Sincroniza primero tus series en Hoy.');
+      return;
+    }
     setActivating(planId);
     setMsg('');
     try {
@@ -98,10 +109,9 @@ export default function PlanesPage() {
     }
   };
 
-  const handleCalibrate = async (payload: { ex_id: string; kg: number; reps: number }) => {
+  const handleCalibrate = async (payload: { ex_id: string; kg: number; reps: number; rir?: number }) => {
     if (pendingCount()) {
-      setMsg('Sincroniza tus pendientes antes de calibrar.');
-      return;
+      return 'Sincroniza tus pendientes antes de calibrar.';
     }
     const res = await api<{ e1rm: number }>('/api/plans', {
       method: 'PATCH',
@@ -110,7 +120,9 @@ export default function PlanesPage() {
     if (res.ok) {
       clearAccountCache();
       setMsg('Marca calibrada · ' + res.data.e1rm + ' kg de fuerza estimada.');
-    } else setMsg(res.error.message);
+      return null;
+    }
+    return res.error.message;
   };
 
   return (
@@ -195,7 +207,7 @@ export default function PlanesPage() {
         onConfirm={(g) => void confirmActivate(g)}
       />
 
-      <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />
+      {calOpen && <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />}
     </main>
   );
 }

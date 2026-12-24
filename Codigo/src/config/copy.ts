@@ -78,7 +78,7 @@ export const COPY = {
     import: 'Importar Excel',
     template: 'Descargar plantilla',
     calibrate: 'Calibrar fuerza',
-    calibrateHint: 'Haz una serie pesada de 6 a 10 repeticiones y anótala aquí.',
+    calibrateHint: 'Opcional. Elige un ejercicio de tu plan y registra una serie que ya hayas hecho con buena técnica, idealmente de 6 a 10 repeticiones. Si lo omites, aprenderemos de tus entrenamientos.',
   },
   progress: {
     body: 'Músculos trabajados esta semana',

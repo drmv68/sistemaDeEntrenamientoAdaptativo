@@ -36,7 +36,7 @@ export class BaselineEngine extends BaseEngine<BaselineConfig, BaselineInput, Ba
     const ratios: number[] = [];
     for (const [id, memory] of Object.entries(history)) {
       const other = catalog.get(id);
-      if (!other || id === ex.id || !isStrength(id) || !(other.base_ratio > 0) || !(memory.ewma > 0))
+      if (memory.pending_jump || !other || id === ex.id || !isStrength(id) || !(other.base_ratio > 0) || !(memory.ewma > 0))
         continue;
       const group = Object.entries(other.meta_obj.muscles).find(([, w]) => w === 1)?.[0];
       if (
@@ -47,7 +47,7 @@ export class BaselineEngine extends BaseEngine<BaselineConfig, BaselineInput, Ba
         continue;
       // Los ratios del catálogo describen una carga de trabajo de 8–10 reps. Comparar en la misma escala.
       const reference = epley(this.estimate(other), TRANSFER.referenceReps, TRANSFER.referenceRir);
-      if (reference > 0) ratios.push(memory.ewma / reference);
+      if (reference > 0) ratios.push(clamp(memory.ewma / reference, TRANSFER.min, TRANSFER.max));
     }
     return ratios.length ? clamp(mean(ratios), TRANSFER.min, TRANSFER.max) : 1;
   }
