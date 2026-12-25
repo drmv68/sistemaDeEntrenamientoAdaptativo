@@ -2,10 +2,12 @@
 export const illustrated = new Set([
   'assisted-dip-machine',
   'assisted-pull-up',
+  'back-extensions',
   'bird-dog',
   'bodyweight-squat',
   'bulgarian-split-squat',
   'cable-crunch',
+  'cable-kickback',
   'cable-lateral-raise',
   'cable-overhead-triceps-extension',
   'cat-cow',
@@ -35,6 +37,7 @@ export const illustrated = new Set([
   'lateral-lunge',
   'leg-extension',
   'machine-abdominal-crunch',
+  'machine-glute-kickback',
   'machine-lateral-raise',
   'machine-preacher-curl',
   'machine-row',
@@ -42,6 +45,7 @@ export const illustrated = new Set([
   'plank',
   'preacher-curl',
   'push-up',
+  'reverse-curl',
   'reverse-lunge',
   'reverse-pec-deck',
   'reverse-wrist-curl',
@@ -57,12 +61,17 @@ export const illustrated = new Set([
   'smith-machine-squat',
   'standing-hip-abduction',
   'straight-arm-pulldown',
+  'treadmill-incline-walk',
   'wall-push-up',
   'wall-sit',
   'wrist-curl',
 ]);
 const aliases = new Map(
   Object.entries({
+    '45-degree-back-extension-glutes': 'back-extensions',
+    'cable-glute-kickback': 'cable-kickback',
+    'incline-treadmill-walk': 'treadmill-incline-walk',
+    'reverse-barbell-curl': 'reverse-curl',
     'shoulder-bridge': 'glute-bridge',
     'downward-facing-dog': 'downward-dog',
     'child-pose': 'childs-pose',
@@ -86,6 +95,7 @@ export function illustrationFor(query?: string) {
   const id = aliases.get(key) ?? key;
   if (!illustrated.has(id)) return null;
   const hold = [
+    'treadmill-incline-walk',
     'plank',
     'side-plank',
     'knee-plank',
