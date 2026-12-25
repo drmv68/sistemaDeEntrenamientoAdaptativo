@@ -28,6 +28,7 @@ export default function PlanesPage() {
   const [activating, setActivating] = useState<string | null>(null);
   const [pickGoalFor, setPickGoalFor] = useState<PlanCardDTO | null>(null);
   const [calOpen, setCalOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [msg, setMsg] = useState('');
 
@@ -38,6 +39,8 @@ export default function PlanesPage() {
   }, [loadPlans]);
 
   const visible = plans.filter((p) => !p.archived || p.active);
+  const active = visible.find(p => p.active);
+  const otherPlans = visible.filter(p => !p.active);
   const archived = plans.filter((p) => p.archived && !p.active);
 
   async function archive(p: PlanCardDTO) {
@@ -104,6 +107,7 @@ export default function PlanesPage() {
         return;
       }
       clearAccountCache();
+      setExpanded(false);
       setPickGoalFor(null);
       window.dispatchEvent(new Event("gym:plan-selected"));
       setMsg('Plan activado con tu objetivo. Se conserva tu memoria global de fuerza.');
@@ -159,19 +163,34 @@ export default function PlanesPage() {
       ) : (
         <section className="space-y-3">
           {!visible.length && <p className="text-sm text-[var(--muted)]">Aún no hay planes publicados.</p>}
-          {visible.map((p) => (
-            <PlanCard
-              key={p.id}
-              plan={p}
-              loading={activating === p.id}
-              onActivate={requestActivate}
-              footer={manage(p)}
-            />
-          ))}
+          {active && <PlanCard plan={active} onActivate={requestActivate} footer={manage(active)} />}
+          {otherPlans.length > 0 && (
+            <button
+              type="button"
+              className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-left text-sm font-medium text-[var(--accent)]"
+              aria-expanded={expanded}
+              aria-controls="opciones-plan"
+              onClick={() => setExpanded(v => !v)}
+            >
+              <span>{expanded ? 'Recoger lista de planes' : 'Expandir para seleccionar plan'} · {otherPlans.length}</span>
+              {expanded ? <ChevronUp aria-hidden size={17} /> : <ChevronDown aria-hidden size={17} />}
+            </button>
+          )}
+          <div id="opciones-plan" hidden={!expanded} className="space-y-3">
+            {expanded && otherPlans.map((p) => (
+              <PlanCard
+                key={p.id}
+                plan={p}
+                loading={activating === p.id}
+                onActivate={requestActivate}
+                footer={manage(p)}
+              />
+            ))}
+          </div>
         </section>
       )}
 
-      <Week key={plans.find((p) => p.active)?.id} />
+      <Week key={active?.id} planId={active?.id} />
 
       <HomeEntry/>
 

@@ -172,7 +172,7 @@ function Guide({ scope }: { scope: string }) {
       {mode === 'plan' ? (
         <button className="text-left" onClick={() => router.push('/planes')}>
           Elige tu rutina para empezar →<br />
-          Se activará tu plan real. Después practicaremos.
+          Pulsa «Expandir para seleccionar plan» y elige tu rutina. Después practicaremos.
         </button>
       ) : (
         hints[path]

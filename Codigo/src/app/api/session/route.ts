@@ -1,4 +1,3 @@
-import {familyProfile} from '@/lib/familyProfile';
 import { SetSchema } from '@/lib/setSchema';
 import { z } from 'zod';
 import { AppError, ok, requireUserId, withErrors } from '@/lib/http';
@@ -108,7 +107,7 @@ export const GET = withErrors(async (req: Request) => {
   const day = url.searchParams.get('day') ?? undefined;
   const date = url.searchParams.get('date') ?? undefined;
   const session = await sessionService.getToday(userId, { date, dayKey: day });
-  return ok(familyProfile(userId) ? {...session, familyMessage:'Me encanta que te regales este rato. Tenemos muchas caminatas y conversaciones pendientes. Con cariño, tu hijo.'} : session);
+  return ok(session);
 });
 
 export const PATCH = withErrors(async (req: Request) => {

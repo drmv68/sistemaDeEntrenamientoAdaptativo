@@ -1,3 +1,5 @@
+import { familyProfile } from '@/lib/familyProfile';
+import { messageCalendar } from './messages';
 import { weekReview, type RestCoach } from '@/engines/weekReview';
 import { SET_SECONDS, restStep } from '@/engines/pacing';
 import { alternatives } from '@/engines/substitution';
@@ -416,17 +418,20 @@ export const sessionService = {
 
     const { active_plan_id, plan_start_date, day_moves, turn_moves, deload_flag, deload_until } =
       user.state_obj;
-    if (!active_plan_id || !plan_start_date) return emptySession(date, true);
+    const family = !opts?.watch && familyProfile(userId, user.state_obj.family_profile_id);
+    const greeting = family ? messageCalendar(userId, true, user.created_at)(todayBogota()) : undefined;
+    const welcome = greeting ? { familyMessage: [greeting.personal, greeting.title + '.', greeting.body].join(' ') } : {};
+    if (!active_plan_id || !plan_start_date) return { ...emptySession(date, true), ...welcome };
     if (opts?.watch && date < plan_start_date) return emptySession(date, false);
 
     const [plan, overrides] = await Promise.all([
       planService.getPlan(active_plan_id),
       userRepo.getPlanOverrides(userId, active_plan_id),
     ]);
-    if (!plan) return emptySession(date, true);
+    if (!plan) return { ...emptySession(date, true), ...welcome };
 
     const week = cycleAt(user.state_obj, date).week;
-    if (week > plan.weeks_total) return emptySession(date, true);
+    if (week > plan.weeks_total) return { ...emptySession(date, true), ...welcome };
 
     const resolved = resolvedTurnsFor(plan, date, day_moves, turn_moves ?? []);
     const siblingDays = resolved.map((t) => t.key);
@@ -459,7 +464,7 @@ export const sessionService = {
           break;
         }
       }
-      return {...rest,coach};
+      return { ...rest, coach, ...welcome };
     }
 
     const [logs, exercises] = await Promise.all([
@@ -511,6 +516,7 @@ export const sessionService = {
         : undefined;
 
     return {
+      ...welcome,
       date,
       week,
       weeks_total: plan.weeks_total,

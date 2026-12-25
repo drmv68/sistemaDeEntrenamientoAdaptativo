@@ -93,7 +93,7 @@ export const userRepo = {
   async getPublic(id: string): Promise<UserPublic | null> {
     const { data, error } = await getSupabase()
       .from('users')
-      .select('id,name,sex,weight_kg,height_cm,level,state_obj')
+      .select('id,name,sex,weight_kg,height_cm,level,state_obj,created_at')
       .eq('id', id)
       .maybeSingle();
     if (error) throw error;

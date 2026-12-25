@@ -81,6 +81,8 @@ export interface WatchPrefs {
 }
 
 export interface UserState {
+  family_profile_id?: string;
+  home_equipment?: string;
   tutorial_v1?: "done" | "skipped";
   warmup_rev?: number;
   warmup?: import('@/lib/warmup').WarmupPrefs;
@@ -110,6 +112,7 @@ export interface UserState {
 }
 
 export interface UserPublic {
+  created_at?: string;
   id: string;
   name: string;
   sex: Sex;

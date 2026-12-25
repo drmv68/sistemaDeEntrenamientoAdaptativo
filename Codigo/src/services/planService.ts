@@ -1,3 +1,5 @@
+import { familyProfile } from '@/lib/familyProfile';
+import { messageCalendar } from './messages';
 import { calibrationOptions } from '@/engines/calibration';
 import { observe } from '@/engines/strengthShadow';
 import { cycleChanges } from '@/engines/summary';
@@ -19,7 +21,6 @@ import { canPublish } from '@/lib/access';
 import {
   dayLabelFor,
   mondayOfWeek,
-  resolvedTurnsFor,
   resolveWeekTurns,
   todayBogota,
 } from '@/lib/calendar';
@@ -480,25 +481,30 @@ export const planService = {
     return { e1rm: mem.e1rm };
   },
 
-  async agenda(userId: string) {
-    const state = (await userRepo.getPublic(userId))?.state_obj;
+  async agenda(userId: string, full = false) {
+    const user = await userRepo.getPublic(userId);
+    const state = user?.state_obj;
     if (!state?.active_plan_id || !state.plan_start_date) return [];
     const today = todayBogota();
     const monday = mondayOfWeek(today);
     const [plan, logs, base] = await Promise.all([
       this.getPlan(state.active_plan_id),
-      userRepo.getLogs(userId, { from: monday }),
+      userRepo.getLogs(userId, { from: monday, progressOnly: true }),
       userRepo.getExercises(),
     ]);
-    const week = cycleAt(state, today).week;
+    const {week, pauses} = cycleAt(state, today);
     if (!plan || week > plan.weeks_total) return [];
     const ex = catalog(plan, base);
-
-    return Array.from({ length: 7 }, (_, i) => {
+    const projected = {plan_start_date: state.plan_start_date, plan_pauses: pauses, recentTraining: []};
+    const phrase = full ? messageCalendar(userId, familyProfile(userId, state.family_profile_id), user?.created_at) : null;
+    const length = full ? (plan.weeks_total - week + 2) * 7 : 7;
+    let schedule: ReturnType<typeof resolveWeekTurns> = new Map();
+    return Array.from({ length }, (_, i) => {
       const date = addDays(monday, i);
-      const dayWeek = cycleAt(state, date).week;
-      const resolved = date < state.plan_start_date! || dayWeek > plan.weeks_total ? [] :
-        resolvedTurnsFor(plan, date, state.day_moves, state.turn_moves ?? []);
+      if (i % 7 === 0) schedule = resolveWeekTurns(plan, date, state.day_moves, state.turn_moves);
+      const dayWeek = cycleAt(date > today ? projected : state, date).week;
+      const resolved = date < state.plan_start_date! || dayWeek > plan.weeks_total ? [] : schedule.get(date) ?? [];
+      const message = resolved.length ? phrase?.(date) : undefined;
       const turns = resolved.map((t) => {
         const started = logs.some(
           (log) =>
@@ -508,14 +514,17 @@ export const planService = {
             Boolean(log.closed_at || log.log_obj.sets.length),
         );
         const items = combineTurnItems(plan, dayWeek, t.source_keys);
+        const origins = Object.entries(plan.plan_obj.schedule).filter(([, keys]) => keys.includes(t.key));
+        const originalDate = origins.length === 1 ? addDays(mondayOfWeek(date), Number(origins[0]![0]) - 1) : date;
         return {
+          ...(full ? { message, originalDate } : {}),
           key: t.key,
           label: dayLabelFor(date, t.key, t.slot, t.merged),
           slot: t.slot,
           merged: t.merged,
           started,
           retroactive_eligible: date <= today && !started && items.length > 0,
-          exercises: items.map((it) => ex.get(it.ex_id)?.name ?? it.ex_id),
+          exercises: items.map((it) => ex.get(state.custom_swaps[it.ex_id] ?? it.ex_id)?.name ?? it.ex_id),
         };
       });
       const occupied = logs.some((log) => belongs(log, state) && log.session_date === date);
@@ -530,7 +539,7 @@ export const planService = {
         free: valid && !turns.length,
         movable: turns.some((t) => !t.started) && date >= today,
       };
-    });
+    }).filter(d => !full || (d.date >= today && d.turns.length > 0));
   },
 
   async exercises(userId: string) {

@@ -70,7 +70,7 @@ export const GET = withErrors(async (req: Request) => {
     if (!fromDate || !fromKey) return fail('bad_query', 'Faltan fecha y turno origen.', 400);
     return ok(await planService.adviseMove(userId, fromDate, fromKey));
   }
-  if (url.searchParams.has('agenda')) return ok(await planService.agenda(userId));
+  if (url.searchParams.has('agenda')) return ok(await planService.agenda(userId, url.searchParams.has('full')));
   if (url.searchParams.has('exercises')) return ok(await planService.exercises(userId));
   const plans = await planService.list(userId);
   return ok(plans);
