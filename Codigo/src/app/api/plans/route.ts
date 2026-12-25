@@ -52,13 +52,13 @@ export const GET = withErrors(async (req: Request) => {
   if (template === 'info') {
     return ok(templateSpec());
   }
-  if (template === 'download') {
-    const buf = templateWorkbook();
+  if (template === 'download' || template === 'casa') {
+    const buf = templateWorkbook(template === 'casa');
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': 'attachment; filename="plantilla_plan_gym.xlsx"',
+        'Content-Disposition': template === 'casa' ? 'attachment; filename="plantilla_casa.xlsx"' : 'attachment; filename="plantilla_plan_gym.xlsx"',
       },
     });
   }

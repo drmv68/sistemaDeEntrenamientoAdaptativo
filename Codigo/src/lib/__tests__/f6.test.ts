@@ -451,6 +451,42 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     savedState = { ...mockUser.state_obj, e1rm_map: {}, deload_flag: false, deload_until: null };
   });
 
+  it('recorre la plantilla de casa, cierre, corrección y siguiente semana sin tocar fuerza', async () => {
+    const { planService } = await import('@/services/planService');
+    const { templateWorkbook } = await import('@/lib/excelPlanParser');
+    const {plan,exercises}=parseAndValidateExcel(templateWorkbook(true),CATALOG_BY_ID);
+    plan!.plan_obj.exercises=exercises;
+    const read=vi.mocked(planService.getPlan);
+    read.mockResolvedValue(plan);
+    try {
+      savedState = {...savedState,active_plan_id:plan!.id};
+      const session=await sessionService.getToday('dani');
+      const scope={date:session.date,day_key:session.day_key,run_id:session.run_id};
+      expect(session.items[0]?.prediction).toMatchObject({kg:0,reps:8});
+      expect(session.items[0]?.substitutes.map(s=>s.id)).toEqual(['casa_libre']);
+      const set={id:'chair',ex_id:'casa_silla',set_idx:1,kg:0,reps:9,rir:3,pain:null,tech:null,done_at:new Date().toISOString()};
+      await expect(sessionService.saveSet('dani',{...scope,set:{...set,kg:5}})).rejects.toMatchObject({code:'home_weight'});
+      await sessionService.saveSet('dani',{...scope,set});
+      await sessionService.saveSet('dani',{...scope,set:{...set,id:'chair2',set_idx:2,homeEffort:'easy'}});
+      await sessionService.close('dani',scope);
+      expect(savedState.e1rm_map).toEqual({});
+      expect(savedState.recentTraining?.[0]?.home?.casa_silla).toMatchObject({count:9,easy:true});
+      const next = () => sessionService.getToday('dani',{date:'2026-12-21'});
+      expect((await next()).items[0]?.prediction).toMatchObject({kg:0,reps:10});
+      const last=storedLogs[0]!.log_obj.sets.at(-1)!;
+      await sessionService.saveSet('dani',{...scope,set:{...last,homeEffort:'hard'}});
+      expect(savedState.recentTraining).toHaveLength(1);
+      expect((await next()).items[0]?.prediction).toMatchObject({kg:0,reps:8});
+      expect(savedState.e1rm_map).toEqual({});
+      const saturday=await sessionService.getToday('dani',{date:'2026-12-19'});
+      expect(saturday.day_label).toContain('Opcional');
+      expect(saturday.optional_pm).toBeUndefined();
+      expect(saturday.items[0]?.home?.unit).toBe('s');
+    } finally {
+      read.mockResolvedValue(vacPlan);
+    }
+  });
+
   it('arma sesión doble del lunes sin esperar al clima y cierre idempotente actualizando e1RM', async () => {
     // 2026-12-14 es lunes: debe traer lun_am y lun_pm
     const session = await sessionService.getToday('dani', { date: '2026-12-14', dayKey: 'lun_am' });

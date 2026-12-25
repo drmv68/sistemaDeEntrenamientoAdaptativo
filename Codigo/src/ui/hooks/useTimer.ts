@@ -4,7 +4,7 @@ import { readPref, writePref } from '@/lib/clientPrefs';
 import { type Clock, validClock, recordSet, extend, clockView } from '@/lib/sessionClock';
 
 // El proveedor monta una instancia por turno. Los ticks solo repintan.
-export function useTimer(onEnd?: () => void, key?: string, turn?: string) {
+export function useTimer(onEnd?: () => void, key?: string, turn?: string, stopAtZero = false) {
   const [clock,setClock] = useState<Clock | null>(() => {
     const saved = key ? readPref<Clock & {turn:string}>(key) : null;
     return validClock(saved,Date.now()) && saved.turn === turn ? saved : null;
@@ -38,6 +38,7 @@ export function useTimer(onEnd?: () => void, key?: string, turn?: string) {
       if (!notified.current && clock.restTargetS && at >= clock.restEndAt) {
         notified.current = true;
         if (at-clock.restEndAt < 3000) callback.current?.();
+        if (stopAtZero) window.clearInterval(id);
       }
       setNow(at);
     };
@@ -47,7 +48,7 @@ export function useTimer(onEnd?: () => void, key?: string, turn?: string) {
       window.clearInterval(id);
       document.removeEventListener('visibilitychange',tick);
     };
-  },[clock,skip]);
+  },[clock,skip,stopAtZero]);
   const view = clock ? clockView(clock,now) : {remaining:0,overtime:0,elapsed:0};
   return {...view,total:clock?.restTargetS ?? 0,running:!!clock, start, add, skip};
 }

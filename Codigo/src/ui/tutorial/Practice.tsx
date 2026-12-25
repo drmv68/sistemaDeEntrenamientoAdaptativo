@@ -34,7 +34,7 @@ export function explainExample(reps: number) {
 }
 
 // Deliberately independent of the workout, its timer and the offline queue.
-function Example() {
+function Example({home}:{home?:boolean}) {
   const [reps, setReps] = useState(10);
   const [saved, setSaved] = useState(false);
   const [correcting, setCorrecting] = useState(false);
@@ -70,7 +70,7 @@ function Example() {
       <div role="status" aria-live="polite" aria-atomic="true">
         {saved && <div className="animate-fade-up space-y-2 text-sm">
           <div aria-hidden className="flex gap-1"><span className="h-1 flex-1 rounded bg-[var(--accent)]"/><span className="h-1 flex-1 rounded bg-[var(--border-hi)]"/></div>
-          <p>{explainExample(reps)}</p>
+          <p> {home && reps >= 10 ? 'Anota lo que hiciste. En la última serie puedes marcar «Fácil» o «Me costó» para ajustar la próxima vez.' : explainExample(reps)}</p>
           <p className="text-[var(--muted)]">En tu rutina, el descanso empieza solo. Toca el reloj para sumar 30 s o la serie para corregirla.</p>
         </div>}
       </div>
@@ -81,7 +81,7 @@ function Example() {
 export default function Practice({ manual, plan, home, goal, exit, offeredKey }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const intent = goal && purpose[goal];
+  const intent = !home && goal && purpose[goal];
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -100,7 +100,7 @@ export default function Practice({ manual, plan, home, goal, exit, offeredKey }:
       onCancel={e => { e.preventDefault(); exit('skipped'); }}>
       <header className="flex items-center justify-between gap-2 px-5">
         <span className="text-xs font-semibold tracking-wide text-[var(--accent)]">
-          {intent && goal ? GOAL_PROFILES[goal].label : 'Guía rápida'} · {home ? 'En casa' : 'Entrenamiento'}
+          {goal ? GOAL_PROFILES[goal].label : 'Guía rápida'} · {home ? 'En casa' : 'Entrenamiento'}
         </span>
         <button className="tap flex items-center justify-center" aria-label="Cerrar guía" onClick={() => exit('skipped')}><X size={19}/></button>
       </header>
@@ -112,15 +112,19 @@ export default function Practice({ manual, plan, home, goal, exit, offeredKey }:
           ? 'Piensa en levantarte del sofá o subir escaleras con más facilidad. Empieza con movimientos que puedas controlar.'
           : 'Pasar de 8 a 9 repeticiones con el mismo peso y buena técnica ya es avanzar. Registra lo que hiciste para que podamos ajustar tu próxima sesión.')}</p>
         {plan === false && <p><strong>En Planes,</strong> pulsa «Expandir para seleccionar plan». Elige tu rutina y tu objetivo.</p>}
-        <p><strong>Antes de empezar.</strong> En Hoy, «{COPY.checkin.title}» es opcional. Si vienes con cansancio o molestias, podemos aplazar una subida de peso.</p>
-        <Example />
+        <p><strong>Antes de empezar.</strong> En Hoy, «{COPY.checkin.title}» es opcional. {home ? 'Si algo te duele, detén ese movimiento. Puedes cambiar de variante.' : 'Si vienes con cansancio o molestias, podemos aplazar una subida de peso.'}</p>
+        <Example home={home} />
         <p><strong>Al terminar.</strong> Pulsa «{COPY.session.finish}». En Progreso podrás comparar tus marcas y ver qué músculos trabajaste. Fíjate en la tendencia de varias semanas.</p>
-        <details className="lesson-more">
+        {home ? <details className="lesson-more">
+          <summary>¿Cómo progreso sin pesas? <ChevronDown size={17} aria-hidden /></summary>
+          <p>En la última serie de fuerza puedes marcar «Fácil» o «Me costó». Si todo va bien, prueba un poco más dentro del rango del plan. Cambiar de variante es opcional.</p>
+          <p>Si ves segundos, pulsa «Medir» y luego confirma el tiempo que lograste. Si dice «por lado», haz ambos lados antes de marcar la serie.</p>
+        </details> : <details className="lesson-more">
           <summary>¿Cómo elijo el peso y el esfuerzo? <ChevronDown size={17} aria-hidden /></summary>
           <p>Si ya conoces una marca, en Planes → Calibrar fuerza anota el peso y las repeticiones de una serie que hiciste con control. Es opcional. Si la omites, ajusta el peso propuesto y registra el real.</p>
           <p>Si la ficha dice «2 en reserva», termina cuando creas que aún podrías hacer dos repeticiones más con buena técnica. Cuenta solo las que hiciste.</p>
           <p>Si completas todas las series en el extremo alto del rango, el sistema puede sugerir más peso. También considera el esfuerzo, las molestias y tus registros anteriores.</p>
-        </details>
+        </details>}
         <details className="lesson-more">
           <summary>¿Y si algo se me dificulta? <ChevronDown size={17} aria-hidden /></summary>
           <p>En la ficha, abre «¿Cómo lo hago?» para ver la guía. Si sientes dolor, detén el ejercicio y anótalo en «{COPY.session.somethingWrong}».</p>

@@ -4,13 +4,15 @@ import { useAccount } from '@/ui/Account';
 import { readPref, writePref } from '@/lib/clientPrefs';
 import { poses } from '@/lib/poseLibrary';
 import Demo from './ExerciseDemo';
+import { PoseGuide } from './PoseGuide';
 import type { Illustration } from '@/lib/poseLibrary';
 
 function PracticeGuide({pose,children,done}:{pose:Illustration;children:React.ReactNode;done:boolean}) {
   const [open,setOpen]=useState(false);
   return <details name="practice" onToggle={e=>setOpen(e.currentTarget.open)} className="rounded-xl bg-[var(--surface)] px-3">
     <summary className="py-3 cursor-pointer">{done?'✓ ':''}{pose.name}</summary>
-    {open && <Demo name={pose.name} query={pose.query} tip={pose.cue}/>}
+    {pose.alias && <p className="text-xs text-[var(--muted)]">{pose.alias}</p>}
+    {open ? <Demo name={pose.name} query={pose.query} tip={pose.cue}/> : <PoseGuide guide={pose}/>}
     {children}
   </details>;
 }

@@ -61,24 +61,38 @@ export const illustrated = new Set([
   'wall-sit',
   'wrist-curl',
 ]);
-const aliases = new Map(Object.entries({
-  'shoulder-bridge': 'glute-bridge',
-  'downward-facing-dog': 'downward-dog',
-  'child-pose': 'childs-pose',
-  'machine-shoulder-press': 'shoulder-press-machine',
-  'pec-deck-fly': 'pec-deck',
-  'ab-crunch-machine': 'machine-abdominal-crunch',
-  'seated-dumbbell-shoulder-press': 'dumbbell-shoulder-press',
-  'one-arm-dumbbell-row': 'dumbbell-row',
-  'overhead-cable-triceps-extension': 'cable-overhead-triceps-extension',
-  'hip-thrust': 'hip-thrusts',
-  'assisted-dip': 'assisted-dip-machine',
-  'seated-calf-raise': 'seated-calf-raise-machine',
-}));
+const aliases = new Map(
+  Object.entries({
+    'shoulder-bridge': 'glute-bridge',
+    'downward-facing-dog': 'downward-dog',
+    'child-pose': 'childs-pose',
+    'machine-shoulder-press': 'shoulder-press-machine',
+    'pec-deck-fly': 'pec-deck',
+    'ab-crunch-machine': 'machine-abdominal-crunch',
+    'seated-dumbbell-shoulder-press': 'dumbbell-shoulder-press',
+    'one-arm-dumbbell-row': 'dumbbell-row',
+    'overhead-cable-triceps-extension': 'cable-overhead-triceps-extension',
+    'hip-thrust': 'hip-thrusts',
+    'assisted-dip': 'assisted-dip-machine',
+    'seated-calf-raise': 'seated-calf-raise-machine',
+  }),
+);
 export function illustrationFor(query?: string) {
-  const key = query?.trim().toLowerCase().replace(/[ _-]+/g, '-') ?? '';
+  const key =
+    query
+      ?.trim()
+      .toLowerCase()
+      .replace(/[ _-]+/g, '-') ?? '';
   const id = aliases.get(key) ?? key;
   if (!illustrated.has(id)) return null;
-  const hold = ['plank','side-plank','knee-plank','knee-side-plank','wall-sit','downward-dog','childs-pose'].includes(id);
+  const hold = [
+    'plank',
+    'side-plank',
+    'knee-plank',
+    'knee-side-plank',
+    'wall-sit',
+    'downward-dog',
+    'childs-pose',
+  ].includes(id);
   return { url: '/guias/' + id + '.svg', label: hold ? 'Postura' : 'Inicio → final' };
 }

@@ -109,12 +109,17 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
             <code>turnos_opcionales</code> con valor <code>jue_pm</code> o escribe <code>4:jue_pm?</code> en
             horario. En RUTINA usa <code>jue_pm</code> sin el signo.
           </p>
+          <p>Para casa usa <code>tipo_carga</code> con valor <code>corporal</code> en META.
+            Deja vacíos los kilos. Escribe la cantidad en reps_min y reps_max, incluso si la unidad es s, min o m.
+            Puedes marcar el sábado opcional con <code>6:sab_am?</code>.</p>
+          <details><summary className="cursor-pointer py-2 text-[var(--accent)]">Ver columnas de cada hoja</summary>
           {spec.sheets.map((s) => (
             <div key={s.name} className="space-y-0.5">
               <p className="font-semibold text-[var(--accent)]">{s.name}</p>
               <p className="text-[11px] text-[var(--muted)] break-words">{s.columns.join(' · ')}</p>
             </div>
           ))}
+          </details>
         </div>
       )}
 
@@ -126,6 +131,9 @@ export function ExcelImporter({ onImported }: ExcelImporterProps) {
           {COPY.plans.template} (.xlsx)
         </a>
 
+        <a href="/api/plans?template=casa" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] text-xs font-medium text-[var(--accent)]">
+          Plantilla de peso corporal (.xlsx)
+        </a>
         <Button variant="ghost" disabled={busy} onClick={sync}>
           Revisar Excel del despliegue
         </Button>

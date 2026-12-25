@@ -83,6 +83,7 @@ export interface WatchPrefs {
 export interface UserState {
   family_profile_id?: string;
   home_equipment?: string;
+  active_bodyweight?: boolean;
   tutorial_v1?: "done" | "skipped";
   warmup_rev?: number;
   warmup?: import('@/lib/warmup').WarmupPrefs;

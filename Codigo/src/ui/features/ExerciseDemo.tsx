@@ -10,6 +10,7 @@ type Props = { name: string; query?: string; tip: string };
 
 export default function Demo(props: Props) {
   const [failed, fail] = useState(false);
+  const [large, enlarge] = useState(false);
   const guide = poseFor(props.query) ?? (!props.query ? poseFor(props.name) : undefined);
   const art = illustrationFor(props.query ?? guide?.query);
   const search = 'https://www.youtube.com/results?search_query=' +
@@ -17,16 +18,31 @@ export default function Demo(props: Props) {
   return <div className="space-y-2 text-sm leading-relaxed">
     {art && !failed ? (
       <figure className="space-y-2">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={art.url} alt={props.name + ' · ' + art.label} onError={() => fail(true)}
-          className="w-full max-h-64 object-contain rounded-2xl bg-[#0b0b0d]" />
+        {art.label === 'Postura' ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={art.url} alt={props.name + ' · Postura'} onError={() => fail(true)}
+            className="w-full max-h-64 object-contain rounded-2xl bg-[#0b0b0d]" />
+        ) : (
+          <button type="button" aria-expanded={large} onClick={()=>enlarge(!large)}
+            className="block w-full text-left text-xs text-[var(--accent)]">
+            <span className="grid gap-1 overflow-hidden rounded-2xl bg-[#0b0b0d]">
+              {(large ? ['Inicio','Final'] : [art.label]).map((label,i)=>
+                <span key={label} className="block overflow-hidden">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={art.url} alt={props.name + ' · ' + label} onError={() => fail(true)}
+                    className={large ? 'w-[200%] max-w-none ' + (i ? '-translate-x-1/2' : '') : 'w-full'} />
+                </span>)}
+            </span>
+            <span className="block pt-2">{large ? 'Ver juntas' : 'Ampliar posiciones'}</span>
+          </button>
+        )}
         <figcaption className="text-xs text-[var(--muted)]">{art.label} · Ilustración orientativa</figcaption>
         <p>{props.tip}</p>
       </figure>
     ) : guide ? <><PoseGuide guide={guide}/>{props.tip !== guide.cue && <p>{props.tip}</p>}</>
       : <Media {...props}/>}
     <a className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--accent)] underline underline-offset-4"
-      href={search} target="_blank" rel="noreferrer">Buscar en YouTube ↗</a>
+      href={search} target="_blank" rel="noreferrer">Buscar en YouTube</a>
   </div>;
 }
 

@@ -225,6 +225,7 @@ export const planService = {
       temporary: undefined,
       custom_swaps: {},
       active_plan_id: plan.id,
+      active_bodyweight: !!plan.plan_obj.bodyweight,
       plan_start_date: start,
       plan_pauses: [],
       deload_flag: false,
@@ -456,7 +457,7 @@ export const planService = {
     const [plan, base] = await Promise.all([active ? this.getPlan(active) : null, userRepo.getExercises()]);
     const exercise = catalog(plan, base).get(exId);
     if (!exercise) throw new AppError('exercise', 'Ejercicio desconocido.');
-    if (exercise.meta_obj.home) throw new AppError('calibration', 'Este ejercicio se practica sin kilos.');
+    if (exercise.meta_obj?.home) throw new AppError('calibration', 'Este ejercicio se practica sin kilos.');
     const reference = Math.max(user.weight_kg * exercise.base_ratio, user.state_obj.e1rm_map[exId]?.last_kg ?? 0);
     if (!validCalibration(kg, reps, rir, reference))
       throw new AppError('calibration', 'Revisa el peso en kilos y las repeticiones. No cambiamos tu marca.');

@@ -244,6 +244,8 @@ export function ExerciseCard({
         {home && <p className="text-sm text-[var(--text-soft)]">
           {targetSets} {targetSets === 1 ? 'serie' : 'series'} · {item.plan.rep_min}{item.plan.rep_max !== item.plan.rep_min && '–' + item.plan.rep_max} {unitNames[unit].toLowerCase()}
           {home.perSide && ' por lado'}{home.material && ' · ' + home.material}
+          {item.prediction.reps < item.plan.rep_min && <span className="block text-xs text-[var(--accent)]">Objetivo ajustado · {item.prediction.reps} {unit}</span>}
+          {home.perSide && <span className="block text-xs text-[var(--muted)]">Marca la serie después de hacer ambos lados.</span>}
         </p>}
         <ExerciseGuide key={item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
         <p className="text-xs text-[var(--muted)]">{home && item.done.some(s=>s.pain !== null && s.pain >= 2)
