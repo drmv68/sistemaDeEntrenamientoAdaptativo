@@ -109,7 +109,6 @@ export default function PlanesPage() {
       clearAccountCache();
       setExpanded(false);
       setPickGoalFor(null);
-      window.dispatchEvent(new Event("gym:plan-selected"));
       setMsg('Plan activado con tu objetivo. Se conserva tu memoria global de fuerza.');
       await loadPlans();
     } finally {

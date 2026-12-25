@@ -34,3 +34,14 @@ it('repetir la guía no reescribe la cuenta', async () => {
   await POST(req('skipped'));
   expect(mock.saveState).not.toHaveBeenCalled();
 });
+
+it('contextualiza la guía sin exponer el plan, las medidas ni la identidad familiar', async () => {
+  mock.getPublic.mockResolvedValue({ weight_kg: 70, state_obj: {
+    ...emptyUserState(), active_plan_id: 'private', active_goal: 'strength',
+    home_equipment: 'none', family_profile_id: 'demo',
+  }});
+  expect((await (await GET(req(''))).json()).data).toEqual({
+    home: true, plan: true, goal: 'strength', experienced: false,
+  });
+  expect(mock.saveState).not.toHaveBeenCalled();
+});

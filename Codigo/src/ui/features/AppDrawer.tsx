@@ -1,6 +1,7 @@
 'use client';
 import {
   Bell,
+  BookOpen,
   CalendarPlus,
   Download,
   Flame,
@@ -243,6 +244,18 @@ function OpenDrawer() {
           )}
           {screenHint && <p className="text-xs text-[var(--muted)]">{screenHint}</p>}
 
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerOpen(false);
+              window.dispatchEvent(new Event('gym:guide'));
+            }}
+            className="flex w-full min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[var(--accent)] hover:bg-[var(--surface)]"
+          >
+            <BookOpen size={17} aria-hidden /> Cómo entrenar
+            <span className="ml-auto text-xs text-[var(--muted)]">Guía rápida →</span>
+          </button>
+
           <Section {...row('profile')} title="Mi perfil y medidas" icon={UserRound}>
             {section === 'profile' && <DrawerProfile />}
             <button
@@ -377,7 +390,6 @@ function OpenDrawer() {
               <span className="text-[11px] text-[var(--muted)]">Abrir</span>
             </button>
 
-            <button type="button" className="w-full min-h-11 text-left px-3 text-sm text-[var(--accent)]" onClick={() => {setDrawerOpen(false); window.dispatchEvent(new Event("gym:guide"));}}>Repetir guía rápida →</button>
             <button
               type="button"
               onClick={() => {
