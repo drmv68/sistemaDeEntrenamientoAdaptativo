@@ -3,16 +3,31 @@ import { useEffect, useState } from 'react';
 import { useApi } from '@/ui/hooks/useApi';
 import { poseFor } from '@/lib/poseLibrary';
 import { PoseGuide } from './PoseGuide';
-import { useAccount } from '@/ui/Account';
+import { illustrationFor } from '@/lib/illustrations';
 import { demoFor } from '@/lib/exerciseDemo';
 
 type Props = { name: string; query?: string; tip: string };
 
 export default function Demo(props: Props) {
-  const {sex} = useAccount();
-  const guide = poseFor(props.query) ?? poseFor(props.name);
-  if (guide && (sex === 'F' || !demoFor(props.query))) return <div className="pb-3"><PoseGuide guide={guide}/></div>;
-  return <Media {...props}/>;
+  const [failed, fail] = useState(false);
+  const guide = poseFor(props.query) ?? (!props.query ? poseFor(props.name) : undefined);
+  const art = illustrationFor(props.query ?? guide?.query);
+  const search = 'https://www.youtube.com/results?search_query=' +
+    encodeURIComponent(props.name + ' técnica ejercicio paso a paso');
+  return <div className="space-y-2 text-sm leading-relaxed">
+    {art && !failed ? (
+      <figure className="space-y-2">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={art.url} alt={props.name + ' · ' + art.label} onError={() => fail(true)}
+          className="w-full max-h-64 object-contain rounded-2xl bg-[#0b0b0d]" />
+        <figcaption className="text-xs text-[var(--muted)]">{art.label} · Ilustración orientativa</figcaption>
+        <p>{props.tip}</p>
+      </figure>
+    ) : guide ? <><PoseGuide guide={guide}/>{props.tip !== guide.cue && <p>{props.tip}</p>}</>
+      : <Media {...props}/>}
+    <a className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--accent)] underline underline-offset-4"
+      href={search} target="_blank" rel="noreferrer">Buscar en YouTube ↗</a>
+  </div>;
 }
 
 function Media({name,query,tip}:Props) {

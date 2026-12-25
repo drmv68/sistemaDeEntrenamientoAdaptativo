@@ -8,7 +8,7 @@ function Frame({points,guide,female}:{points:Pose;guide:Illustration;female:bool
   const path=(...coords:number[][])=>coords.map(p=>p.join(',')).join(' ');
   return <svg viewBox="0 0 190 125" aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
     <path stroke="#445469" strokeWidth="2" d="M12 115H178"/>
-    {guide.seat && <path d={'M65 113V'+(hip[1]+7)+'h39V113'} stroke="#556778" strokeWidth="4"/>}
+    {guide.seat && <path d={'M65 113V'+(guide.query==='chair squat'?85:hip[1]+7)+'h39V113'} stroke="#556778" strokeWidth="4"/>}
     {knee2 && ankle2 && toe2 && <polyline points={path(hip,knee2,ankle2,toe2)} stroke="#667688" strokeWidth="9"/>}
     {elbow2 && hand2 && <polyline points={path(shoulder,elbow2,hand2)} stroke="#667688" strokeWidth="7"/>}
     <polyline points={path(head,shoulder)} stroke="#d0a486" strokeWidth="7"/>
