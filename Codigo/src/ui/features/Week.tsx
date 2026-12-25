@@ -1,9 +1,8 @@
 'use client';
 import { ArrowLeftRight, CalendarPlus, ChevronDown, ChevronUp } from 'lucide-react';
-import { useState } from 'react';
-import { calendarLink, downloadWeekIcs, loadCalendar, syncWeek } from '@/lib/googleCalendar';
-import { useAccount } from '@/ui/Account';
+import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+const ReminderPanel = dynamic(() => import('./ReminderPanel'));
 const ScheduleMoveSheet = dynamic(() => import('@/ui/features/ScheduleMoveSheet').then(m => m.ScheduleMoveSheet));
 import { useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
@@ -17,17 +16,32 @@ export type Turn = {
   started?: boolean;
   retroactive_eligible?: boolean;
   exercises: string[];
+  message?: { title: string; body: string; personal?: string };
+  time?: string;
+  originalDate?: string;
 };
 
 type Day = { date: string; turns: Turn[]; free: boolean; movable: boolean };
 
-export function Week() {
-  const { rawId } = useAccount();
+export function Week({ planId }: { planId?: string }) {
+  const [showReminders, setShowReminders] = useState(false);
   const { data, refetch, error } = useApi<Day[]>('/api/plans?agenda');
   const [expandedTurn, setExpandedTurn] = useState<string | null>(null);
   const [moveTarget, setMoveTarget] = useState<{ date: string; key: string; label: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+
   const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (!data?.length) return;
+    const show = () => {
+      if (window.location.hash !== '#avisos') return;
+      setShowReminders(true);
+      document.getElementById('avisos')?.scrollIntoView({block:'center'});
+    };
+    show();
+    window.addEventListener('hashchange', show);
+    return () => window.removeEventListener('hashchange', show);
+  }, [data?.length]);
 
   if (!data?.length) return error ? <p className="text-xs text-[var(--danger)]">{error}</p> : null;
 
@@ -37,24 +51,17 @@ export function Week() {
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="font-semibold text-[var(--text)]">Esta semana</h2>
-            <p className="text-[11px] text-[var(--muted)]">Reorganiza turnos o agrega avisos 15 min antes</p>
+            <p className="text-[11px] text-[var(--muted)]">Toca un turno para ver sus ejercicios.</p>
           </div>
-          <Button
-            size="sm"
-            variant="soft"
+          <Button size="sm" variant="soft" id="avisos" aria-expanded={showReminders}
             onClick={() => {
-              const ok = downloadWeekIcs(data, rawId);
-              setMessage(
-                ok
-                  ? 'Archivo descargado (.ics). Ábrelo para añadir tus recordatorios 15 min antes en Google Calendar.'
-                  : 'No hay sesiones activas esta semana.',
-              );
-            }}
-          >
-            <CalendarPlus size={14} />
-            15 min (.ics)
+              if (location.hash === '#avisos') history.replaceState(history.state, '', location.pathname + location.search);
+              setShowReminders(v => !v);
+            }}>
+            <CalendarPlus size={14} /> {showReminders ? 'Cerrar avisos' : 'Avisos'}
           </Button>
         </div>
+        {showReminders && <ReminderPanel planId={planId} />}
 
         <div className="divide-y divide-[var(--border)]">
           {data.map((d) => (
@@ -111,14 +118,6 @@ export function Week() {
 
                     {open && (
                       <div className="mt-2 space-y-1 border-t border-[var(--border)] pt-2">
-                        <a
-                          className="inline-flex items-center gap-1 py-1 text-xs font-medium text-[var(--accent)] hover:underline"
-                          target="_blank"
-                          rel="noreferrer"
-                          href={calendarLink(d.date, turn)}
-                        >
-                          <CalendarPlus size={12} /> Añadir este turno a Google Calendar ↗
-                        </a>
                         {turn.exercises.map((n, i) => (
                           <p className="pl-2 text-xs leading-5 text-[var(--muted)]" key={i}>
                             {i + 1}. {n}
@@ -132,30 +131,6 @@ export function Week() {
             </section>
           ))}
         </div>
-
-        {process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && (
-          <Button
-            variant="ghost"
-            full
-            size="sm"
-            loading={busy}
-            onClick={async () => {
-              setBusy(true);
-              setMessage('');
-              try {
-                await loadCalendar();
-                await syncWeek(data);
-                setMessage('Semana sincronizada en Google Calendar con aviso 15 min antes.');
-              } catch (e) {
-                setMessage(e instanceof Error ? e.message : 'No se pudo sincronizar Google Calendar.');
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Sincronizar directo con Google Calendar (15 min)
-          </Button>
-        )}
 
         {message && (
           <p role="status" className="text-xs text-[var(--accent)]">
@@ -171,7 +146,8 @@ export function Week() {
         fromLabel={moveTarget?.label ?? ''}
         onClose={() => setMoveTarget(null)}
         onMoved={() => {
-          setMessage('Agenda actualizada.');
+          setShowReminders(false);
+          setMessage('Turno movido. Si ya creaste avisos, actualiza tu calendario.');
           void refetch();
         }}
       />}

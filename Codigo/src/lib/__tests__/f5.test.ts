@@ -184,3 +184,20 @@ it('rechaza hojas sobredimensionadas antes de convertirlas a registros',()=>{
   const result = parseAndValidateExcel(XLSX.write(wb,{type:'buffer',bookType:'xlsx'}));
   expect(result.errors[0]).toMatchObject({sheet:'RUTINA',row:10001});
 });
+
+it.each(['vacacional_8s','gluteo_pierna_8s','alta_densidad_16s'])(
+  'cada ejercicio de %s tiene un músculo principal y el press inclinado activa pecho alto',
+  id => {
+    const parsed = parseAndValidateExcel(readFileSync('data/plans/'+id+'.xlsx'), CATALOG_BY_ID);
+    expect(parsed.ok).toBe(true);
+    const catalog = new Map(CATALOG_BY_ID);
+    for (const ex of parsed.exercises) catalog.set(ex.id,ex);
+    for (const week of Object.values(parsed.plan!.plan_obj.weeks))
+      for (const turn of Object.values(week))
+        for (const item of turn) {
+          const muscles = catalog.get(item.ex_id)?.meta_obj.muscles;
+          expect(Object.values(muscles ?? {}),item.ex_id).toContain(1);
+          if (item.ex_id === 'press_inclinado_30') expect(muscles?.pecho_sup).toBe(1);
+        }
+  },
+);

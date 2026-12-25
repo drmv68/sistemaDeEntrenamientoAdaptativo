@@ -1,5 +1,6 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { COPY } from '@/config/copy';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
@@ -7,11 +8,21 @@ import { Card } from '@/ui/primitives/Card';
 export default function LoginPage() {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    const hideWhenAway = () => {
+      if (document.hidden) setShowPassword(false);
+    };
+    document.addEventListener('visibilitychange', hideWhenAway);
+    return () => document.removeEventListener('visibilitychange', hideWhenAway);
+  }, []);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setShowPassword(false);
     setError('');
     setLoading(true);
     try {
@@ -75,16 +86,32 @@ export default function LoginPage() {
             <label htmlFor="user-pass" className="block text-xs text-[var(--muted)]">
               {COPY.login.password}
             </label>
-            <input
-              id="user-pass"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••"
-              className="w-full min-h-[46px] rounded-xl border border-[var(--border-hi)] bg-[var(--surface-inset)] px-3.5 text-base text-[var(--text)] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:outline-none"
-            />
+            <div className="relative">
+              <input
+                id="user-pass"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••"
+                className="w-full min-h-[46px] rounded-xl border border-[var(--border-hi)] bg-[var(--surface-inset)] pl-3.5 pr-12 text-base text-[var(--text)] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:outline-none [&::-ms-reveal]:hidden"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                aria-controls="user-pass"
+                disabled={loading}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setShowPassword((visible) => !visible)}
+                className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center rounded-xl text-[var(--muted)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              >
+                {showPassword ? <EyeOff size={19} aria-hidden /> : <Eye size={19} aria-hidden />}
+              </button>
+            </div>
           </div>
 
           {error && (

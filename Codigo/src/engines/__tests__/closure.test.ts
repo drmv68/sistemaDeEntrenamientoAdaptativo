@@ -90,3 +90,19 @@ it('un primer registro extremo no establece la referencia', () => {
     mem.ewma,
   );
 });
+
+it('aísla una caída de 105 a 50–55 sin perder el historial ni recomendar 105', () => {
+  const old = engine.updateMemory(undefined, sets(105), '2026-12-19', 3, 'normal', item)!;
+  const lighter = sets(55).slice(0, 2);
+  lighter[0]!.kg = 50;
+  const candidate = engine.updateMemory(old, lighter, '2026-12-21', 2, 'normal', item)!;
+  expect(candidate.samples).toEqual(old.samples);
+  expect(candidate.ewma).toBe(old.ewma);
+  expect(engine.predict(item, candidate, 105, ctx)).toMatchObject({ kg: 50, action: 'hold' });
+  expect(engine.updateMemory(candidate, sets(50), '2026-12-21', 3, 'normal', item)?.last_kg).toBe(105);
+  expect(engine.updateMemory(candidate, sets(50), '2026-12-24', 3, 'normal', item)?.last_kg).toBe(50);
+});
+it('conserva la alerta de dolor al aislar una caída extrema', () => {
+  const low = sets(15).map(s => ({ ...s, pain: 2 as const }));
+  expect(engine.updateMemory(mem, low, '2026-12-08', 3, 'normal', item)).toMatchObject({last_pain:2,pain_guard:2,ewma:mem.ewma});
+});

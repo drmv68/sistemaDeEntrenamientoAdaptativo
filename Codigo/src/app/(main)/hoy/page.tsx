@@ -1,4 +1,5 @@
 'use client';
+import { HomeEntry } from '@/ui/features/HomeEntry';
 import { writePref } from '@/lib/clientPrefs';
 
 import { CalendarClock, Watch } from 'lucide-react';
@@ -26,6 +27,7 @@ import { DailyCheckIn } from '@/ui/features/DailyCheckIn';
 import { ExerciseCard } from '@/ui/features/ExerciseCard';
 import { ExerciseDeck } from '@/ui/features/ExerciseDeck';
 import dynamic from 'next/dynamic';
+const RestCoachCard = dynamic(() => import('@/ui/features/RestCoachCard').then(m => m.RestCoachCard));
 const QuickSessionSheet = dynamic(() => import('@/ui/features/QuickSessionSheet').then(m => m.QuickSessionSheet));
 import { RecoveryLight } from '@/ui/features/RecoveryLight';
 import { SessionHeader } from '@/ui/features/SessionHeader';
@@ -235,7 +237,8 @@ export default function HoyPage() {
       setActionError('Espera a que se guarden las series antes de cambiar de máquina.');
       return;
     }
-    if (target?.done.length || target?.split) {
+    if (target?.done.length || target?.split || (target?.turnSwap && target.plan.technique === "normal") ||
+        target?.substitutes.some(s => s.id === toId && s.inferred)) {
       const result = await api('/api/session', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -381,10 +384,15 @@ export default function HoyPage() {
     </>
   );
 
+  const family = session.familyMessage ? <HomeEntry message={session.familyMessage}/> : null;
+  if (session.coach)
+    return <main className="space-y-4 animate-fade-up">{pendingNotice}{family}<RestCoachCard coach={session.coach}/></main>;
+
   if (session.plan_finished || session.items.length === 0) {
     return (
       <main className="space-y-4 animate-fade-up">
         {pendingNotice}
+        {family ?? <HomeEntry/>}
         <Card className="space-y-3 py-8 text-center">
           <h1 className="font-display text-xl font-semibold text-[var(--text)]">
             {session.plan_finished ? COPY.session.noPlan : COPY.session.restDay}
@@ -400,6 +408,7 @@ export default function HoyPage() {
 
   return (
     <main className="space-y-4 animate-fade-up">
+      {family}
       {session.suggest_restart && !doneSets && !closedInfo && (
         <p className="text-sm text-[var(--muted)]">Tras la pausa, retomamos con calma. También puedes{' '}
           <Link className="underline" href="/planes">reiniciar o elegir otra rutina</Link>.
@@ -544,6 +553,7 @@ export default function HoyPage() {
       />
 
       {quickOpen && <QuickSessionSheet
+        onMoved={() => void refetch()}
         open={quickOpen}
         session={session}
         onClose={() => setQuickOpen(false)}

@@ -1,3 +1,4 @@
+import { weekReview } from '@/engines/weekReview';
 import { cycleAt } from '@/engines/returnPlan';
 import 'server-only';
 import { cardiacInsights } from '@/engines/cardio';
@@ -49,11 +50,21 @@ export const progressService = {
     });
     const volume = volEngine.compute(setsByEx);
     volEngine.dispose();
+    for (const row of volume) {
+      row.sources = [];
+      for (const [id, sets] of Object.entries(setsByEx)) {
+        const ex = exercises.get(id);
+        const weight = ex?.meta_obj.muscles[row.muscle];
+        if (ex && weight) row.sources.push({ name: ex.name, sets, direct: weight === 1 });
+      }
+      if (!row.direct) row.example = [...exercises.values()].find(ex =>
+        ex.meta_obj.muscles[row.muscle] === 1 && isStrength(ex.id))?.name;
+    }
 
     // 2) Racha de los últimos 84 días
     const statusByDate = new Map<string, Readiness>();
     for (const log of logs) {
-      if (log.log_obj.pending_close || !log.status || !log.closed_at || log.session_date < fromDate) continue;
+      if (!log.log_obj.sets.length || log.log_obj.pending_close || !log.status || !log.closed_at || log.session_date < fromDate) continue;
       const prev = statusByDate.get(log.session_date);
       if (!prev || STATUS_RANK[log.status] > STATUS_RANK[prev]) {
         statusByDate.set(log.session_date, log.status);
@@ -89,16 +100,18 @@ export const progressService = {
     for (const exId of candidateIds.filter(isStrength)) {
       const mem = user.state_obj.e1rm_map[exId];
       if (!mem || mem.samples.length === 0) continue;
-      const analysis = diagnose(mem.samples);
+      const points = [...new Map(mem.samples.map(p=>[p.date,p])).values()].sort((a,b)=>a.date.localeCompare(b.date));
+      const analysis = diagnose(points);
       strength.push({
         analysis,
         ex_id: exId,
         name: exercises.get(exId)?.name ?? exId,
-        points: mem.samples,
+        points,
+        pending: Boolean(mem.pending_jump),
         projection:
-          analysis.count < 4
+          analysis.count < 4 || mem.pending_jump
             ? []
-            : adaptive.project(analysis.trend ? mem : { ...mem, ewma: mem.e1rm, slope: 0 }, PROJECTION_WEEKS),
+            : adaptive.project(analysis.trend ? mem : { ...mem, ewma: mem.e1rm, slope: 0 }, PROJECTION_WEEKS).filter(p=>p.date>today),
         slope_week: mem.slope,
       });
     }
@@ -160,6 +173,7 @@ export const progressService = {
     return {
       ...(cardio ? { cardio: { ...cardio, name: exercises.get(cardio.exercise)?.name ?? 'Ejercicio' } } : {}),
       profile: { weight_kg: user.weight_kg, height_cm: user.height_cm, level: user.level },
+      ...(plan ? {review:{...weekReview(planLogs,user.state_obj,today,exercises),scheduled,covered}} : {}),
       insights: trainingInsights(planLogs, scheduled, covered),
       fatigue: plan ? fatigueSignals(planLogs, plan.plan_obj.deload_weeks) : [],
       week,

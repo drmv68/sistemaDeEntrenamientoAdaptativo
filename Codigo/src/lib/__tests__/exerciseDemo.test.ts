@@ -16,3 +16,18 @@ it('descarta variantes desconocidas y coincidencias parciales', () => {
   expect(sameMovement('leg press', 'calf press on leg press')).toBe(false);
   expect(demoFor('constructor')).toBeNull();
 });
+import {poses,poseFor} from '../poseLibrary';
+it('cada ilustración tiene dos posiciones y se encuentra desde la plantilla',()=>{
+  for(const pose of poses){
+    expect(poseFor(pose.query)).toBe(pose);
+    expect(poseFor(pose.name)).toBe(pose);
+    expect(pose.end).not.toEqual(pose.start);
+  }
+  for(const group of ['Yoga','Pilates','Peso corporal'])
+    expect(poses.filter(p=>p.group===group)).toHaveLength(3);
+  expect(poseFor('press')).toBeUndefined();
+});
+it('conserva la imagen local y avisa sobre variantes',()=>{
+  expect(demoFor('straight-arm pulldown')?.url).toContain('Straight-Arm');
+  expect(demoFor('rope hammer curl')?.variant).toBeTruthy();
+});

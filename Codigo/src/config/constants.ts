@@ -121,8 +121,3 @@ export const JWT_DAYS = 30;
 
 export const QUEUE_KEY = 'gym.queue';
 export const CACHE_PREFIX = 'gym.cache.';
-
-export const TURN_HOURS = [7, 17] as const;
-export function turnHour(key: string) {
-  return key.endsWith('_pm') ? TURN_HOURS[1] : TURN_HOURS[0];
-}

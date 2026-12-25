@@ -48,17 +48,29 @@ export interface ExerciseMedia {
   gifUrl: string;
 }
 
+function safeMediaUrl(input:string) {
+  try {
+    const url=new URL(input);
+    return ['https://static.exercisedb.dev','https://exercisedb-api.vercel.app',
+      'https://static.exercisedb.io','https://v2.exercisedb.io'].includes(url.origin)
+      && url.protocol==='https:' && !url.username && !url.password;
+  } catch { return false; }
+}
+
 export async function getExerciseMedia(query: string): Promise<ExerciseMedia | null> {
   const q = query.trim();
   if (!q) return null;
   const data = await fetchJson<{ data?: { name?: string; gifUrl?: string }[] }>(
-    `https://exercisedb-api.vercel.app/api/v1/exercises/search?q=${encodeURIComponent(q)}&limit=1`,
+    `https://exercisedb-api.vercel.app/api/v1/exercises/search?q=${encodeURIComponent(q)}&limit=8`,
     CACHE_TTL_S.media,
   );
-  const first = data?.data?.[0];
-  if (!first?.gifUrl || !first.name || typeof first.name !== 'string' ||
-      !/^https:\/\//i.test(first.gifUrl) || !sameMovement(q, first.name)) return null;
-  return { name: first.name ?? q, gifUrl: first.gifUrl };
+  if (!Array.isArray(data?.data)) return null;
+  for (const row of data.data.slice(0,8)) {
+    if (typeof row?.name !== 'string' || typeof row.gifUrl !== 'string' ||
+        !sameMovement(q,row.name) || !safeMediaUrl(row.gifUrl)) continue;
+    return {name:row.name,gifUrl:row.gifUrl};
+  }
+  return null;
 }
 
 export const externalService = {
@@ -85,9 +97,6 @@ export async function exerciseGif(query: string) {
   if (!media) return null;
   try {
     const url = new URL(media.gifUrl);
-    if (!['https://static.exercisedb.dev','https://exercisedb-api.vercel.app',
-          'https://static.exercisedb.io','https://v2.exercisedb.io'].includes(url.origin)
-        || url.username || url.password) return null;
     const response = await fetch(url, { redirect:'error', signal:AbortSignal.timeout(4000),
       cache:'no-store' });
     const max = 3 * 1024 * 1024;

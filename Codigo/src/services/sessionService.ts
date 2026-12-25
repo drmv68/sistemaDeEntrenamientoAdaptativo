@@ -1,3 +1,8 @@
+import { familyProfile } from '@/lib/familyProfile';
+import { messageCalendar } from './messages';
+import { weekReview, type RestCoach } from '@/engines/weekReview';
+import { SET_SECONDS, restStep } from '@/engines/pacing';
+import { alternatives } from '@/engines/substitution';
 import { cycleAt, currentOverride } from '@/engines/returnPlan';
 import 'server-only';
 import { validPain, validateTrainingEvidence } from '@/engines/evidence';
@@ -325,18 +330,12 @@ function buildSessionItems(
             ...PlainLanguageAdapter.layer2({ ...item, rir: prediction.rir }, ex, mem),
             e1rm: mem?.e1rm ?? null,
           },
+          turnSwap: Boolean(log?.log_obj.swaps[orig]),
           substitutes: part
             ? []
-            : [...new Set([item.ex_id, ...(exercises.get(item.ex_id)?.meta_obj.substitutes ?? [])])]
-                .filter(
-                  (id) =>
-                    exercises.has(id) && !planItems.some((other) => other !== baseItem && other.ex_id === id),
-                )
-                .map((sid) => ({ id: sid, name: exercises.get(sid)?.name ?? sid }))
-                .filter(
-                  (s) =>
-                    s.id !== ex.id && !segments.some((seg) => seg.ex_id === s.id) && !byExercise.has(s.id),
-                ),
+            : alternatives(orig, exercises, item.technique === 'normal').filter(({id}) =>
+                id !== ex.id && !planItems.some(other => other !== baseItem && other.ex_id === id) &&
+                !segments.some(seg => seg.ex_id === id) && !byExercise.has(id)),
           ...(adapted ? { adapted } : {}),
           ...(mem?.inferred_rir !== undefined ? { inferred_rir: mem.inferred_rir } : {}),
           done,
@@ -344,7 +343,7 @@ function buildSessionItems(
       }
     }
     const occupied = new Set(out.map((i) => i.ex_id));
-    for (const i of out) i.substitutes = i.substitutes.filter((s) => !occupied.has(s.id));
+    for (const i of out) i.substitutes = i.substitutes.filter((s) => !occupied.has(s.id)).slice(0, 5);
     return out;
   } finally {
     baseline.dispose();
@@ -419,30 +418,54 @@ export const sessionService = {
 
     const { active_plan_id, plan_start_date, day_moves, turn_moves, deload_flag, deload_until } =
       user.state_obj;
-    if (!active_plan_id || !plan_start_date) return emptySession(date, true);
+    const family = !opts?.watch && familyProfile(userId, user.state_obj.family_profile_id);
+    const greeting = family ? messageCalendar(userId, true, user.created_at)(todayBogota()) : undefined;
+    const welcome = greeting ? { familyMessage: [greeting.personal, greeting.title + '.', greeting.body].join(' ') } : {};
+    if (!active_plan_id || !plan_start_date) return { ...emptySession(date, true), ...welcome };
     if (opts?.watch && date < plan_start_date) return emptySession(date, false);
 
     const [plan, overrides] = await Promise.all([
       planService.getPlan(active_plan_id),
       userRepo.getPlanOverrides(userId, active_plan_id),
     ]);
-    if (!plan) return emptySession(date, true);
+    if (!plan) return { ...emptySession(date, true), ...welcome };
 
     const week = cycleAt(user.state_obj, date).week;
-    if (week > plan.weeks_total) return emptySession(date, true);
+    if (week > plan.weeks_total) return { ...emptySession(date, true), ...welcome };
 
     const resolved = resolvedTurnsFor(plan, date, day_moves, turn_moves ?? []);
     const siblingDays = resolved.map((t) => t.key);
-    if (siblingDays.length === 0) {
-      return {
-        ...emptySession(date, false),
-        week,
-        weeks_total: plan.weeks_total,
-        goal: overrides?.goal ?? user.state_obj.active_goal ?? 'muscle',
-      };
-    }
-
     const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
+    if (!siblingDays.length || (!opts?.watch && !resolved.some(t=>t.source_keys.some(k=>plan.plan_obj.weeks[String(week)]?.[k]?.length)))) {
+      const rest = { ...emptySession(date, false), week, weeks_total:plan.weeks_total, goal };
+      if (opts?.watch) return rest;
+      const [recent,base] = await Promise.all([
+        userRepo.getLogs(userId,{from:addDays(mondayOfWeek(date),-7),progressOnly:true}),
+        userRepo.getExercises(),
+      ]);
+      const coach: RestCoach = {review:weekReview(recent,user.state_obj,date,catalog(plan,base))};
+      const cycle = cycleAt(user.state_obj,date);
+      for (let offset=1;offset<=14 && !coach.next;offset++) {
+        const day = addDays(date,offset);
+        // Proyectar desde hoy sin inventar una pausa por los días futuros.
+        const futureWeek = cycleAt({plan_start_date,plan_pauses:cycle.pauses,recentTraining:[]},day).week;
+        if (futureWeek > plan.weeks_total) break;
+        const turns = resolvedTurnsFor(plan,day,day_moves,turn_moves ?? []);
+        for (const t of turns) {
+          const light = plan.plan_obj.deload_weeks.includes(futureWeek) || Boolean(deload_flag && (!deload_until || day<=deload_until));
+          const items = buildSessionItems(user,plan,futureWeek,t,day,light,undefined,base,overrides,goal);
+          if (!items.length) continue;
+          const pick = items.find(i=>i.prediction.action==='cut_pain') ?? items.find(i=>isStrength(i.ex_id));
+          coach.next = {date:day,label:dayLabelFor(day,t.key,t.slot,t.merged),
+            exercises:items.map(i=>i.name),
+            optional:optionalAfternoon(plan,turns.map(turn=>turn.key))===t.key,
+            minutes:Math.ceil(items.reduce((n,i)=>n+i.prediction.sets*(SET_SECONDS+restStep(i).seconds),0)/60),
+            focus:pick ? pick.name+' · '+pick.prediction.reason_simple : 'Sigue el ritmo previsto en tu plan.'};
+          break;
+        }
+      }
+      return { ...rest, coach, ...welcome };
+    }
 
     const [logs, exercises] = await Promise.all([
       userRepo.getLogs(userId, { date }),
@@ -493,6 +516,7 @@ export const sessionService = {
         : undefined;
 
     return {
+      ...welcome,
       date,
       week,
       weeks_total: plan.weeks_total,
@@ -1446,7 +1470,8 @@ export const sessionService = {
           if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {
             records.push(target?.name ?? exId);
           }
-          perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
+          // Una calibración aislada no acredita una mejora de rendimiento.
+          if (rawPrev.samples.length >= 2) perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
           if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) declined.add(exId);
         }
 
@@ -1499,6 +1524,7 @@ export const sessionService = {
       }
       const { status } = readiness.compute({
         checkin: existing.log_obj.checkin ?? { ...CHECKIN_DEFAULTS },
+        reported: existing.log_obj.reported === true,
         perf: perfSamples,
       });
 

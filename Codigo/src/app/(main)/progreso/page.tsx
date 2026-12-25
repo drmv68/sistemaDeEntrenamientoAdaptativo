@@ -1,4 +1,5 @@
 'use client';
+import { ProgressBrief, StrengthBrief } from '@/ui/features/ProgressBrief';
 import { Activity, ChevronDown, ChevronUp, Flame, Scale } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
@@ -74,7 +75,7 @@ export default function ProgresoPage() {
   const insight = progress.insights;
   const analysis = currentSeries?.analysis;
   const stats = [
-    { label: 'Sesiones', value: `${progress.summary.done_sessions}/${progress.summary.total_sessions}` },
+    { label: 'Turnos', value: `${progress.summary.done_sessions}/${progress.summary.total_sessions}` },
     { label: 'On Fire', value: String(progress.summary.fire_days) },
     { label: 'Cansado', value: String(progress.summary.tired_days) },
     { label: 'Semana', value: String(progress.week) },
@@ -161,6 +162,8 @@ export default function ProgresoPage() {
           </Card>
         ))}
       </section>
+
+      <ProgressBrief progress={progress}/>
 
       {tab === 'cuerpo' && (
         <div className="space-y-4 animate-fade-up">
@@ -294,6 +297,7 @@ export default function ProgresoPage() {
 
               <StrengthChart key={currentSeries.ex_id} series={currentSeries} />
 
+              <StrengthBrief key={currentSeries.ex_id} series={currentSeries}/>
               {analysis && (
                 <div className="space-y-1 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">
                   <SmartDisclosure
@@ -312,7 +316,7 @@ export default function ProgresoPage() {
                     simple={() => (
                       <p>
                         {analysis.mae === null
-                          ? 'Necesitamos al menos cuatro registros del mismo ejercicio.'
+                          ? 'Necesitamos al menos cuatro días con registros del mismo ejercicio.'
                           : 'Al comparar pronósticos anteriores con tus resultados, la diferencia media fue de ' +
                             analysis.mae +
                             ' kg. Es una referencia, no una garantía.'}
@@ -323,11 +327,17 @@ export default function ProgresoPage() {
                         {analysis.trend
                           ? 'Usamos la tendencia porque dio menos error en tu historial.'
                           : 'Usamos tu última marca como referencia.'}
+                        {analysis.bias != null && (
+                          <> En {analysis.comparisons} comparaciones históricas, el pronóstico de fuerza máxima
+                          estimada quedó {analysis.bias === 0 ? 'en promedio sin desvío neto' :
+                            Math.abs(analysis.bias).toLocaleString('es-CO') + ' kg en promedio por ' +
+                            (analysis.bias > 0 ? 'encima' : 'debajo')} de lo observado.</>
+                        )}
                       </p>
                     )}
                   />
-                  {analysis.stable && (
-                    <p>Tu fuerza se mantuvo estable durante las últimas cuatro sesiones.</p>
+                  {analysis.stable && analysis.count >= 4 && (
+                    <p>Tu fuerza se mantuvo estable durante los últimos cuatro registros.</p>
                   )}
                   {!analysis.stable &&
                     !analysis.declining &&
@@ -335,7 +345,7 @@ export default function ProgresoPage() {
                     currentSeries.slope_week > 0 && <p>La tendencia de este ejercicio va en subida.</p>}
                   {analysis.declining && (
                     <p className="text-[var(--gold)]">
-                      Dos descensos seguidos. Revisa descanso, técnica y contexto de esas sesiones.
+                      Tu tendencia reciente va a la baja. Revisa descanso, técnica y contexto de esas sesiones.
                     </p>
                   )}
                 </div>
@@ -412,7 +422,7 @@ export default function ProgresoPage() {
               )}
               {insight.interval !== null && (
                 <p className="text-xs text-[var(--muted)]">
-                  Tiempo real entre series del mismo peso: mediana de{' '}
+                  Entre series del mismo ejercicio pasan normalmente{' '}
                   <strong className="text-[var(--text)]">{insight.interval} s</strong> (incluye ejecución y
                   descanso).
                 </p>

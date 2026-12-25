@@ -81,6 +81,8 @@ export interface WatchPrefs {
 }
 
 export interface UserState {
+  family_profile_id?: string;
+  home_equipment?: string;
   tutorial_v1?: "done" | "skipped";
   warmup_rev?: number;
   warmup?: import('@/lib/warmup').WarmupPrefs;
@@ -110,6 +112,7 @@ export interface UserState {
 }
 
 export interface UserPublic {
+  created_at?: string;
   id: string;
   name: string;
   sex: Sex;
@@ -279,7 +282,8 @@ export interface SessionItemDTO {
   step_kg: number;
   layer1: { tip: string; media_query?: string };
   layer2: { tech: string; science: string; e1rm: number | null };
-  substitutes: { id: string; name: string }[];
+  turnSwap?: boolean;
+  substitutes: { id: string; name: string; inferred?: boolean }[];
   adapted?: {
     key: string;
     reason: string;
@@ -292,6 +296,8 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  familyMessage?: string;
+  coach?: import('@/engines/weekReview').RestCoach;
   suggest_restart?: boolean;
   watch_started?: boolean;
   watch_marks?: string[];
@@ -326,6 +332,8 @@ export interface SessionDTO {
 }
 
 export interface MuscleVolume {
+  sources?: { name: string; sets: number; direct: boolean }[];
+  example?: string;
   muscle: MuscleId;
   direct: number;
   indirect: number;
@@ -337,6 +345,7 @@ export interface MuscleVolume {
 }
 
 export interface StrengthSeries {
+  pending?: boolean;
   analysis?: ReturnType<typeof import('@/engines/insights').diagnose>;
   ex_id: string;
   name: string;
@@ -357,6 +366,7 @@ export interface NutritionInsight {
 
 export type Profile = Pick<UserPublic, 'weight_kg' | 'height_cm' | 'level'>;
 export interface ProgressDTO {
+  review?: import('@/engines/weekReview').WeekReview & {scheduled:number;covered:number};
   cardio?: ReturnType<typeof import('@/engines/cardio').cardiacInsights> & { name: string };
   profile: Profile;
   fatigue?: ReturnType<typeof import('@/engines/fatigue').fatigueSignals>;

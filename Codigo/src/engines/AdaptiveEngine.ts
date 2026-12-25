@@ -160,11 +160,15 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         pending_jump: { date, kg: valid[0]!.kg, estimate: sessionE1rm },
       };
     }
+    // Otra máquina o variante unilateral: exigir dos jornadas comparables.
+    // Una serie ligera aislada o un drop set no invalidan la marca principal.
+    const abruptDrop = prev && sessionE1rm < 0.65 * prev.ewma &&
+      valid.every(s => s.kg < 0.65 * prev.last_kg);
     if (
       prev &&
       prev.ewma > 0 &&
       prev.last_kg > 0 &&
-      (sessionE1rm > 1.65 * prev.ewma || valid.some((s) => s.kg > prev.last_kg * 1.5) || extremeReps)
+      (abruptDrop || sessionE1rm > 1.65 * prev.ewma || valid.some((s) => s.kg > prev.last_kg * 1.5) || extremeReps)
     ) {
       if (!repeat) {
         const { maxPain } = ratings(valid);
@@ -418,6 +422,10 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       );
     }
 
+    if (mem.pending_jump && !is_deload && mem.pending_jump.kg < mem.last_kg &&
+        mem.pending_jump.estimate < mem.ewma)
+      return make('hold', mem.pending_jump.kg, item.rep_min, item.sets, targetRir, undefined,
+        'La última carga fue mucho menor. Comprueba la máquina y ajusta el peso antes de empezar.');
     if (mem.pending_jump && !is_deload)
       return make(
         'hold',
@@ -560,7 +568,12 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         reason_simple: 'Repite la meta con buena técnica y margen antes de subir el peso.',
       };
     // 7. En rango -> mantener peso e intentar +1 rep (dolor 1 se permite porque el cuerpo recupera solo)
-    const nextReps = Math.min(Math.max(...evalReps) + 1, item.rep_max);
+    // Avanza respecto al trabajo total, sin extrapolar una primera serie excepcional.
+    const total = evalReps.reduce((sum, reps) => sum + reps, 0);
+    const nextReps = Math.min(Math.floor(total / evalReps.length) + 1, item.rep_max);
+    if (nextReps <= Math.max(...evalReps))
+      return make('reps_up', mem.last_kg, nextReps, item.sets, targetRir, undefined,
+        'Mantén el peso e intenta completar ' + nextReps + ' repeticiones en cada serie, sin forzar la última.');
     return make('reps_up', mem.last_kg, nextReps);
   }
 

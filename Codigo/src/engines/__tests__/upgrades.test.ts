@@ -291,7 +291,7 @@ describe('Protección ML (retroactive / merged), saludo y recordatorios Google C
     expect(custom).toEqual({ phrase: 'Buenas tardes, Yuyu', zoneLabel: 'Madrid', personalized: true });
   });
 
-  it('genera archivo .ics con alarma nativa 15 min antes (VALARM -PT15M)', () => {
+  it('genera archivo .ics con alarma nativa a la hora del aviso', () => {
     const ics = buildWeekIcs([
       {
         date: '2026-12-15',
@@ -299,7 +299,7 @@ describe('Protección ML (retroactive / merged), saludo y recordatorios Google C
       },
     ]);
     expect(ics).toContain('BEGIN:VALARM');
-    expect(ics).toContain('TRIGGER:-PT15M');
+    expect(ics).toContain('TRIGGER:PT0S');
     expect(ics).toContain('Prensa 45°');
   });
 

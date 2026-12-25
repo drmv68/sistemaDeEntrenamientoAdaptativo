@@ -108,6 +108,15 @@ import { sessionService } from '@/services/sessionService';
 import { progressService } from '@/services/progressService';
 
 describe('F6 — sessionService, progressService & apiClient', () => {
+  it('el descanso anticipa el siguiente turno del plan sin escribir ni afectar al reloj', async () => {
+    const before = structuredClone(savedState);
+    const date = '2026-12-20';
+    const rest = await sessionService.getToday('dani',{date});
+    expect(rest.coach?.next).toMatchObject({date:'2026-12-21', label:'Lunes · Mañana'});
+    expect(rest.coach?.next?.exercises.length).toBeGreaterThan(0);
+    expect((await sessionService.getToday('dani',{date,watch:true})).coach).toBeUndefined();
+    expect(savedState).toEqual(before);
+  });
   it('guarda recuperación sin reabrir la sesión ni recalcular fuerza', async () => {
     const session = await sessionService.getToday('dani');
     const scope = { date: session.date, day_key: session.day_key, run_id: session.run_id! };

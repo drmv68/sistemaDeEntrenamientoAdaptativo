@@ -1,6 +1,7 @@
 'use client';
 import {
   Bell,
+  BookOpen,
   CalendarPlus,
   Download,
   Flame,
@@ -27,20 +28,17 @@ import { GOAL_PROFILES, YUYU_ACCOUNT_ID } from '@/config/constants';
 import { COPY } from '@/config/copy';
 import { pendingCount } from '@/lib/offlineQueue';
 import { api } from '@/lib/apiClient';
-import { downloadWeekIcs, loadCalendar, syncWeek } from '@/lib/googleCalendar';
 import { clearGeoPref, readGeoPref, requestLocationGreeting, type GeoPref } from '@/lib/greeting';
 import { restAlertsEnabled, setRestAlerts } from '@/lib/restAlerts';
 import type { PlanCardDTO, PlanGoal } from '@/types/contracts';
 import { logoutAccount, UI_EVENTS, useAccount } from '@/ui/Account';
 import { AdminHash } from '@/ui/features/AdminHash';
 import { RampGuide } from '@/ui/features/RampGuide';
-import type { Turn } from '@/ui/features/Week';
 import { clearAccountCache, useApi } from '@/ui/hooks/useApi';
 import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { Button } from '@/ui/primitives/Button';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
 
-type AgendaDay = { date: string; turns: Turn[] };
 
 const GOALS: PlanGoal[] = ['muscle', 'cut', 'strength', 'balance'];
 
@@ -121,7 +119,6 @@ function OpenDrawer() {
   const activeGoal = active?.goal ?? 'muscle';
   const [savingGoal, setSavingGoal] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
-  const [calBusy, setCalBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   useEffect(() => {
@@ -168,34 +165,6 @@ function OpenDrawer() {
       }
     } finally {
       setSavingGoal(false);
-    }
-  }
-
-  async function handleCalendarReminder(mode: 'ics' | 'google') {
-    setCalBusy(true);
-    setMsg('');
-    try {
-      const res = await api<AgendaDay[]>('/api/plans?agenda');
-      if (!res.ok) {
-        setMsg(res.error.message);
-        return;
-      }
-      if (mode === 'ics') {
-        const ok = downloadWeekIcs(res.data, rawId);
-        setMsg(
-          ok
-            ? 'Calendario descargado con aviso 15 min antes. Ábrelo para añadirlo a Google Calendar.'
-            : 'No tienes sesiones programadas esta semana.',
-        );
-      } else {
-        await loadCalendar();
-        await syncWeek(res.data);
-        setMsg('Semana sincronizada en Google Calendar con aviso 15 min antes.');
-      }
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'No se pudo generar el recordatorio.');
-    } finally {
-      setCalBusy(false);
     }
   }
 
@@ -274,6 +243,18 @@ function OpenDrawer() {
             </p>
           )}
           {screenHint && <p className="text-xs text-[var(--muted)]">{screenHint}</p>}
+
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerOpen(false);
+              window.dispatchEvent(new Event('gym:guide'));
+            }}
+            className="flex w-full min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[var(--accent)] hover:bg-[var(--surface)]"
+          >
+            <BookOpen size={17} aria-hidden /> Cómo entrenar
+            <span className="ml-auto text-xs text-[var(--muted)]">Guía rápida →</span>
+          </button>
 
           <Section {...row('profile')} title="Mi perfil y medidas" icon={UserRound}>
             {section === 'profile' && <DrawerProfile />}
@@ -409,7 +390,6 @@ function OpenDrawer() {
               <span className="text-[11px] text-[var(--muted)]">Abrir</span>
             </button>
 
-            <button type="button" className="w-full min-h-11 text-left px-3 text-sm text-[var(--accent)]" onClick={() => {setDrawerOpen(false); window.dispatchEvent(new Event("gym:guide"));}}>Repetir guía rápida →</button>
             <button
               type="button"
               onClick={() => {
@@ -427,32 +407,10 @@ function OpenDrawer() {
           </Section>
           <Section {...row('calendar')} title="Aproximación (40/60/80 %) y calendario" icon={CalendarPlus}>
             {section === 'calendar' && <RampGuide />}
-            <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-              Agrega tus sesiones de esta semana a Google Calendar con alarma automática 15 minutos antes, sin
-              gastar batería ni dejar la app abierta.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="soft"
-                full
-                loading={calBusy}
-                onClick={() => void handleCalendarReminder('ics')}
-              >
-                Descargar agenda (.ics · 15 min)
-              </Button>
-              {process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  full
-                  loading={calBusy}
-                  onClick={() => void handleCalendarReminder('google')}
-                >
-                  Sincronizar directo con Google
-                </Button>
-              )}
-            </div>
+            <Link href="/planes#avisos" onClick={() => setDrawerOpen(false)}
+              className="flex min-h-11 items-center text-sm font-medium text-[var(--accent)]">
+              Programar avisos de entrenamiento →
+            </Link>
             <a
               href="/api/progress?export=1"
               download

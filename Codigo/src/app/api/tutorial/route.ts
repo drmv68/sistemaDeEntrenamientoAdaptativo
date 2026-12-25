@@ -13,6 +13,8 @@ export const GET = withErrors(async (req: Request) => {
   const { state } = await read(req);
   return ok({
     status: state.tutorial_v1,
+    ...(state.home_equipment === 'none' ? { home: true } : {}),
+    ...(state.active_plan_id && state.active_goal ? { goal: state.active_goal } : {}),
     plan: Boolean(state.active_plan_id),
     experienced: Boolean(
       state.recentTraining?.length ||

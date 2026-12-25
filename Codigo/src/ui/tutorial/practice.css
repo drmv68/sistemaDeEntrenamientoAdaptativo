@@ -1,41 +1,61 @@
-.gym-practice button,
-.driver-popover.gym-guide button {
+.lesson {
+  margin: auto;
+  width: min(94vw, 28rem);
+  max-width: 100%;
+  max-height: 92dvh;
+  border-radius: 1.6rem;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border-hi);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+.lesson[open] { display: flex; flex-direction: column; animation: fadeUp 180ms ease-out; }
+.lesson::backdrop { background: rgba(0,0,0,.72); }
+.lesson > header, .lesson > footer { flex: none; }
+.lesson > footer {
+  border-top: 1px solid var(--border);
+  padding: .75rem 1.15rem max(.75rem, env(safe-area-inset-bottom));
+}
+.lesson-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: .25rem 1.15rem 1.15rem;
+  line-height: 1.55;
+  font-size: .92rem;
+}
+.lesson-scroll > * + *, .lesson-more > p { margin-top: .75rem; }
+.lesson p { color: var(--text-soft); }
+.lesson strong { color: var(--text); font-weight: 650; }
+.lesson button, .lesson summary { cursor: pointer; }
+.lesson :is(button,summary):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lesson-example {
+  padding: .85rem;
+  border: 1px solid var(--accent-border);
+  border-radius: 1.1rem;
+  background: linear-gradient(145deg, var(--accent-soft), var(--card-hi) 65%);
+}
+.lesson-example > * + *:not(:empty) { margin-top: .65rem; }
+.lesson-example figure svg { max-height: 5rem; margin-inline: auto; }
+.lesson-counter, .lesson-more summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem;
   min-height: 44px;
-  cursor: pointer;
 }
-.gym-practice .gym-primary {
-  background: #fafafa;
-  color: #111;
-  border-radius: 14px;
-  font-weight: 650;
-  width: 100%;
+.lesson-counter button {
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: .8rem;
+  background: var(--surface-hi);
+  display: grid;
+  place-items: center;
+  touch-action: manipulation;
 }
-.gym-practice input {
-  display: block;
-  width: 100%;
-  padding: 12px;
-  background: #27272a;
-  border-radius: 12px;
-  font-size: 16px;
-}
-.driver-popover.gym-guide {
-  background: #19191c;
-  color: #fafafa;
-  border: 1px solid #38383e;
-  border-radius: 20px;
-  padding: 12px 18px 18px;
-  font-family: system-ui;
-  max-width: min(310px, 86vw);
-  box-sizing: border-box;
-}
-.gym-guide .driver-popover-title {
-  font-size: 17px;
-}
-.gym-guide .driver-popover-description {
-  font-size: 14px;
-  line-height: 1.45;
-  color: #ddd;
-}
-.gym-guide .driver-popover-arrow {
-  display: none;
-}
+.lesson-counter button:disabled { opacity: .4; }
+.lesson-more { border-top: 1px solid var(--border-hi); }
+.lesson-more summary { font-weight: 600; }
+.lesson-more summary::-webkit-details-marker { display: none; }
+.lesson-more svg { flex: none; color: var(--accent); }
+.lesson-more[open] svg { transform: rotate(180deg); }

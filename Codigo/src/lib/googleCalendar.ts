@@ -1,4 +1,4 @@
-import { turnHour } from '@/config/constants';
+import { eventDetails } from './reminders';
 import type { Turn } from '@/ui/features/Week';
 import { account } from './apiClient';
 
@@ -22,15 +22,14 @@ function identity() {
 }
 
 export function calendarLink(date: string, turn: Turn) {
-  const day = date.replaceAll('-', '');
-  const h = turnHour(turn.key);
+  const { summary, description, start, end } = eventDetails(date, turn);
+  const local = (d: Date) => compact(new Date(d.getTime() - 5 * 3600000)).slice(0, -1);
   const query = new URLSearchParams({
     action: 'TEMPLATE',
-    text: 'Entrenamiento · ' + turn.label,
+    text: summary,
     ctz: 'America/Bogota',
-    details: turn.exercises.join('\n'),
-    dates:
-      day + 'T' + String(h).padStart(2, '0') + '0000/' + day + 'T' + String(h + 1).padStart(2, '0') + '0000',
+    details: description,
+    dates: local(start) + '/' + local(end),
   });
   return 'https://calendar.google.com/calendar/render?' + query;
 }
@@ -55,6 +54,7 @@ export async function calendarEventId(owner: string, date: string, key: string) 
 }
 
 export async function syncWeek(days: Day[]) {
+  const owner = account;
   const google = identity();
   if (!clientId || !google) throw Error('Conecta Google Calendar.');
   const token = await new Promise<string>((resolve, reject) => {
@@ -71,21 +71,16 @@ export async function syncWeek(days: Day[]) {
   const endpoint = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
   for (const day of days)
     for (const turn of day.turns) {
-      const id = await calendarEventId(account, day.date, turn.key);
-      const stamp = (h: number) => ({
-        dateTime: day.date + 'T' + String(h).padStart(2, '0') + ':00:00-05:00',
-        timeZone: 'America/Bogota',
-      });
-      const hour = turnHour(turn.key);
+      if (owner !== account) throw Error('Cambió la cuenta. Abre los avisos de nuevo.');
+      const id = await calendarEventId(owner, turn.originalDate ?? day.date, turn.key);
+      const { summary, description, start, end } = eventDetails(day.date, turn);
       const event = {
-        summary: 'Entrenamiento · ' + turn.label,
-        description: turn.exercises.join('\n'),
-        start: stamp(hour),
-        end: stamp(hour + 1),
-        reminders: {
-          useDefault: false,
-          overrides: [{ method: 'popup', minutes: 15 }],
-        },
+        summary, description,
+        start: { dateTime: start.toISOString(), timeZone: 'America/Bogota' },
+        end: { dateTime: end.toISOString(), timeZone: 'America/Bogota' },
+        transparency: 'transparent',
+        visibility: 'private',
+        reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 0 }] },
       };
       const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
       let result = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ ...event, id }) });
@@ -96,48 +91,65 @@ export async function syncWeek(days: Day[]) {
 }
 
 function escapeIcs(text: string): string {
-  return text.replaceAll('\\', '\\\\').replaceAll(';', '\\;').replaceAll(',', '\\,').replaceAll('\n', '\\n');
+  return text.replace(/\r\n?/g, '\n').replaceAll('\\', '\\\\').replaceAll(';', '\\;').replaceAll(',', '\\,').replaceAll('\n', '\\n');
 }
 
-/**
- * Genera un archivo .ics estándar (Google Calendar, Apple Calendar y Android)
- * con alarma nativa exactamente 15 minutos antes de cada turno programado.
- */
+function compact(date: Date) {
+  return date.toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+}
+
+// RFC 5545 cuenta octetos, no caracteres.
+function fold(line: string) {
+  let result = '';
+  let bytes = 0;
+  for (const char of line) {
+    const point = char.codePointAt(0)!;
+    const size = point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4;
+    if (bytes + size > 75) {
+      result += '\r\n ';
+      bytes = 1;
+    }
+    result += char;
+    bytes += size;
+  }
+  return result;
+}
+
 export function buildWeekIcs(days: Day[], owner = 'gym'): string {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//GYM Adaptativo//Recordatorios 15m//ES',
+    'PRODID:-//GYM Adaptativo//Recordatorios//ES',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
   ];
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   for (const day of days) {
-    const compact = day.date.replaceAll('-', '');
     for (const turn of day.turns) {
       if (!turn.exercises.length) continue;
-      const h = turnHour(turn.key);
-      const start = `${compact}T${String(h).padStart(2, '0')}0000`;
-      const end = `${compact}T${String(h + 1).padStart(2, '0')}0000`;
+      const { summary, description, start, end } = eventDetails(day.date, turn);
+      const uid = [owner, turn.originalDate ?? day.date, turn.key].map(encodeURIComponent).join('/');
       lines.push(
         'BEGIN:VEVENT',
-        `UID:${owner}-${compact}-${turn.key}@gym-adaptativo`,
-        `DTSTAMP:${stamp}`,
-        `DTSTART;TZID=America/Bogota:${start}`,
-        `DTEND;TZID=America/Bogota:${end}`,
-        `SUMMARY:${escapeIcs('Entrenamiento · ' + turn.label)}`,
-        `DESCRIPTION:${escapeIcs(turn.exercises.join('\n'))}`,
+        'UID:' + uid + '@gym-adaptativo',
+        'DTSTAMP:' + stamp,
+        'DTSTART:' + compact(start),
+        'DTEND:' + compact(end),
+        'CLASS:PRIVATE',
+        'TRANSP:TRANSPARENT',
+        'SUMMARY:' + escapeIcs(summary),
+        'DESCRIPTION:' + escapeIcs(description),
         'BEGIN:VALARM',
         'ACTION:DISPLAY',
-        'TRIGGER:-PT15M',
-        'DESCRIPTION:Tu entrenamiento inicia en 15 minutos',
+        'TRIGGER:PT0S',
+        'DESCRIPTION:' + escapeIcs(summary),
         'END:VALARM',
         'END:VEVENT',
       );
     }
   }
   lines.push('END:VCALENDAR');
-  return lines.join('\r\n');
+  return lines.map(fold).join('\r\n') + '\r\n';
 }
 
 export function downloadWeekIcs(days: Day[], owner = 'gym'): boolean {
@@ -147,7 +159,7 @@ export function downloadWeekIcs(days: Day[], owner = 'gym'): boolean {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'entrenamientos-semana-15min.ics';
+  a.download = 'mis-entrenamientos.ics';
   a.click();
   URL.revokeObjectURL(url);
   return true;

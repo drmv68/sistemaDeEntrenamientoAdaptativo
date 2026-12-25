@@ -1,4 +1,5 @@
 'use client';
+import {HomeEntry} from '@/ui/features/HomeEntry';
 import { ChevronDown, ChevronUp, Sliders } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
@@ -16,14 +17,18 @@ import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { Button } from '@/ui/primitives/Button';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 
+
+
 export default function PlanesPage() {
   const ask = useConfirm();
+
   const { admin } = useAccount();
   const { data, loading, error, refetch: loadPlans } = useApi<PlanCardDTO[]>('/api/plans');
   const plans = data ?? [];
   const [activating, setActivating] = useState<string | null>(null);
   const [pickGoalFor, setPickGoalFor] = useState<PlanCardDTO | null>(null);
   const [calOpen, setCalOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [msg, setMsg] = useState('');
 
@@ -34,6 +39,8 @@ export default function PlanesPage() {
   }, [loadPlans]);
 
   const visible = plans.filter((p) => !p.archived || p.active);
+  const active = visible.find(p => p.active);
+  const otherPlans = visible.filter(p => !p.active);
   const archived = plans.filter((p) => p.archived && !p.active);
 
   async function archive(p: PlanCardDTO) {
@@ -77,6 +84,17 @@ export default function PlanesPage() {
   const confirmActivate = async (goal: PlanGoal) => {
     if (!pickGoalFor) return;
     const planId = pickGoalFor.id;
+    if (activating) return;
+    if (plans.some(p => p.active || p.finished) && !(await ask({
+      title: '¿Empezar ' + pickGoalFor.title + ' en la semana 1?',
+      message: 'Se cierra el ciclo anterior. Conservas tu historial, tu fuerza y los ajustes manuales del programa elegido. Se reinician la agenda, los cambios de ejercicio, las pausas, la descarga y la racha del ciclo. Si tienes una sesión abierta, cancela y termínala primero.',
+      accept: 'Sí, empezar de nuevo',
+    }))) return;
+    if (pendingCount()) {
+      setPickGoalFor(null);
+      setMsg('Sincroniza primero tus series en Hoy.');
+      return;
+    }
     setActivating(planId);
     setMsg('');
     try {
@@ -89,8 +107,8 @@ export default function PlanesPage() {
         return;
       }
       clearAccountCache();
+      setExpanded(false);
       setPickGoalFor(null);
-      window.dispatchEvent(new Event("gym:plan-selected"));
       setMsg('Plan activado con tu objetivo. Se conserva tu memoria global de fuerza.');
       await loadPlans();
     } finally {
@@ -98,10 +116,9 @@ export default function PlanesPage() {
     }
   };
 
-  const handleCalibrate = async (payload: { ex_id: string; kg: number; reps: number }) => {
+  const handleCalibrate = async (payload: { ex_id: string; kg: number; reps: number; rir?: number }) => {
     if (pendingCount()) {
-      setMsg('Sincroniza tus pendientes antes de calibrar.');
-      return;
+      return 'Sincroniza tus pendientes antes de calibrar.';
     }
     const res = await api<{ e1rm: number }>('/api/plans', {
       method: 'PATCH',
@@ -110,7 +127,9 @@ export default function PlanesPage() {
     if (res.ok) {
       clearAccountCache();
       setMsg('Marca calibrada · ' + res.data.e1rm + ' kg de fuerza estimada.');
-    } else setMsg(res.error.message);
+      return null;
+    }
+    return res.error.message;
   };
 
   return (
@@ -143,19 +162,36 @@ export default function PlanesPage() {
       ) : (
         <section className="space-y-3">
           {!visible.length && <p className="text-sm text-[var(--muted)]">Aún no hay planes publicados.</p>}
-          {visible.map((p) => (
-            <PlanCard
-              key={p.id}
-              plan={p}
-              loading={activating === p.id}
-              onActivate={requestActivate}
-              footer={manage(p)}
-            />
-          ))}
+          {active && <PlanCard plan={active} onActivate={requestActivate} footer={manage(active)} />}
+          {otherPlans.length > 0 && (
+            <button
+              type="button"
+              className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-left text-sm font-medium text-[var(--accent)]"
+              aria-expanded={expanded}
+              aria-controls="opciones-plan"
+              onClick={() => setExpanded(v => !v)}
+            >
+              <span>{expanded ? 'Recoger lista de planes' : 'Expandir para seleccionar plan'} · {otherPlans.length}</span>
+              {expanded ? <ChevronUp aria-hidden size={17} /> : <ChevronDown aria-hidden size={17} />}
+            </button>
+          )}
+          <div id="opciones-plan" hidden={!expanded} className="space-y-3">
+            {expanded && otherPlans.map((p) => (
+              <PlanCard
+                key={p.id}
+                plan={p}
+                loading={activating === p.id}
+                onActivate={requestActivate}
+                footer={manage(p)}
+              />
+            ))}
+          </div>
         </section>
       )}
 
-      <Week key={plans.find((p) => p.active)?.id} />
+      <Week key={active?.id} planId={active?.id} />
+
+      <HomeEntry/>
 
       {admin && archived.length > 0 && (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5 text-sm">
@@ -195,7 +231,7 @@ export default function PlanesPage() {
         onConfirm={(g) => void confirmActivate(g)}
       />
 
-      <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />
+      {calOpen && <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />}
     </main>
   );
 }
