@@ -38,7 +38,7 @@ function Slot({
   const [visited, setVisited] = useState(open);
   if (open && !visited) setVisited(true);
   const { prediction: p } = item;
-  const unit = unitFor(item.ex_id);
+  const unit = item.home?.unit ?? unitFor(item.ex_id);
   const last = item.done.at(-1);
   const kg = last?.kg ?? p.kg;
   const stackScale =
@@ -65,7 +65,7 @@ function Slot({
             </span>
             <span className="block truncate text-sm font-semibold text-[var(--text)]">{item.name}</span>
             <span className="block truncate text-xs tabular-nums text-[var(--muted)]">
-              {p.sets} × {last?.reps ?? p.reps} {unit}
+              {p.sets} × {last?.reps ?? p.reps} {unit}{item.home?.perSide && ' por lado'}
               {unit !== 'min' && kg > 0 ? ' · ' + kg + ' kg' : ''}
             </span>
           </span>

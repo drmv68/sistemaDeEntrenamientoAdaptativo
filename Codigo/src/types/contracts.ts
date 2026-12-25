@@ -126,7 +126,20 @@ export interface UserPublic {
 export type UserRow = UserPublic & { pass_hash: string };
 
 // ---------- Ejercicios ----------
+export interface HomeExercise {
+  unit: 'reps' | 's' | 'min' | 'm';
+  mode: 'fuerza' | 'movilidad' | 'yoga' | 'pilates';
+  material?: string;
+  family?: string;
+  level?: number;
+  harder?: string;
+  easier?: string;
+  perSide?: boolean;
+  position?: string;
+}
+
 export interface ExerciseMeta {
+  home?: HomeExercise;
   muscles: Partial<Record<MuscleId, 1 | 0.5>>;
   substitutes: string[];
   simple_tip: string;
@@ -157,6 +170,7 @@ export interface PlanItem {
 }
 
 export interface PlanObj {
+  bodyweight?: boolean;
   archived?: boolean;
   exercises?: Exercise[];
   description: string;
@@ -176,6 +190,7 @@ export interface Plan {
 
 // ---------- Registros ----------
 export interface SetLog {
+  homeUnit?: HomeExercise['unit'];
   ratings_explicit?: boolean;
   confirmed?: boolean;
   revision?: number;
@@ -269,6 +284,7 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  home?: HomeExercise;
   split?: 'previous' | 'current';
   interval?: number | null;
   basis?: { base: Prediction; lastKg: number; tech: number | null; limit: number; extraRep?: boolean };

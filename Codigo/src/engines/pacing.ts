@@ -7,7 +7,7 @@ export function intervalsByExercise(sets: readonly SetLog[]) {
   const ordered = sets.slice().sort((a, b) => Date.parse(a.done_at) - Date.parse(b.done_at));
   ordered.forEach((s, i) => {
     const prev = ordered[i - 1];
-    if (!prev || s.ex_id !== prev.ex_id || !isStrength(s.ex_id)) return;
+    if (s.homeUnit || !prev || prev.homeUnit || s.ex_id !== prev.ex_id || !isStrength(s.ex_id)) return;
     const seconds = (Date.parse(s.done_at) - Date.parse(prev.done_at)) / 1000;
     if (seconds >= 30 && seconds <= 600) {
       const list = entries.get(s.ex_id) ?? [];
@@ -28,6 +28,18 @@ export function medianInterval(values: number[]) {
 // El intervalo entre dos registros incluye la ejecución. Usamos la misma estimación que en Hoy.
 // Limitar el ajuste evita convertir una pausa larga en la nueva referencia del reloj.
 export const SET_SECONDS = 45;
+export function movementSeconds(item: SessionItemDTO) {
+  if (!item.home) return SET_SECONDS;
+  const sides = item.home.perSide ? 2 : 1;
+  const target = item.prediction.reps * sides;
+  if (item.home.unit === 's') return target;
+  if (item.home.unit === 'min') return target * 60;
+  if (item.home.unit === 'm') return SET_SECONDS;
+  const tempo = item.plan.tempo;
+  const seconds = tempo && /^\d+(-\d+){2,3}$/.test(tempo)
+    ? tempo.split('-').reduce((sum,n)=>sum+Number(n),0) : 0;
+  return target * (seconds || 4);
+}
 export function restStep(
   item: Pick<SessionItemDTO, 'ex_id' | 'is_compound' | 'plan' | 'interval'>,
   check?: CheckIn,

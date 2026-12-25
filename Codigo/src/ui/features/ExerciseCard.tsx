@@ -1,4 +1,6 @@
 'use client';
+import { unitNames } from '@/engines/home';
+import { MovementTimer } from './MovementTimer';
 import { unusualSet } from '@/engines/loadChecks';
 import { RotateCcw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
@@ -51,12 +53,14 @@ export function ExerciseCard({
 }: ExerciseCardProps) {
   const { vibrate } = useHaptics();
   const timer = useRestTimer();
-  const unit = unitFor(item.ex_id);
+  const home = item.home;
+  const unit = home?.unit ?? unitFor(item.ex_id);
+  const weighted = !home && unit !== 'min';
   const [editing, setEditing] = useState<SetLog | null>(null);
   const [manualKg, setKg] = useState<number | null>(null);
   const [manualReps, setReps] = useState<number | null>(null);
   // Al cambiar objetivo o medidas se actualiza la propuesta y se conserva cualquier ajuste manual.
-  const kg = manualKg ?? item.done.at(-1)?.kg ?? item.prediction.kg;
+  const kg = home ? 0 : manualKg ?? item.done.at(-1)?.kg ?? item.prediction.kg;
   const reps = manualReps ?? item.prediction.reps;
   const [issueOpen, setIssueOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
@@ -80,7 +84,7 @@ export function ExerciseCard({
   const logCurrentSet = async () => {
     if ((disabled && !(correctable && editing)) || (completed && !editing)) return;
     if (
-      unit === 'reps' &&
+      weighted && unit === 'reps' &&
       unusualSet(kg, reps, item.prediction.kg, item.prediction.reps) &&
       !(await ask({
         title: '¿Registrar ' + kg + ' kg × ' + reps + ' repeticiones?',
@@ -135,7 +139,7 @@ export function ExerciseCard({
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-[var(--text)]">{item.name}</p>
           <p className="text-xs tabular-nums text-[var(--muted)]">
-            {doneCount} × {last?.reps ?? reps} {unit} {unit !== 'min' && '· ' + (last?.kg ?? kg) + ' kg'} ✓
+            {doneCount} × {last?.reps ?? reps} {unit} {weighted && '· ' + (last?.kg ?? kg) + ' kg'} ✓
           </p>
         </div>
         <span className="text-xs font-semibold text-[var(--accent)]">{COPY.session.done}</span>
@@ -200,9 +204,7 @@ export function ExerciseCard({
             )}
             tech={() => (
               <div className="space-y-1">
-                <p>
-                  El máximo teórico estima cuánto levantarías una vez. Sigue el peso indicado para tu serie.
-                </p>
+                {!home && <p>El máximo teórico estima cuánto levantarías una vez. Sigue el peso indicado para tu serie.</p>}
                 <p>{item.layer2.tech}</p>
                 {item.inferred_rir !== undefined && (
                   <p className="text-xs text-[var(--text-soft)]">
@@ -235,8 +237,13 @@ export function ExerciseCard({
           </div>
         </div>
 
+        {home && <p className="text-sm text-[var(--text-soft)]">
+          {targetSets} {targetSets === 1 ? 'serie' : 'series'} · {item.plan.rep_min}{item.plan.rep_max !== item.plan.rep_min && '–' + item.plan.rep_max} {unitNames[unit].toLowerCase()}
+          {home.perSide && ' por lado'}{home.material && ' · ' + home.material}
+        </p>}
         <ExerciseGuide key={item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
-        <p className="text-xs text-[var(--muted)]">{item.prediction.reason_simple}</p>
+        <p className="text-xs text-[var(--muted)]">{home && item.done.some(s=>s.pain !== null && s.pain >= 2)
+          ? 'Si sigue doliendo, detén el ejercicio.' : item.prediction.reason_simple}</p>
 
         {item.layer2.e1rm !== null && unit === 'reps' && (
           <p className="text-[11px] text-[var(--faint)]">
@@ -267,7 +274,7 @@ export function ExerciseCard({
                   setTech(hasLegacyDefaults(s) ? null : s.tech);
                 }}
               >
-                {s.set_idx} · {unit !== 'min' && s.kg + ' kg × '}
+                {s.set_idx} · {weighted && s.kg + ' kg × '}
                 {s.reps} {unit}
               </button>
             ))}
@@ -287,11 +294,11 @@ export function ExerciseCard({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 max-[420px]:[&>div]:w-full max-[420px]:[&>div]:flex-row max-[420px]:[&>div]:justify-between">
-          {unit !== 'min' && (
+          {weighted && (
             <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />
           )}
           <NumberStepper
-            label={unit === 'reps' ? 'Reps' : unit === 'min' ? 'Minutos' : 'Metros'}
+            label={home ? unitNames[unit] + (home.perSide ? ' por lado' : '') : unit === 'reps' ? 'Reps' : unitNames[unit]}
             value={reps}
             step={1}
             min={1}
@@ -300,6 +307,8 @@ export function ExerciseCard({
           />
         </div>
 
+        {!disabled && !editing && !completed && (unit === 's' || (home && unit === 'min' && reps < 20)) &&
+          <MovementTimer key={doneCount + '-' + reps} seconds={unit === 's' ? reps : reps * 60} onStart={timer.skip} />}
         <div className="flex items-center gap-2">
           <Button
             full
@@ -341,14 +350,14 @@ export function ExerciseCard({
                 onClick={() => setSwapOpen(true)}
                 className="text-[var(--faint)] hover:text-[var(--muted)] cursor-pointer"
               >
-                {COPY.session.busy}
+                {home ? 'Cambiar variante' : COPY.session.busy}
               </button>
             )}
         </div>
 
         {issueOpen && (
           <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface-inset)] p-3 text-xs">
-            {onStep && !disabled && unit !== 'min' && (
+            {onStep && !disabled && weighted && (
               <div className="space-y-1.5">
                 <span className="text-[var(--muted)]">Salto de peso (kg):</span>
                 <div className="flex flex-wrap gap-1.5">
@@ -391,7 +400,7 @@ export function ExerciseCard({
                 </div>
               </div>
               <p className="text-[11px] text-[var(--faint)]">
-                {pain === null ? 'Sin evaluar' : PAIN_HINTS[pain]}
+                {pain === null ? 'Sin evaluar' : home && pain >= 2 ? 'Detente si duele. No fuerces otra repetición.' : PAIN_HINTS[pain]}
               </p>
             </div>
 
@@ -419,6 +428,7 @@ export function ExerciseCard({
       </Card>
 
       <SwapSheet
+        bodyweight={!!home}
         partial={Boolean(doneCount || item.split || item.turnSwap || item.substitutes.every(s => s.inferred))}
         open={swapOpen}
         onClose={() => setSwapOpen(false)}

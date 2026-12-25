@@ -13,6 +13,8 @@ export interface SessionHeaderProps {
 }
 
 export function SessionHeader({ session, doneSets, totalSets, onSelectDay }: SessionHeaderProps) {
+  const home = session.items.length > 0 && session.items.every(i => i.home);
+  const materials = home ? [...new Set(session.items.map(i=>i.home?.material).filter(Boolean))] : [];
   const ratio = totalSets > 0 ? doneSets / totalSets : 0;
 
   return (
@@ -21,7 +23,7 @@ export function SessionHeader({ session, doneSets, totalSets, onSelectDay }: Ses
         <div>
           <p className="text-xs text-[var(--muted)]">
             {COPY.session.week(session.week, session.weeks_total)}
-            {session.goal ? ` · ${GOAL_PROFILES[session.goal].label}` : ''}
+            {home ? ' · En casa' : session.goal ? ` · ${GOAL_PROFILES[session.goal].label}` : ''}
           </p>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--text)]">
             {session.day_label}
@@ -30,6 +32,9 @@ export function SessionHeader({ session, doneSets, totalSets, onSelectDay }: Ses
         <ProgressRing value={ratio} size={50} label={`${doneSets}/${totalSets}`} />
       </div>
 
+      {home && <p className="text-sm text-[var(--text-soft)]">
+        {session.items.length} ejercicios · {materials.join(' · ') || 'Sin equipos'}
+      </p>}
       <div className="flex flex-wrap items-center gap-2">
         {!session.closed && session.status && <StatusPill status={session.status} />}
         {session.is_deload && (

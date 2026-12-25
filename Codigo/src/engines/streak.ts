@@ -34,7 +34,7 @@ export function strongRun(history: Day[] = [], today: string) {
 
 // Solo premiar una marca por encima de la propuesta, nunca la aceptación de los valores precargados.
 export function turnEvidence(items: SessionItemDTO[], ready: boolean) {
-  const strength = items.filter((i) => isStrength(i.ex_id));
+  const strength = items.filter((i) => !i.home && isStrength(i.ex_id));
   const good =
     ready &&
     strength.length > 0 &&

@@ -13,14 +13,18 @@ function pattern(ex: Exercise) {
 export function alternatives(original: string, catalog: Map<string, Exercise>, infer: boolean) {
   const ex = catalog.get(original);
   if (!ex) return [];
-  const declared = new Set([original, ...ex.meta_obj.substitutes]);
+  const home = ex.meta_obj.home;
+  const declared = new Set([original, ...ex.meta_obj.substitutes].filter(id => {
+    const other = catalog.get(id)?.meta_obj.home;
+    return home ? other?.unit === home.unit && !!other.perSide === !!home.perSide : !other;
+  }));
   const options = [...declared].filter(id => catalog.has(id)).map(id => ({id,name:catalog.get(id)!.name}));
-  if (!infer || !isStrength(original)) return options;
+  if (home || !infer || !isStrength(original)) return options;
   const primary = MUSCLE_IDS.filter(m => ex.meta_obj.muscles[m] === 1);
   const kind = pattern(ex);
   const ranked = [];
   for (const candidate of catalog.values()) {
-    if (declared.has(candidate.id) || !isStrength(candidate.id) || candidate.base_ratio <= 0 ||
+    if (candidate.meta_obj.home || declared.has(candidate.id) || !isStrength(candidate.id) || candidate.base_ratio <= 0 ||
         !primary.some(m => candidate.meta_obj.muscles[m] === 1)) continue;
     const score = Number(candidate.is_compound === ex.is_compound) +
       (kind >= 0 && pattern(candidate) === kind ? 2 : 0);

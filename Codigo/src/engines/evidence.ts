@@ -50,7 +50,7 @@ export function validateTrainingEvidence(s: SetLog) {
     s.confirmed !== false &&
     s.confidence_level !== 'estimated' &&
     ((s.source !== 'watch_import' && s.source !== 'watch') || s.confirmed === true) &&
-    known(s.kg) &&
+    !s.homeUnit && known(s.kg) &&
     isStrength(s.ex_id) &&
     s.kg > 0 &&
     s.kg <= 1000 &&
