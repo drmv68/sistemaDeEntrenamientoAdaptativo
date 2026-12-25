@@ -293,6 +293,7 @@ export interface SessionItemDTO {
 }
 
 export interface SessionDTO {
+  familyMessage?: string;
   coach?: import('@/engines/weekReview').RestCoach;
   suggest_restart?: boolean;
   watch_started?: boolean;

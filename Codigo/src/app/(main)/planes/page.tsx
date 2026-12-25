@@ -1,5 +1,5 @@
 'use client';
-import dynamic from 'next/dynamic';
+import {HomeEntry} from '@/ui/features/HomeEntry';
 import { ChevronDown, ChevronUp, Sliders } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
@@ -17,11 +17,11 @@ import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { Button } from '@/ui/primitives/Button';
 import { Skeleton } from '@/ui/primitives/Skeleton';
 
-const HomeGuides = dynamic(() => import('@/ui/features/HomeGuides'));
+
 
 export default function PlanesPage() {
   const ask = useConfirm();
-  const [homeOpen, setHomeOpen] = useState(false);
+
   const { admin } = useAccount();
   const { data, loading, error, refetch: loadPlans } = useApi<PlanCardDTO[]>('/api/plans');
   const plans = data ?? [];
@@ -173,14 +173,7 @@ export default function PlanesPage() {
 
       <Week key={plans.find((p) => p.active)?.id} />
 
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4">
-        <button type="button" aria-expanded={homeOpen} onClick={()=>setHomeOpen(v=>!v)}
-          className="flex w-full items-center justify-between py-4 text-sm font-semibold cursor-pointer">
-          Guías en casa · Yoga, pilates y fuerza
-          {homeOpen ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}
-        </button>
-        {homeOpen && <div className="pb-4"><HomeGuides/></div>}
-      </div>
+      <HomeEntry/>
 
       {admin && archived.length > 0 && (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5 text-sm">

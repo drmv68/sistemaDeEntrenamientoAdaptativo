@@ -1,4 +1,5 @@
 'use client';
+import { HomeEntry } from '@/ui/features/HomeEntry';
 import { writePref } from '@/lib/clientPrefs';
 
 import { CalendarClock, Watch } from 'lucide-react';
@@ -383,13 +384,15 @@ export default function HoyPage() {
     </>
   );
 
+  const family = session.familyMessage ? <HomeEntry message={session.familyMessage}/> : null;
   if (session.coach)
-    return <main className="space-y-4 animate-fade-up">{pendingNotice}<RestCoachCard coach={session.coach}/></main>;
+    return <main className="space-y-4 animate-fade-up">{pendingNotice}{family}<RestCoachCard coach={session.coach}/></main>;
 
   if (session.plan_finished || session.items.length === 0) {
     return (
       <main className="space-y-4 animate-fade-up">
         {pendingNotice}
+        {family ?? <HomeEntry/>}
         <Card className="space-y-3 py-8 text-center">
           <h1 className="font-display text-xl font-semibold text-[var(--text)]">
             {session.plan_finished ? COPY.session.noPlan : COPY.session.restDay}
@@ -405,6 +408,7 @@ export default function HoyPage() {
 
   return (
     <main className="space-y-4 animate-fade-up">
+      {family}
       {session.suggest_restart && !doneSets && !closedInfo && (
         <p className="text-sm text-[var(--muted)]">Tras la pausa, retomamos con calma. También puedes{' '}
           <Link className="underline" href="/planes">reiniciar o elegir otra rutina</Link>.
