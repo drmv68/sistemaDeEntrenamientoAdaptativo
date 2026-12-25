@@ -81,7 +81,10 @@ export function SessionSummary({ session, actions }: { session: SessionDTO; acti
             : 'text-sm text-[var(--text-soft)]'
         }
       >
-        {resultText(data)}
+        {session.items.length && session.items.every(i=>i.home)
+          ? session.retroactive ? 'Sesión en casa guardada en el historial.'
+          : 'Guardamos lo que hiciste por movimiento. Puedes comparar tus marcas en Progreso.'
+          : resultText(data)}
       </p>
       {watchResult(session)}
       {data.records?.map((n) => (

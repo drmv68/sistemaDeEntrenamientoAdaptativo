@@ -1,3 +1,4 @@
+import { compareHome } from './home';
 import { mondayOfWeek } from '@/lib/calendar';
 import { duration } from '@/lib/sessionClock';
 import { belongs } from '@/lib/cycle';
@@ -45,7 +46,8 @@ export function weekReview(logs: SessionLog[], state: UserState, today: string, 
     }
     if (win) break;
   }
-  return { monday, days:new Set(week.map(x=>x.log.session_date)).size, sessions:week.length,
+  const comparisons = compareHome(state.recentTraining,monday,today,catalog);
+  return { ...(comparisons.length ? {comparisons} : {}), monday, days:new Set(week.map(x=>x.log.session_date)).size, sessions:week.length,
     sets:sets.length, exercises:ids.size, minutes, timed, win,
     caution:pending ? (catalog.get(pending)?.name ?? 'Un ejercicio')+' tuvo un cambio de carga poco habitual. Revisa la máquina y el peso antes de repetirlo.' : undefined,
     daily:Array.from({length:7},(_,i)=>week.filter(x=>x.log.session_date===addDays(monday,i)).reduce((n,x)=>n+x.sets.length,0)) };

@@ -66,6 +66,7 @@ export function ExerciseCard({
   const [swapOpen, setSwapOpen] = useState(false);
   const [pain, setPain] = useState<Pain | null>(SET_DEFAULTS.pain);
   const [tech, setTech] = useState<Tech | null>(SET_DEFAULTS.tech);
+  const [effort, report] = useState<SetLog['homeEffort']>(null);
   const [expandedDone, setExpandedDone] = useState(false);
 
   const resetEdit = () => {
@@ -74,6 +75,7 @@ export function ExerciseCard({
     setReps(null);
     setPain(SET_DEFAULTS.pain);
     setTech(SET_DEFAULTS.tech);
+    report(null);
   };
 
   const targetSets = item.prediction.sets;
@@ -108,6 +110,7 @@ export function ExerciseCard({
       reps,
       rir: item.prediction.rir,
       effort_reported: false,
+      ...(home ? {homeEffort:effort} : {}),
       ratings_explicit: true,
       pain,
       tech,
@@ -125,6 +128,7 @@ export function ExerciseCard({
     }
     setPain(SET_DEFAULTS.pain);
     setTech(SET_DEFAULTS.tech);
+    report(null);
     setIssueOpen(false);
   };
 
@@ -268,6 +272,7 @@ export function ExerciseCard({
                 aria-pressed={editing?.id === s.id}
                 onClick={() => {
                   setEditing(s);
+                  report(s.homeEffort ?? null);
                   setKg(s.kg);
                   setReps(s.reps);
                   setPain(hasLegacyDefaults(s) ? null : s.pain);
@@ -307,6 +312,21 @@ export function ExerciseCard({
           />
         </div>
 
+        {home?.mode === 'fuerza' && (!disabled || (correctable && editing)) &&
+          (editing?.set_idx ?? doneCount + 1) === targetSets && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-[var(--muted)]">¿Cómo te fue?</span>
+            {(['easy','hard'] as const).map(value=><button type="button" key={value} aria-pressed={effort===value}
+              onClick={()=>report(effort===value ? null : value)}
+              className="min-h-11 rounded-xl border border-[var(--border)] px-3 aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--accent)]">
+              {value==='easy' ? 'Fácil' : 'Me costó'}
+            </button>)}
+          </div>
+        )}
+        {home && !disabled && !editing && !doneCount && !item.split && item.prediction.swap_to &&
+          item.substitutes.filter(s=>s.id===item.prediction.swap_to).map(sub=>
+            <button key={sub.id} type="button" className="min-h-11 text-sm text-[var(--accent)]"
+              onClick={()=>onSwap(item.ex_id,sub.id,false)}>Probar hoy · {sub.name} →</button>)}
         {!disabled && !editing && !completed && (unit === 's' || (home && unit === 'min' && reps < 20)) &&
           <MovementTimer key={doneCount + '-' + reps} seconds={unit === 's' ? reps : reps * 60} onStart={timer.skip} />}
         <div className="flex items-center gap-2">

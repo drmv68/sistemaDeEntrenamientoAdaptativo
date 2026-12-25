@@ -32,3 +32,37 @@ describe('Sesiones sin carga externa',()=>{
     expect(best([set]).size).toBe(0);
   });
 });
+
+import { homePlan, homeDaily, homeMarks, compareHome } from '../home';
+import type { HomeExercise, UserState } from '@/types/contracts';
+const home: HomeExercise = {unit:'reps',mode:'fuerza',harder:'libre',easier:'ayuda'};
+const squat={...plan,ex_id:'silla',rep_min:8,rep_max:18};
+function day(date:string,count:number,effort:'easy'|'hard'|null,pain:number|null=null,light=false) {
+  const target = {plan:squat,ex_id:'silla',prediction:homeTarget(squat,home), home,
+    done:[1,2].map(set_idx=>({set_idx,homeUnit:'reps',kg:0,reps:count,pain,tech:null,confirmed:true,homeEffort:effort}))} as SessionItemDTO;
+  return {date,key:'lun_am',good:false,easy:[],...homeMarks([target],light)};
+}
+const next=(history:UserState['recentTraining'])=>homePlan(squat,home,'silla','2026-12-24',history,false);
+const a=day('2026-12-14',19,'easy');
+const b=day('2026-12-21',20,'easy');
+it('solo propone cambiar de variante con dos días fáciles por encima de 18',()=>{
+  expect(next([a]).swap_to).toBeUndefined();
+  expect(next([a,a]).swap_to).toBeUndefined();
+  expect(next([a,day(b.date,18,'easy')]).swap_to).toBeUndefined();
+  expect(next([a,b])).toMatchObject({kg:0,sets:2,swap_to:'libre'});
+  expect(next([a,day(b.date,20,null)]).swap_to).toBeUndefined();
+  expect(next([a,day(b.date,20,'easy',null,true)]).swap_to).toBeUndefined();
+});
+it('separa cansancio, molestias, falta de datos y un aumento acotado',()=>{
+  expect(next([day(b.date,12,'hard')])).toMatchObject({reps:8,swap_to:'ayuda'});
+  expect(next([day(b.date,12,'easy',2)]).action).toBe('cut_pain');
+  expect(next([day(b.date,12,null)]).reps).toBe(12);
+  expect(next([day(b.date,12,'easy')]).reps).toBe(13);
+  expect(homeDaily(next([a,b]),squat,true,false).swap_to).toBeUndefined();
+  expect(homeDaily(next([a,b]),squat,true,true).action).toBe('cut_pain');
+});
+it('compara el mismo ejercicio si rota de día y excluye una descarga',()=>{
+  const map=new Map([['silla',{...ex,name:'Silla',id:'silla',meta_obj:{...ex.meta_obj,home}}]]);
+  expect(compareHome([a,{...b,key:'mie_am'}],b.date,'2026-12-24',map)[0]).toContain('19 → 20 reps');
+  expect(compareHome([a,day(b.date,12,null,null,true)],b.date,'2026-12-24',map)).toEqual([]);
+});

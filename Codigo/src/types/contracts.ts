@@ -90,7 +90,7 @@ export interface UserState {
   revision?: string;
   run_id?: string;
   receipts?: string[];
-  recentTraining?: { date: string; key: string; good: boolean; easy: string[] }[];
+  recentTraining?: { date: string; key: string; good: boolean; easy: string[]; home?: Record<string,import('@/engines/home').HomeMark> }[];
   active_plan_id: string | null;
   active_goal?: PlanGoal;
   plan_start_date: string | null;
@@ -190,6 +190,7 @@ export interface Plan {
 
 // ---------- Registros ----------
 export interface SetLog {
+  homeEffort?: 'easy' | 'hard' | null;
   homeUnit?: HomeExercise['unit'];
   ratings_explicit?: boolean;
   confirmed?: boolean;
@@ -284,6 +285,7 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  homeBase?: Prediction;
   home?: HomeExercise;
   split?: 'previous' | 'current';
   interval?: number | null;

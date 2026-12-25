@@ -6,6 +6,7 @@ export const SetSchema = z.object({
   ex_id: z.string().min(1),
   set_idx: z.number().int().min(1).max(20),
   kg: z.number().min(0).max(1000),
+  homeEffort: z.enum(['easy','hard']).nullable().optional(),
   ratings_explicit: z.literal(true).optional(),
   effort_reported: z.boolean().optional(),
   reps: z.number().int().min(1).max(100),

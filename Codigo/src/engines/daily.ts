@@ -1,3 +1,4 @@
+import { homeDaily } from './home';
 import { validPain, validTech } from './evidence';
 import type { CheckIn, Prediction, SessionItemDTO } from '@/types/contracts';
 import { ReadinessEngine } from './ReadinessEngine';
@@ -65,6 +66,7 @@ export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, che
 export function refreshDaily(items: SessionItemDTO[], check: CheckIn) {
   if (items.some((i) => i.done.length)) return items;
   return items.map((i) => {
+    if (i.homeBase) return {...i, prediction:homeDaily(i.homeBase,i.plan,dailyState(check)==='protect' || check.pain > 0,check.pain >= 2)};
     if (!i.basis) return i;
     const prediction = dailyAdjustment(i.basis, check);
     return {

@@ -25,7 +25,7 @@ import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { prescribedEffort } from '@/engines/progression';
 import { optionalAfternoon } from '@/engines/recovery';
 import { weeklySummary } from '@/engines/summary';
-import { homeTarget, unitNames } from '@/engines/home';
+import { homePlan, homeMarks, homeDaily, unitNames } from '@/engines/home';
 import { isStrength } from '@/engines/units';
 import {
   dayLabelFor,
@@ -271,7 +271,7 @@ function buildSessionItems(
         const mem = home ? undefined : user.state_obj.e1rm_map[ex.id];
         const stepKg = home ? 0 : user.state_obj.step_overrides[ex.id] ?? ex.step_kg;
         const goalRir = Math.max(item.rir, GOAL_PROFILES[goal].rir_floor);
-        const baseRes = baseline.compute({
+        const baseRes = home ? { kg:0, source:'home' } : baseline.compute({
           exercise: ex,
           memory: mem,
           target: { reps: item.rep_min, rir: goalRir },
@@ -279,7 +279,7 @@ function buildSessionItems(
         });
         const basePrediction =
           frozen?.prediction ??
-          (home ? homeTarget(item, home) : adaptive.predict(item, mem, baseRes.kg, {
+          (home ? homePlan(item, home, ex.id, date, user.state_obj.recentTraining, isDeload || returning) : adaptive.predict(item, mem, baseRes.kg, {
             scheduled, returning,
             is_deload: isDeload,
             step_kg: stepKg,
@@ -307,7 +307,9 @@ function buildSessionItems(
                   roomForExtra(mem, basePrediction, recent?.get(ex.id)),
               }
             : undefined;
-        const prediction = basis
+        const check = log?.log_obj.reported ? log.log_obj.checkin : undefined;
+        const homeBase = home && !frozen && !previous.length ? basePrediction : undefined;
+        const prediction = homeBase ? homeDaily(homeBase,item,dailyState(check)==='protect' || (!!check && check.pain > 0), !!check && check.pain>=2) : basis
           ? dailyAdjustment(basis, log?.log_obj.reported ? log.log_obj.checkin : undefined)
           : basePrediction;
         const split = previous.length > 0;
@@ -317,7 +319,7 @@ function buildSessionItems(
           ex_id: ex.id,
           original_ex_id: item.ex_id,
           name: ex.name,
-          ...(home ? { home } : {}),
+          ...(home ? { home, homeBase } : {}),
           is_compound: ex.is_compound,
           chip: primaryMuscle(ex),
           interval: medianInterval(mem?.intervals ?? []),
@@ -1586,7 +1588,11 @@ export const sessionService = {
         changes: {
           receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
           plan_pauses: cycleAt(user.state_obj,date).pauses,
-          recentTraining: recordTurn(user.state_obj.recentTraining, { date, key: turn.key, ...evidence }),
+          recentTraining: recordTurn(user.state_obj.recentTraining, {
+            date, key: turn.key, ...evidence,
+            ...homeMarks(targets, isDeloadSession || returning || !!existing.log_obj.retroactive ||
+              (existing.log_obj.reported === true && (dailyState(existing.log_obj.checkin) === 'protect' || existing.log_obj.checkin.pain > 0))),
+          }),
           e1rm_map: nextMap,
           deload_flag: triggerDeload ? true : expiredDeload ? false : user.state_obj.deload_flag,
           deload_until: triggerDeload ? addDays(date, 7) : expiredDeload ? null : user.state_obj.deload_until,
