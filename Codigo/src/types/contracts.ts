@@ -83,6 +83,7 @@ export interface WatchPrefs {
 export interface UserState {
   family_profile_id?: string;
   home_equipment?: string;
+  active_bodyweight?: boolean;
   tutorial_v1?: "done" | "skipped";
   warmup_rev?: number;
   warmup?: import('@/lib/warmup').WarmupPrefs;
@@ -90,7 +91,7 @@ export interface UserState {
   revision?: string;
   run_id?: string;
   receipts?: string[];
-  recentTraining?: { date: string; key: string; good: boolean; easy: string[] }[];
+  recentTraining?: { date: string; key: string; good: boolean; easy: string[]; home?: Record<string,import('@/engines/home').HomeMark> }[];
   active_plan_id: string | null;
   active_goal?: PlanGoal;
   plan_start_date: string | null;
@@ -126,7 +127,20 @@ export interface UserPublic {
 export type UserRow = UserPublic & { pass_hash: string };
 
 // ---------- Ejercicios ----------
+export interface HomeExercise {
+  unit: 'reps' | 's' | 'min' | 'm';
+  mode: 'fuerza' | 'movilidad' | 'yoga' | 'pilates';
+  material?: string;
+  family?: string;
+  level?: number;
+  harder?: string;
+  easier?: string;
+  perSide?: boolean;
+  position?: string;
+}
+
 export interface ExerciseMeta {
+  home?: HomeExercise;
   muscles: Partial<Record<MuscleId, 1 | 0.5>>;
   substitutes: string[];
   simple_tip: string;
@@ -157,6 +171,7 @@ export interface PlanItem {
 }
 
 export interface PlanObj {
+  bodyweight?: boolean;
   archived?: boolean;
   exercises?: Exercise[];
   description: string;
@@ -176,6 +191,8 @@ export interface Plan {
 
 // ---------- Registros ----------
 export interface SetLog {
+  homeEffort?: 'easy' | 'hard' | null;
+  homeUnit?: HomeExercise['unit'];
   ratings_explicit?: boolean;
   confirmed?: boolean;
   revision?: number;
@@ -269,6 +286,8 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  homeBase?: Prediction;
+  home?: HomeExercise;
   split?: 'previous' | 'current';
   interval?: number | null;
   basis?: { base: Prediction; lastKg: number; tech: number | null; limit: number; extraRep?: boolean };

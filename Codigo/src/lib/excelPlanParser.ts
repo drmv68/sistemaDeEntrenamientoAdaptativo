@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { REST_DEFAULT, REST_MIN } from '@/config/constants';
 import { MUSCLE_IDS, MUSCLE_LABEL, isMuscleId } from '@/config/muscles';
 import { VolumeMatrixEngine } from '@/engines';
-import type { Exercise, MuscleId, Plan, PlanItem, Priority, Technique } from '@/types/contracts';
+import type { Exercise, HomeExercise, MuscleId, Plan, PlanItem, Priority, Technique } from '@/types/contracts';
 
 export interface ExcelError {
   sheet: string;
@@ -61,6 +61,13 @@ const TECHNIQUES = new Set<Technique>([
   'drop_set',
   'stretched_partials',
 ]);
+
+const homeColumns = ['tipo_carga','unidad','material','familia','dificultad','progresion_id','regresion_id','por_lado','posicion','modalidad'];
+const units = new Map<string,HomeExercise['unit']>([
+  ['reps','reps'],['repeticiones','reps'],['s','s'],['seg','s'],['segundos','s'],
+  ['min','min'],['minutos','min'],['m','m'],['metros','m'],
+]);
+const modes = z.enum(['fuerza','movilidad','pilates','yoga']);
 
 const MetaRowSchema = z.object({
   clave: z.string().trim().min(1),
@@ -147,6 +154,9 @@ export function parseAndValidateExcel(
     }
   });
 
+  const defaultLoad = metaMap.get('tipo_carga')?.toLowerCase() || 'externa';
+  const bodyweight = defaultLoad === 'corporal';
+  if (!bodyweight && defaultLoad !== 'externa') errors.push({sheet:'META', row:metaLine.get('tipo_carga')!,col:'tipo_carga',msg:'Usa corporal o externa.'});
   const planId = metaMap.get('plan_id') ?? '';
   const title = metaMap.get('titulo') ?? '';
   const description = metaMap.get('descripcion') ?? '';
@@ -229,12 +239,12 @@ export function parseAndValidateExcel(
   for (const key of listed) optional.add(key);
   for (const key of optional) {
     const col = listed.includes(key) ? 'turnos_opcionales' : 'horario';
-    if (!validDayKeys.has(key) || !key.endsWith('_pm')) {
+    if (!validDayKeys.has(key) || !(key.endsWith('_pm') || (bodyweight && key.endsWith('_am')))) {
       errors.push({
         sheet: 'META',
         row: metaLine.get(col) ?? scheduleRow,
         col,
-        msg: 'El turno opcional "' + key + '" debe existir en horario y terminar en _pm.',
+        msg: 'El turno opcional "' + key + '" debe existir en horario y terminar en ' + (bodyweight ? '_am o _pm.' : '_pm.'),
       });
     }
   }
@@ -252,6 +262,7 @@ export function parseAndValidateExcel(
   const exercises: Exercise[] = [];
   const localExMap = new Map<string, Exercise>(knownExercises);
 
+  const lines = new Map<string,number>();
   exRows.forEach((raw, idx) => {
     const rowNum = Number(raw.__rowNum__ ?? idx + 1) + 1;
     const id = str(raw.ex_id);
@@ -313,13 +324,49 @@ export function parseAndValidateExcel(
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const report = (col:string,msg:string) => errors.push({sheet:'EJERCICIOS',row:rowNum,col,msg});
+    const load = str(raw.tipo_carga).toLowerCase() || defaultLoad;
+    let home: HomeExercise | undefined;
+    if (load === 'corporal') {
+      if (id.length>100) report('ex_id','Usa hasta 100 caracteres para el identificador.');
+      for (const col of ['material','familia','posicion','media_busqueda']) {
+        if (str(raw[col]).length>80) report(col,'Usa hasta 80 caracteres.');
+      }
+      const unit = units.get(str(raw.unidad).toLowerCase() || 'reps');
+      const mode = modes.safeParse(str(raw.modalidad).toLowerCase() || 'fuerza');
+      const side = str(raw.por_lado).toUpperCase();
+      if (!unit) report('unidad','Usa reps, s, min o m.');
+      if (!mode.success) report('modalidad','Elige fuerza, movilidad, yoga o pilates.');
+      if (side && !['SI','SÍ','NO'].includes(side)) report('por_lado','Indica SI o NO.');
+      for (const col of ['salto_kg','ratio_base']) {
+        if (str(raw[col]) && num(raw[col])!==0) report(col,'Deja el campo vacío para peso corporal.');
+      }
+      if (knownExercises.has(id) || ['cardio_zona2','caminata_granjero'].includes(id))
+        report('ex_id','Usa un identificador propio para esta variante sin carga, por ejemplo casa_silla.');
+      const level = num(raw.dificultad);
+      if (str(raw.dificultad) && (!Number.isInteger(level) || level < 1 || level > 99))
+        report('dificultad','Indica un nivel entero de 1 a 99.');
+      const material = str(raw.material), family = str(raw.familia), position = str(raw.posicion);
+      const harder = str(raw.progresion_id), easier = str(raw.regresion_id);
+      home = { unit:unit ?? 'reps', mode:mode.success ? mode.data : 'fuerza',
+        ...(side.startsWith('S') ? {perSide:true} : {}),
+        ...(material ? {material} : {}), ...(position ? {position} : {}),
+        ...(family ? {family} : {}), ...(Number.isInteger(level) ? {level} : {}),
+        ...(harder ? {harder} : {}), ...(easier ? {easier} : {}),
+      };
+      for (const variant of [easier,harder]) if (variant && !substitutes.includes(variant)) substitutes.push(variant);
+    } else if (load!=='externa' || bodyweight || homeColumns.slice(1).some(k=>str(raw[k]))) {
+      report('tipo_carga','Para usar las opciones de casa, indica corporal en tipo_carga.');
+    }
+    lines.set(id,rowNum);
     const ex: Exercise = {
       id,
       name,
-      step_kg,
+      step_kg: home ? 0 : step_kg,
       is_compound,
-      base_ratio,
+      base_ratio: home ? 0 : base_ratio,
       meta_obj: {
+        ...(home ? {home} : {}),
         muscles,
         substitutes,
         simple_tip: str(raw.guia_simple) || 'Mantén técnica controlada y rango completo.',
@@ -330,6 +377,24 @@ export function parseAndValidateExcel(
     exercises.push(ex);
     localExMap.set(ex.id, ex);
   });
+
+  for (const ex of exercises) {
+    const home = ex.meta_obj.home;
+    for (const id of ex.meta_obj.substitutes) {
+      const other = localExMap.get(id)?.meta_obj.home;
+      if (!home && !other) continue;
+      const up = home?.harder === id, down = home?.easier === id;
+      const col = up ? 'progresion_id' : down ? 'regresion_id' : 'sustitutos';
+      const report = (msg:string) => errors.push({sheet:'EJERCICIOS',row:lines.get(ex.id)!,col,msg});
+      if (!home || !other || id === ex.id || other.unit !== home.unit ||
+          !!other.perSide !== !!home.perSide || other.mode !== home.mode) {
+        report('Revisa «'+id+'». Debe ser otra variante corporal con igual unidad, modalidad y uso por lado.');
+      } else if ((up || down) && (!home.family || home.family !== other.family || !home.level || !other.level ||
+          (up && other.level <= home.level) || (down && other.level >= home.level))) {
+        report('Usa la misma familia y asigna dificultad mayor al avanzar o menor al simplificar.');
+      }
+    }
+  }
 
   // 3) RUTINA
   const rutRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets['RUTINA']!, { defval: '' });
@@ -366,11 +431,13 @@ export function parseAndValidateExcel(
       return;
     }
 
+    const home = localExMap.get(exId)?.meta_obj.home;
+    if (bodyweight && !home) errors.push({sheet:'RUTINA',row:rowNum,col:'ex_id',msg:'Define este ejercicio sin kilos en EJERCICIOS.'});
     const order = num(raw.orden);
     const sets = num(raw.series);
     const repMin = num(raw.reps_min);
     const repMax = num(raw.reps_max);
-    const rir = num(raw.rir);
+    const rir = home && !str(raw.rir) ? 3 : num(raw.rir);
     const restS = num(raw.descanso_seg);
     const techRaw = (str(raw.tecnica) || 'normal') as Technique;
 
@@ -409,6 +476,9 @@ export function parseAndValidateExcel(
     } else if (restS < REST_MIN) {
       warnings.push(`RUTINA fila ${rowNum}: descanso < ${REST_MIN} s puede reducir hipertrofia.`);
     }
+    if (home && (!Number.isInteger(order) || order < 1))
+      errors.push({sheet:'RUTINA',row:rowNum,col:'orden',msg:'Indica la posición con un entero desde 1.'});
+    if (home && techRaw !== 'normal') errors.push({sheet:'RUTINA',row:rowNum,col:'tecnica',msg:'En casa usa normal.'});
     if (!TECHNIQUES.has(techRaw)) {
       errors.push({ sheet: 'RUTINA', row: rowNum, col: 'tecnica', msg: `Técnica "${techRaw}" no válida.` });
     }
@@ -428,6 +498,8 @@ export function parseAndValidateExcel(
     for (const w of weekList) {
       const wk = String(w);
       weeks[wk] = weeks[wk] ?? {};
+      if (home && weeks[wk]![dayKey]?.some(entry=>entry.ex_id === exId))
+        errors.push({sheet:'RUTINA',row:rowNum,col:'ex_id',msg:'El movimiento ya aparece en el turno. Agrupa sus series en una fila.'});
       weeks[wk]![dayKey] = [...(weeks[wk]![dayKey] ?? []), item];
     }
   });
@@ -460,6 +532,7 @@ export function parseAndValidateExcel(
     weeks_total: weeksTotal,
     plan_obj: {
       description,
+      ...(bodyweight ? {bodyweight:true} : {}),
       deload_weeks: deloadWeeks,
       priority,
       schedule,
@@ -503,6 +576,7 @@ export function templateSpec() {
           ['prioridades', 'triceps:1, delt_lat:1, cuadriceps:3'],
           ['horario', '1:lun_am|1:lun_pm|2:mar|3:mie|4:jue_am|4:jue_pm|5:vie|6:sab'],
           ['turnos_opcionales', 'jue_pm'],
+          ['tipo_carga','externa o corporal'],
         ],
       },
       {
@@ -519,6 +593,7 @@ export function templateSpec() {
           'guia_simple',
           'ciencia_tecnica',
           'media_busqueda',
+          ...homeColumns,
         ],
       },
       {
@@ -543,7 +618,8 @@ export function templateSpec() {
   };
 }
 
-export function templateWorkbook(): Buffer {
+export function templateWorkbook(home = false): Buffer {
+  if (home) return homeTemplate();
   const wb = XLSX.utils.book_new();
   const meta = XLSX.utils.aoa_to_sheet([
     ['clave', 'valor'],
@@ -569,6 +645,7 @@ export function templateWorkbook(): Buffer {
       'guia_simple',
       'ciencia_tecnica',
       'media_busqueda',
+      ...homeColumns,
     ],
     [
       'press_inclinado_30',
@@ -621,4 +698,42 @@ export function templateWorkbook(): Buffer {
   XLSX.utils.book_append_sheet(wb, ejercicios, 'EJERCICIOS');
   XLSX.utils.book_append_sheet(wb, rutina, 'RUTINA');
   return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+}
+
+// Ejemplo de formato, sin datos de personas y sin publicar en el banco.
+function homeTemplate(): Buffer {
+  const wb = XLSX.utils.book_new();
+  const columns = templateSpec().sheets;
+  function append(index:number, rows:(string|number)[][], widths:number[]) {
+    const {name,columns:headers} = columns[index]!;
+    const sheet = XLSX.utils.aoa_to_sheet([headers,...rows]);
+    sheet['!cols'] = widths.map(wch=>({wch}));
+    sheet['!autofilter'] = {ref:sheet['!ref']!};
+    if (index===2) for (let i=2;i<=rows.length+1;i++) {
+      for (const col of ['A','J']) if (sheet[col+i]) sheet[col+i]!.z='@';
+    }
+    XLSX.utils.book_append_sheet(wb,sheet,name);
+  }
+  append(0,[
+    ['plan_id','ejemplo_casa'],['titulo','Ejemplo de peso corporal'],
+    ['descripcion','Plantilla de prueba para aprender a importar ejercicios sin kilos.'],
+    ['semanas_totales',2],['tipo_carga','corporal'],['prioridades','cuadriceps:1,core:2'],
+    ['horario','1:lun_am|6:sab_am?'],
+  ],[24,85]);
+  append(1,[
+    ['casa_silla','Sentarse y levantarse de una silla','SI','','','cuadriceps','gluteo,core','',
+      'Con ambos pies en el suelo, inclínate un poco hacia delante, ponte de pie y vuelve a sentarte despacio.',
+      'Usa una silla sin ruedas que no se deslice.','chair squat','corporal','reps','Silla estable','sentadilla',1,'casa_libre','','NO','de_pie','fuerza'],
+    ['casa_libre','Sentadilla sin silla','SI','','','cuadriceps','gluteo,core','',
+      'Lleva la cadera hacia atrás como si fueras a sentarte y vuelve a subir.',
+      'Mantén los pies apoyados.','bodyweight squat','corporal','reps','','sentadilla',2,'','casa_silla','NO','de_pie','fuerza'],
+    ['casa_plancha','Mantener el cuerpo recto sobre antebrazos y rodillas','NO','','','core','','',
+      'Apoya los antebrazos y las rodillas en el suelo. Mantén hombros, cadera y rodillas en línea.',
+      'Respira sin contener el aire.','knee plank','corporal','s','Suelo','plancha',1,'','','NO','suelo','pilates'],
+  ],[22,55,14,12,14,22,25,24,110,64,26,16,13,20,17,16,22,22,13,15,16]);
+  append(2,[
+    ['1-2','lun_am',1,'casa_silla',2,8,12,3,75,'3-1-1-0','normal'],
+    ['1-2','sab_am',1,'casa_plancha',1,10,15,'',60,'','normal'],
+  ],[14,16,10,20,10,13,13,10,18,16,15]);
+  return XLSX.write(wb,{type:'buffer',bookType:'xlsx'}) as Buffer;
 }

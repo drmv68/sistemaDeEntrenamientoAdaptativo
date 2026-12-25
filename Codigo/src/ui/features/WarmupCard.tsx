@@ -15,6 +15,7 @@ import type { Warmup, WarmupItem } from '@/lib/warmup';
 const cfgKey = (accountId: string, dayKey: string) => `gym.warmup.cfg:${accountId}:${dayKey}`;
 export interface WarmupCardProps {
   warmup?: Warmup;
+  home?: boolean;
   onChange: (patch: Warmup) => void;
   run?: string;
   date: string;
@@ -25,6 +26,7 @@ export interface WarmupCardProps {
 
 export function WarmupCard({
   warmup,
+  home,
   onChange,
   run,
   date,
@@ -81,11 +83,18 @@ export function WarmupCard({
     setDismissedToday(true);
     setSheetOpen(false);
     dismissWarmup(id, date, (run ?? '') + ':' + dayKey);
-    onChange({ state, ...(!warmup?.items && Array.isArray(legacy) ? { items } : {}) });
+    onChange({ state, ...(!home && !warmup?.items && Array.isArray(legacy) ? { items } : {}) });
   };
 
   // Se oculta automáticamente hoy si ya se omitió/completó O si inició la rutina (doneSets >= 1).
   // Al día siguiente (nueva fecha), vuelve a mostrarse limpio.
+  if (home) return disabled || dismissedToday || doneSets > 0 ? null : (
+    <Card className="flex items-center gap-3">
+      <p className="flex-1 text-sm">Marcha suave en el sitio y mueve los brazos. ¡Fuera pereza!</p>
+      <button type="button" className="min-h-11 text-sm text-[var(--accent)]" onClick={()=>dismissForToday('done')}>✓ Listo</button>
+      <button type="button" className="min-h-11 text-xs text-[var(--muted)]" onClick={()=>dismissForToday('skipped')}>Omitir</button>
+    </Card>
+  );
   const visibleCard = !disabled && !dismissedToday && doneSets === 0;
   const totalWarmupSets = items.reduce((sum, it) => sum + it.sets, 0);
   const filteredCatalog = (items.length >= 20 ? [] : (catalog ?? [])).filter(

@@ -53,6 +53,7 @@ export class BaselineEngine extends BaseEngine<BaselineConfig, BaselineInput, Ba
   }
 
   compute({ exercise, memory, target, stepOverride }: BaselineInput): BaselineOutput {
+    if (exercise.meta_obj.home) return { kg: 0, source: 'estimate' };
     const step = stepOverride ?? exercise.step_kg;
     if (memory && memory.ewma > 0) {
       const raw = loadFor(memory.ewma, target.reps, target.rir);

@@ -19,6 +19,7 @@ export function RestCoachCard({coach}:{coach:RestCoach}) {
           </div>)}
         </div>
         {r.timed>0 && <p className="text-xs text-[var(--muted)]">≈ {r.minutes} min en {r.timed} de {r.sessions} sesiones con horario registrado.</p>}
+        {r.comparisons?.[0] && <p className="text-sm">Serie más corta frente a la semana pasada · {r.comparisons[0]}</p>}
         {r.win && <p className="text-sm">{r.win}</p>}
         {r.caution && <p className="text-sm text-[var(--gold)]">{r.caution}</p>}
       </> : <p className="text-sm">Al cerrar tu primera sesión de la semana verás aquí tus series y tu avance.</p>}

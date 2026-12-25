@@ -16,15 +16,31 @@ HOJA "EJERCICIOS" (una fila por ejercicio)
   ex_id | nombre | compuesto (SI/NO) | salto_kg (1.25/2.5/5) | ratio_base (opcional, num)
   | musculo_primario | musculos_secundarios (comas) | sustitutos (ex_id con comas)
   | guia_simple (1 frase) | ciencia_tecnica (texto corto) | media_busqueda (nombre en ingles, opcional)
-  Musculos validos: ids de src/config/muscles.ts. Si ex_id ya existe en BD, se actualiza (upsert).
+  Musculos validos: ids de src/config/muscles.ts. Cada plan conserva su propia versión del catálogo.
 
 HOJA "RUTINA" (una fila por ejercicio por dia por semana)
   semana | dia_turno | orden | ex_id | series | reps_min | reps_max | rir | descanso_seg | tempo | tecnica
   tecnica: normal | myo_reps | rest_pause | cluster | drop_set | stretched_partials (vacio = normal)
-  tempo: "3-1-1-0" o vacio. rir: 0..4. Atajo: semana "1-3" = repetir la fila en semanas 1,2,3.
+  tempo: "3-1-1-0" o vacio. rir: 0..5. Atajo: semana "1-3" = repetir la fila en semanas 1,2,3.
 
 VALIDACIONES (errores con hoja/fila/columna, en español simple):
   - ex_id de RUTINA debe existir en EJERCICIOS o en BD. dia_turno debe existir en horario.
   - reps_min <= reps_max; series 1..8; descanso_seg >= 45 (aviso si < 60).
   - Aviso (no error) si un musculo supera el tope de volumen fraccional de su prioridad en alguna semana.
   - Toda semana 1..semanas_totales debe tener al menos 1 fila.
+
+PESO CORPORAL (plantilla de ejemplo en Planes → Importar → Plantilla de peso corporal)
+  META: tipo_carga = corporal. Permite 6:sab_am? como turno opcional. En RUTINA escribe sab_am.
+  En planes mixtos omite esa clave y usa tipo_carga = corporal solo en las filas sin carga.
+  EJERCICIOS añade 10 columnas opcionales tras media_busqueda, sin mover las once anteriores:
+  tipo_carga | unidad | material | familia | dificultad | progresion_id | regresion_id | por_lado | posicion | modalidad
+  Usa identificadores propios (ej. casa_silla). Deja vacíos salto_kg y ratio_base.
+  unidad = reps (por defecto), s, min o m. modalidad = fuerza (por defecto), movilidad, yoga o pilates.
+  por_lado = SI o NO. Anota la cantidad de un lado y confirma tras hacer ambos.
+  material y posicion son textos cortos. El orden de RUTINA se respeta tal cual.
+  Las variantes de progresión y regresión necesitan misma familia, unidad, modalidad y uso por lado,
+  y un nivel de dificultad entero de 1 a 99, mayor al avanzar y menor al simplificar.
+  Una variante se registra en EJERCICIOS, no hace falta programarla en RUTINA.
+  media_busqueda es una clave en inglés, por ejemplo chair squat, knee push up o knee plank.
+  RUTINA: reps_min y reps_max representan cantidades de 1 a 100 de la unidad escogida.
+  Usa tecnica normal. En casa puedes omitir rir (por defecto 3). Solo se muestra para fuerza por repeticiones.

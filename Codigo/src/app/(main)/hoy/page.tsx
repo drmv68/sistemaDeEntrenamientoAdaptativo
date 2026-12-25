@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
 import { refreshDaily } from '@/engines/daily';
-import { restStep, SET_SECONDS } from '@/engines/pacing';
+import { restStep, movementSeconds } from '@/engines/pacing';
 import { ReadinessEngine } from '@/engines';
 import { api } from '@/lib/apiClient';
 import { celebrate } from '@/lib/confetti';
@@ -230,11 +230,11 @@ export default function HoyPage() {
   const handleSwap = async (fromId: string, toId: string, permanent: boolean) => {
     const target = session.items.find((it) => it.ex_id === fromId);
     if (!navigator.onLine) {
-      setActionError('Necesitas conexión para cambiar de máquina.');
+      setActionError('Necesitas conexión para cambiar de ejercicio.');
       return;
     }
     if (pendingCount()) {
-      setActionError('Espera a que se guarden las series antes de cambiar de máquina.');
+      setActionError('Espera a que se guarden las series antes de cambiar de ejercicio.');
       return;
     }
     if (target?.done.length || target?.split || (target?.turnSwap && target.plan.technique === "normal") ||
@@ -435,7 +435,7 @@ export default function HoyPage() {
                 (t, it) =>
                   t +
                   Math.max(0, it.prediction.sets - it.done.length) *
-                    (SET_SECONDS + restStep(it, session.checkin).seconds),
+                    (movementSeconds(it) + restStep(it, session.checkin).seconds),
                 0,
               ) / 60,
             )}{' '}
@@ -483,6 +483,7 @@ export default function HoyPage() {
       <WarmupCard
         key={session.run_id + ':' + session.day_key}
         run={session.run_id}
+        home={session.items.every(i=>i.home)}
         warmup={session.warmup}
         onChange={(change) => {
           mutate((prev) => (prev ? { ...prev, warmup: { ...prev.warmup, ...change } } : prev));

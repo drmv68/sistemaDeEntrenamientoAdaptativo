@@ -167,10 +167,13 @@ export const planService = {
     parsed.plan.id = version;
     parsed.plan.title += ' · ' + hash.slice(0, 5);
     parsed.plan.plan_obj.exercises = parsed.exercises;
-    if (parsed.exercises.length) {
+    // La tabla de cargas externas exige valores positivos. Las variantes corporales
+    // pertenecen al catálogo de la versión, que ya se guarda en plan_obj.exercises.
+    const weighted = parsed.exercises.filter(ex => !ex.meta_obj.home);
+    if (weighted.length) {
       const { error } = await db
         .from('exercises')
-        .upsert(parsed.exercises, { onConflict: 'id', ignoreDuplicates: true });
+        .upsert(weighted, { onConflict: 'id', ignoreDuplicates: true });
       if (error) throw error;
       userRepo.invalidateExerciseCache();
     }
@@ -222,6 +225,7 @@ export const planService = {
       temporary: undefined,
       custom_swaps: {},
       active_plan_id: plan.id,
+      active_bodyweight: !!plan.plan_obj.bodyweight,
       plan_start_date: start,
       plan_pauses: [],
       deload_flag: false,
@@ -453,6 +457,7 @@ export const planService = {
     const [plan, base] = await Promise.all([active ? this.getPlan(active) : null, userRepo.getExercises()]);
     const exercise = catalog(plan, base).get(exId);
     if (!exercise) throw new AppError('exercise', 'Ejercicio desconocido.');
+    if (exercise.meta_obj?.home) throw new AppError('calibration', 'Este ejercicio se practica sin kilos.');
     const reference = Math.max(user.weight_kg * exercise.base_ratio, user.state_obj.e1rm_map[exId]?.last_kg ?? 0);
     if (!validCalibration(kg, reps, rir, reference))
       throw new AppError('calibration', 'Revisa el peso en kilos y las repeticiones. No cambiamos tu marca.');

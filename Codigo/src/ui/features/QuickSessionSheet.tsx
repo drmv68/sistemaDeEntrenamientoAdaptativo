@@ -1,4 +1,5 @@
 'use client';
+import { unitNames } from '@/engines/home';
 import { ArrowLeftRight, CheckCircle2, Smartphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/apiClient';
@@ -125,8 +126,7 @@ export function QuickSessionSheet({ open, session, onClose, onDone, onMoved }: Q
               <div className="space-y-0.5">
                 <p className="text-sm font-semibold text-[var(--text)]">Ya entrené (sin celular)</p>
                 <p className="text-xs leading-relaxed text-[var(--muted)]">
-                  Guarda tu sesión en 1 toque o ajusta algún peso clave. Cuenta para tu racha. La app solo usa
-                  pesos confirmados para aprender.
+                  Guarda la sesión o corrige lo que hiciste. Cuenta para tu racha.
                 </p>
               </div>
             </button>
@@ -218,7 +218,7 @@ export function QuickSessionSheet({ open, session, onClose, onDone, onMoved }: Q
                       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
                   }`}
                 >
-                  Ajustar pesos clave
+                  Ajustar lo que hice
                 </button>
               </div>
             )}
@@ -234,15 +234,15 @@ export function QuickSessionSheet({ open, session, onClose, onDone, onMoved }: Q
                     >
                       <p className="text-xs font-semibold text-[var(--text)]">{it.name}</p>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <NumberStepper
+                        {!it.home && <NumberStepper
                           label="Peso"
                           value={cur.kg}
                           step={it.step_kg}
                           unit="kg"
                           onChange={(kg) => setEdits((prev) => ({ ...prev, [it.ex_id]: { ...cur, kg } }))}
-                        />
+                        />}
                         <NumberStepper
-                          label="Reps"
+                          label={it.home ? unitNames[it.home.unit] + (it.home.perSide ? ' por lado' : '') : 'Reps'}
                           value={cur.reps}
                           step={1}
                           min={1}

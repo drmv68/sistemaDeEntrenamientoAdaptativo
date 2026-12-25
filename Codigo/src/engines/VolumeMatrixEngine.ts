@@ -47,6 +47,7 @@ export class VolumeMatrixEngine extends BaseEngine<
     const key = '__matrix__';
     const map = new Map<string, SparseEntry[]>();
     for (const ex of this.cfg.exercises) {
+      if (ex.meta_obj.home && ex.meta_obj.home.mode !== 'fuerza') continue;
       const entries: SparseEntry[] = [];
       for (const [m, w] of Object.entries(ex.meta_obj.muscles) as [MuscleId, 1 | 0.5 | undefined][]) {
         if (w === 1 || w === 0.5) entries.push([m, w]);

@@ -7,19 +7,20 @@ import { Button } from '@/ui/primitives/Button';
 export interface SwapSheetProps {
   open: boolean;
   partial?: boolean;
+  bodyweight?: boolean;
   onClose: () => void;
   exerciseName: string;
   substitutes: { id: string; name: string; inferred?: boolean }[];
   onSwap: (toExId: string, permanent: boolean) => void;
 }
 
-export function SwapSheet({ partial, open, onClose, exerciseName, substitutes, onSwap }: SwapSheetProps) {
+export function SwapSheet({ bodyweight, partial, open, onClose, exerciseName, substitutes, onSwap }: SwapSheetProps) {
   const [permanent, setPermanent] = useState(false);
   return (
     <BottomSheet open={open} onClose={onClose} title={`Cambiar ${exerciseName}`}>
       <div className="space-y-3">
         <p className="text-xs text-[var(--muted)]">
-          {COPY.session.busy}: elige una alternativa y comprueba el peso al cambiar.
+          {bodyweight ? 'Elige una variante que puedas hacer con control.' : COPY.session.busy + ' · Elige una alternativa y comprueba el peso al cambiar.'}
         </p>
         {partial ? (
           <p className="text-xs text-[var(--accent)]">

@@ -1,7 +1,7 @@
 import { familyProfile } from '@/lib/familyProfile';
 import { messageCalendar } from './messages';
 import { weekReview, type RestCoach } from '@/engines/weekReview';
-import { SET_SECONDS, restStep } from '@/engines/pacing';
+import { movementSeconds, restStep } from '@/engines/pacing';
 import { alternatives } from '@/engines/substitution';
 import { cycleAt, currentOverride } from '@/engines/returnPlan';
 import 'server-only';
@@ -25,6 +25,7 @@ import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { prescribedEffort } from '@/engines/progression';
 import { optionalAfternoon } from '@/engines/recovery';
 import { weeklySummary } from '@/engines/summary';
+import { homePlan, homeMarks, homeDaily, unitNames } from '@/engines/home';
 import { isStrength } from '@/engines/units';
 import {
   dayLabelFor,
@@ -266,10 +267,11 @@ function buildSessionItems(
         const frozen =
           part ?? (done.length && (!saved?.effective_id || saved.effective_id === ex.id) ? saved : undefined);
         const item = frozen?.plan ?? previous[0]?.plan ?? applied.effective;
-        const mem = user.state_obj.e1rm_map[ex.id];
-        const stepKg = user.state_obj.step_overrides[ex.id] ?? ex.step_kg;
+        const home = ex.meta_obj.home;
+        const mem = home ? undefined : user.state_obj.e1rm_map[ex.id];
+        const stepKg = home ? 0 : user.state_obj.step_overrides[ex.id] ?? ex.step_kg;
         const goalRir = Math.max(item.rir, GOAL_PROFILES[goal].rir_floor);
-        const baseRes = baseline.compute({
+        const baseRes = home ? { kg:0, source:'home' } : baseline.compute({
           exercise: ex,
           memory: mem,
           target: { reps: item.rep_min, rir: goalRir },
@@ -277,12 +279,12 @@ function buildSessionItems(
         });
         const basePrediction =
           frozen?.prediction ??
-          adaptive.predict(item, mem, baseRes.kg, {
+          (home ? homePlan(item, home, ex.id, date, user.state_obj.recentTraining, isDeload || returning) : adaptive.predict(item, mem, baseRes.kg, {
             scheduled, returning,
             is_deload: isDeload,
             step_kg: stepKg,
             substitutes: ex.meta_obj.substitutes,
-          });
+          }));
 
         if (!frozen && baseRes.source === 'transfer' && basePrediction.action === 'new')
           basePrediction.reason_simple =
@@ -305,7 +307,9 @@ function buildSessionItems(
                   roomForExtra(mem, basePrediction, recent?.get(ex.id)),
               }
             : undefined;
-        const prediction = basis
+        const check = log?.log_obj.reported ? log.log_obj.checkin : undefined;
+        const homeBase = home && !frozen && !previous.length ? basePrediction : undefined;
+        const prediction = homeBase ? homeDaily(homeBase,item,dailyState(check)==='protect' || (!!check && check.pain > 0), !!check && check.pain>=2) : basis
           ? dailyAdjustment(basis, log?.log_obj.reported ? log.log_obj.checkin : undefined)
           : basePrediction;
         const split = previous.length > 0;
@@ -315,6 +319,7 @@ function buildSessionItems(
           ex_id: ex.id,
           original_ex_id: item.ex_id,
           name: ex.name,
+          ...(home ? { home, homeBase } : {}),
           is_compound: ex.is_compound,
           chip: primaryMuscle(ex),
           interval: medianInterval(mem?.intervals ?? []),
@@ -327,7 +332,8 @@ function buildSessionItems(
             ...(ex.meta_obj.media_query ? { media_query: ex.meta_obj.media_query } : {}),
           },
           layer2: {
-            ...PlainLanguageAdapter.layer2({ ...item, rir: prediction.rir }, ex, mem),
+            ...(home ? {tech: item.tempo ? PlainLanguageAdapter.tempo(item.tempo) : unitNames[home.unit],
+              science: ex.meta_obj.tech_science} : PlainLanguageAdapter.layer2({ ...item, rir: prediction.rir }, ex, mem)),
             e1rm: mem?.e1rm ?? null,
           },
           turnSwap: Boolean(log?.log_obj.swaps[orig]),
@@ -459,7 +465,7 @@ export const sessionService = {
           coach.next = {date:day,label:dayLabelFor(day,t.key,t.slot,t.merged),
             exercises:items.map(i=>i.name),
             optional:optionalAfternoon(plan,turns.map(turn=>turn.key))===t.key,
-            minutes:Math.ceil(items.reduce((n,i)=>n+i.prediction.sets*(SET_SECONDS+restStep(i).seconds),0)/60),
+            minutes:Math.ceil(items.reduce((n,i)=>n+i.prediction.sets*(movementSeconds(i)+restStep(i).seconds),0)/60),
             focus:pick ? pick.name+' · '+pick.prediction.reason_simple : 'Sigue el ritmo previsto en tu plan.'};
           break;
         }
@@ -503,7 +509,8 @@ export const sessionService = {
     const isDeload = plan.plan_obj.deload_weeks.includes(week) || autoDeload;
 
     const items = buildSessionItems(user, plan, week, turn, date, isDeload, log, exercises, overrides, goal);
-    const optional_pm = optionalAfternoon(plan, siblingDays);
+    const optional = optionalAfternoon(plan, siblingDays);
+    const optional_pm = optional?.endsWith('_pm') ? optional : undefined;
     const morning =
       optional_pm === dayKey
         ? logs.find(
@@ -529,7 +536,8 @@ export const sessionService = {
       watch_state: user.state_obj.revision ?? '',
       sync_rev: 1 + (log?.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0),
       deleted_ids: log?.log_obj.deleted_ids,
-      day_label: dayLabelFor(date, dayKey, turn.slot, turn.merged),
+      day_label: dayLabelFor(date, dayKey, turn.slot, turn.merged) +
+        (plan.plan_obj.optional_turns?.includes(dayKey) ? ' · Opcional' : ''),
       sibling_days: siblingDays,
       is_deload: isDeload,
       goal,
@@ -721,7 +729,7 @@ export const sessionService = {
     for (const set of sets) {
       const item = items.find((i) => i.ex_id === set.ex_id);
       set.set_idx = (counts.get(set.ex_id) ?? 0) + 1;
-      if (!item || !isStrength(item.ex_id) || set.set_idx > item.prediction.sets)
+      if (!item || item.home || !isStrength(item.ex_id) || set.set_idx > item.prediction.sets)
         throw new AppError('fit_slot', 'Revisa el ejercicio y el número de series.', 409);
       counts.set(set.ex_id, set.set_idx);
       set.rir = item.prediction.rir;
@@ -808,6 +816,10 @@ export const sessionService = {
     const existing = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
     );
+    const home = plan.plan_obj.exercises?.find(ex => ex.id === input.set.ex_id)?.meta_obj.home;
+    if (home && (input.set.kg !== 0 || following.some(s => s.kg !== 0)))
+      throw new AppError('home_weight', 'Este movimiento se registra sin peso adicional.', 400);
+    if (home) input = { ...input, set: { ...input.set, homeUnit: home.unit } };
     const marker = watchChange(input.watch, user, existing);
     const prevSets = existing?.log_obj.sets ?? [];
     const original = prevSets.find((s) => s.id === input.set.id);
@@ -900,7 +912,7 @@ export const sessionService = {
         )
       )
         throw new AppError('batch_changed', 'Revisa las series guardadas.', 409);
-      nextSets.push(prescribedEffort({ ...entry, revision: 1, confirmed: true }, item.prediction.rir));
+      nextSets.push(prescribedEffort({ ...entry, ...(home ? {homeUnit: home.unit} : {}), revision: 1, confirmed: true }, item.prediction.rir));
     }
     nextSets.sort((a, b) => a.set_idx - b.set_idx);
 
@@ -1131,12 +1143,14 @@ export const sessionService = {
       for (const item of items) {
         swaps[item.original_ex_id] = item.ex_id;
         const adj = adjMap.get(item.ex_id);
+        if (item.home && adj?.kg) throw new AppError('home_weight', 'Registra el movimiento sin kilos.', 400);
         const kg = adj ? adj.kg : item.prediction.kg;
         const reps = adj ? adj.reps : item.prediction.reps;
         const exSets: SetLog[] = [];
         for (let idx = 1; idx <= item.prediction.sets; idx++) {
           const s: SetLog = {
             id: crypto.randomUUID(),
+            ...(item.home ? {homeUnit:item.home.unit} : {}),
             confirmed: Boolean(adj),
             ex_id: item.ex_id,
             set_idx: idx,
@@ -1157,7 +1171,7 @@ export const sessionService = {
         if (
           adj &&
           !isDeload &&
-          isStrength(item.ex_id) &&
+          !item.home && isStrength(item.ex_id) &&
           kg > 0 &&
           (!nextMap[item.ex_id] || nextMap[item.ex_id]!.updated < date)
         ) {
@@ -1416,7 +1430,7 @@ export const sessionService = {
         }
 
       for (const [exId, rawSets] of byEx.entries()) {
-        if (!isStrength(exId)) continue;
+        if (exCatalog.get(exId)?.meta_obj.home || !isStrength(exId)) continue;
         const sets = rawSets.filter(validateTrainingEvidence);
         const partial = sets.length !== rawSets.length;
         const painSignals = rawSets.filter(s=>s.confirmed !== false && s.confidence_level !== 'estimated')
@@ -1574,7 +1588,11 @@ export const sessionService = {
         changes: {
           receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
           plan_pauses: cycleAt(user.state_obj,date).pauses,
-          recentTraining: recordTurn(user.state_obj.recentTraining, { date, key: turn.key, ...evidence }),
+          recentTraining: recordTurn(user.state_obj.recentTraining, {
+            date, key: turn.key, ...evidence,
+            ...homeMarks(targets, isDeloadSession || returning || !!existing.log_obj.retroactive ||
+              (existing.log_obj.reported === true && (dailyState(existing.log_obj.checkin) === 'protect' || existing.log_obj.checkin.pain > 0))),
+          }),
           e1rm_map: nextMap,
           deload_flag: triggerDeload ? true : expiredDeload ? false : user.state_obj.deload_flag,
           deload_until: triggerDeload ? addDays(date, 7) : expiredDeload ? null : user.state_obj.deload_until,

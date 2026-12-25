@@ -14,6 +14,11 @@ export function ProgressBrief({progress}:{progress:ProgressDTO}) {
     <div className="space-y-3 pb-4">
       {r.caution && <p className="text-[var(--gold)]">{r.caution}</p>}
       {r.win && <p>{r.win}</p>}
+      {r.comparisons?.length && <div className="space-y-1 text-sm">
+        <p className="font-semibold">En casa · Semana pasada → esta semana</p>
+        <p className="text-xs text-[var(--muted)]">La serie más corta de cada última sesión, con la misma variante, ritmo y número de series.</p>
+        {r.comparisons.map((line,i)=><p className="tabular-nums" key={i}>{line}</p>)}
+      </div>}
       {r.sessions>0 && <p>{r.sessions} {r.sessions===1?'sesión cerrada':'sesiones cerradas'} · {r.exercises} {r.exercises===1?'ejercicio':'ejercicios distintos'}
         {r.timed>0 && <> · ≈ {r.minutes} min en {r.timed} {r.timed===1?'sesión':'sesiones'} con horario</>}</p>}
       {scheduled>0 && <div className="space-y-2">
