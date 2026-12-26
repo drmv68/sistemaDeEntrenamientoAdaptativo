@@ -1,4 +1,6 @@
 'use client';
+import { HomeZoneDetail, stages } from './HomeZoneDetail';
+import type { HomeZone } from '@/engines/homeActivity';
 import { bodyShape, shapePath } from '@/engines/bodyShape';
 import { useMemo, useState } from 'react';
 import { MUSCLE_LABEL, MUSCLE_VIEW } from '@/config/muscles';
@@ -6,6 +8,7 @@ import type { MuscleId, MuscleVolume, Sex, StrengthSeries } from '@/types/contra
 import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
 
 export interface BodyMapSVGProps {
+  homeZones?: HomeZone[];
   volume: MuscleVolume[];
   weightKg: number;
   heightCm: number | null;
@@ -173,6 +176,7 @@ const BACK_F: RegionShape[] = [
 
 export function BodyMapSVG({
   volume,
+  homeZones,
   weightKg,
   heightCm,
   strength,
@@ -195,6 +199,10 @@ export function BodyMapSVG({
     (selected && MUSCLE_VIEW[selected] === view ? byId.get(selected) : null) ??
     viewMuscles.find((v) => v.fractional > 0) ??
     viewMuscles[0];
+
+  const visibleZones = homeZones?.filter(z=>MUSCLE_VIEW[z.muscle]===view);
+  const zone = visibleZones?.find(z=>z.muscle===selected) ??
+    visibleZones?.find(z=>z.sources.length) ?? visibleZones?.find(z=>z.target) ?? visibleZones?.[0];
 
   const isFem = sex === 'F';
   const activePct = active
@@ -221,7 +229,7 @@ export function BodyMapSVG({
           ))}
         </div>
 
-        {active && (
+        {!homeZones && active && (
           <SmartDisclosure
             hover
             title={MUSCLE_LABEL[active.muscle]}
@@ -302,7 +310,8 @@ export function BodyMapSVG({
               const mv = byId.get(s.id);
               const heat = mv?.heat ?? 0;
               const isHigh = mv?.alert === 'high';
-              const isSel = active?.muscle === s.id;
+              const home = homeZones?.find(z=>z.muscle===s.id);
+              const isSel = (home ? zone : active)?.muscle === s.id;
               const fillUrl = isHigh ? `url(#muscleHigh-${sex})` : `url(#muscleNorm-${sex})`;
               const baseOpacity = isFem ? 0.16 + heat * 0.82 : 0.14 + heat * 0.86;
 
@@ -311,9 +320,9 @@ export function BodyMapSVG({
                   key={s.id}
                   data-muscle={s.id}
                   d={shapePath(s.d, shape)}
-                  fill={fillUrl}
-                  fillOpacity={baseOpacity}
-                  filter={isSel || heat >= 0.6 ? 'url(#muscleGlow)' : undefined}
+                  fill={home ? stages[home.state].color : fillUrl}
+                  fillOpacity={home ? (home.state==='pending'?0.44:1) : baseOpacity}
+                  filter={isSel || (!home && heat >= 0.6) ? 'url(#muscleGlow)' : undefined}
                   stroke={
                     isSel
                       ? isFem
@@ -333,8 +342,9 @@ export function BodyMapSVG({
         </svg>
       </div>
 
+      {zone && <HomeZoneDetail zone={zone} />}
       {/* Barra interactiva del músculo seleccionado */}
-      {active && (
+      {!homeZones && active && (
         <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-[var(--text)]">{MUSCLE_LABEL[active.muscle]}</span>
@@ -361,7 +371,14 @@ export function BodyMapSVG({
       )}
 
       <div className="flex flex-wrap gap-1.5">
-        {viewMuscles.map((mv) => (
+        {visibleZones ? visibleZones.map(z=>(
+          <button type="button" key={z.muscle} aria-pressed={zone?.muscle===z.muscle}
+            onClick={()=>setSelected(z.muscle)}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border)] px-3 text-xs aria-pressed:border-[var(--accent)]">
+            <span aria-hidden="true" className="size-2 rounded-full" style={{background:stages[z.state].color}}/>
+            {MUSCLE_LABEL[z.muscle]}
+          </button>
+        )) : viewMuscles.map((mv) => (
           <button
             key={mv.muscle}
             type="button"

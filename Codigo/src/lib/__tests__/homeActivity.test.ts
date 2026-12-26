@@ -63,3 +63,25 @@ it('una semana completa cubre cada objetivo obligatorio', () => {
   expect(goals.length).toBeGreaterThan(5);
   expect(goals.every((r) => r.state === 'goal')).toBe(true);
 });
+
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BodyMapSVG } from '@/ui/visuals/BodyMapSVG';
+it('separa los dos mapas y muestra los minutos de bici en casa', () => {
+  const common = { strength: [], weightKg: 78, heightCm: 174, volume: [] };
+  const render = (homeZones?: ReturnType<typeof map>) =>
+    renderToStaticMarkup(createElement(BodyMapSVG, { ...common, homeZones }));
+  const home = render(map([log('vit_bici', 'dom_am')]));
+  expect(home).toContain('12 min');
+  expect(home).toContain('data-muscle="cuadriceps"');
+  expect(home).toContain('#83c7ff');
+  expect(render()).not.toContain('Ver actividad de la zona');
+  expect(render()).not.toContain('Movilidad o activación');
+});
+
+it.each(['vit_puente','vit_puente1'])('vincula el sustituto %s una sola vez', (variant) => {
+  const item = plan.plan_obj.weeks[1]!.lun_am![0]!;
+  const l = log(variant);
+  l.log_obj.swaps[item.ex_id] = variant;
+  expect(map([l]).find(r=>r.muscle==='gluteo')?.done).toBe(1);
+});

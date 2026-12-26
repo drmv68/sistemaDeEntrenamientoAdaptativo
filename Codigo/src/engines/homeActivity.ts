@@ -97,7 +97,9 @@ export function homeActivity(
       const id = log?.log_obj.swaps?.[item.ex_id] ?? swaps[item.ex_id] ?? item.ex_id;
       const ex = exercises.get(id);
       if (!ex?.meta_obj.home) continue;
-      const done = Math.min(item.sets, counts.get(key(day, id)) ?? 0);
+      const available = counts.get(key(day, id)) ?? 0;
+      const done = Math.min(item.sets, available);
+      counts.set(key(day, id), available - done);
       for (const zone of groups(ex)) {
         zone.target += item.sets;
         zone.done += done;
