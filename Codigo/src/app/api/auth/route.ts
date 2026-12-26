@@ -1,3 +1,4 @@
+import { reserveLogin } from '@/lib/loginLimit';
 import { matchLogin } from '@/lib/login';
 import { z } from 'zod';
 import { COPY } from '@/config/copy';
@@ -16,11 +17,28 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const POST = withErrors(async (req: Request) => {
   const body = LoginSchema.parse(await req.json());
-  const matchedUser = await matchLogin(body.name, body.password, await userRepo.findLogin(body.name));
+  const attempt = reserveLogin(req, body.name);
+  if (attempt.retrySeconds !== undefined) {
+    const seconds = attempt.retrySeconds;
+    const response = fail('too_many_attempts', `Demasiados intentos. Vuelve a probar en ${seconds} s.`, 429);
+    response.headers.set('Retry-After', String(seconds));
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
+  }
+
+  let matchedUser;
+  try {
+    matchedUser = await matchLogin(body.name, body.password, await userRepo.findLogin(body.name));
+  } catch (error) {
+    attempt.release();
+    throw error;
+  }
   if (!matchedUser) {
     await delay(400);
     return fail('bad_credentials', COPY.login.error, 401);
   }
+
+  attempt.release();
 
   // Internamente toda la sesión y búsquedas usan siempre user.id
   const token = await signSession({
