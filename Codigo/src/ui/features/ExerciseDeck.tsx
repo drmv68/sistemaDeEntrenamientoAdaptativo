@@ -1,4 +1,5 @@
 'use client';
+import { GuideState } from './ExerciseGuide';
 import { readPref, writePref } from '@/lib/clientPrefs';
 
 import { CheckCircle2, ChevronDown, ChevronUp, ChevronRight, Layers } from 'lucide-react';
@@ -35,6 +36,7 @@ function Slot({
   renderCard: ExerciseDeckProps['renderCard'];
 }) {
   // Montar por demanda y conservar los ajustes de peso y repeticiones al recoger la ficha.
+  const guide = useState(false);
   const [visited, setVisited] = useState(open);
   if (open && !visited) setVisited(true);
   const { prediction: p } = item;
@@ -99,7 +101,7 @@ function Slot({
               Recoger ficha <ChevronUp size={14} />
             </button>
           )}
-          {visited && renderCard(item)}
+          {visited && <GuideState value={guide}>{renderCard(item)}</GuideState>}
         </div>
       </div>
     </div>
@@ -130,7 +132,7 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
     else pending.push({ item, number: index + 1 });
   });
   const size = pending.length;
-  const order = pending.map(({ item }) => item.original_ex_id + ':' + item.ex_id);
+  const order = pending.map(({ item }) => item.original_ex_id);
   const [previousOrder, setPreviousOrder] = useState<string[]>(order);
   if (order.length !== previousOrder.length || order.some((key, i) => previousOrder[i] !== key)) {
     setPreviousOrder(order);
@@ -302,7 +304,7 @@ export function ExerciseDeck({ items, renderCard, footer }: ExerciseDeckProps) {
 
         <div ref={pile} className="space-y-2.5">
           {pending.map(({ item: it, number }, index) => {
-            const key = it.original_ex_id + ':' + it.ex_id;
+            const key = it.original_ex_id;
             const manual = selected === key && (mode === 'stack' || (mode === 'auto' && index >= revealed));
             const open = openCard(mode, index, revealed, manual);
             return (

@@ -2,7 +2,7 @@
 import { useAccount } from '@/ui/Account';
 import type {Illustration,Pose} from '@/lib/poseLibrary';
 
-function Frame({points,guide,female}:{points:Pose;guide:Illustration;female:boolean}) {
+export function Frame({points,guide,female}:{points:Pose;guide:Illustration;female:boolean}) {
   const [head, shoulder, elbow, hand, hip, knee, ankle, toe, knee2, ankle2, toe2, elbow2, hand2]=points;
   const accent=female?'#f0ad95':'#80ddc6';
   const path=(...coords:number[][])=>coords.map(p=>p.join(',')).join(' ');

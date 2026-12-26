@@ -1,5 +1,19 @@
 // Open Exercise Illustrations · CC0 · selección local, sin búsqueda aproximada.
 export const illustrated = new Set([
+  'wall-slides',
+  'seated-knee-extension',
+  'prone-w-raise',
+  'reverse-snow-angels',
+  'marching-in-place',
+  'step-jack',
+  'side-lying-leg-raise',
+  'shadow-boxing',
+  'tricep-pushdowns',
+  'standing-calf-raise-machine',
+  'captains-chair-knee-raise',
+  'pallof-press',
+  'bodyweight-good-mornings',
+  'smith-machine-hip-thrust',
   'assisted-dip-machine',
   'assisted-pull-up',
   'back-extensions',
@@ -68,6 +82,10 @@ export const illustrated = new Set([
 ]);
 const aliases = new Map(
   Object.entries({
+    'chest-supported-row': 'machine-row',
+    'cable-pullover': 'straight-arm-pulldown',
+    'cable-pushdown': 'tricep-pushdowns',
+    'standing-calf-raise': 'standing-calf-raise-machine',
     '45-degree-back-extension-glutes': 'back-extensions',
     'cable-glute-kickback': 'cable-kickback',
     'incline-treadmill-walk': 'treadmill-incline-walk',
