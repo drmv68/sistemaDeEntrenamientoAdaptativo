@@ -1,6 +1,7 @@
 'use client';
 import { useContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 import { PortalTheme } from './PortalTheme';
 
 export interface PopoverProps {
@@ -67,6 +68,14 @@ export function Popover({ anchor, open, onClose, onMouseEnter, onMouseLeave, chi
       style={{ boxShadow: 'var(--shadow-float)' }}
       className="fixed z-[80] w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border border-[var(--border-hi)] bg-[var(--card)] text-[var(--text)] p-4"
     >
+      <button
+        type="button"
+        aria-label="Cerrar"
+        onClick={onClose}
+        className="float-right -mt-2 -mr-2 ml-1 grid size-11 cursor-pointer place-items-center rounded-full hover:bg-[var(--surface)]"
+      >
+        <X aria-hidden="true" size={18} />
+      </button>
       {children}
     </div>,
     document.body,

@@ -4,6 +4,7 @@ import { Expand } from 'lucide-react';
 import { useApi } from '@/ui/hooks/useApi';
 import { useAccount } from '@/ui/Account';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
+import { guideSteps } from '@/lib/guideSteps';
 import { guideVisual } from '@/lib/guideVisual';
 import { Frame } from './PoseGuide';
 import { MovementSketch } from './MovementSketch';
@@ -24,21 +25,22 @@ function Gallery({ name, frames, caption }: { name: string; frames: ReactNode[];
         }}
         aria-label={'Ampliar ' + name}
         aria-haspopup="dialog"
-        className="relative grid w-full cursor-zoom-in grid-flow-col auto-cols-fr items-center overflow-hidden rounded-2xl bg-[var(--guide-stage)]"
+        className="block w-full cursor-zoom-in"
       >
-        {frames.map((frame, i) => (
-          <span className="block min-w-0" key={i}>
-            {frame}
+        <span className="grid w-full grid-flow-col auto-cols-fr items-center overflow-hidden rounded-2xl bg-[var(--guide-stage)]">
+          {frames.map((frame, i) => (
+            <span className="block min-w-0" key={i}>
+              {frame}
+            </span>
+          ))}
+        </span>
+        <span className="mt-1.5 flex items-center justify-between gap-2 text-left text-xs text-[var(--muted)]">
+          {caption}
+          <span className="inline-flex shrink-0 items-center gap-1 text-[var(--accent)]">
+            <Expand aria-hidden="true" size={14} /> Ampliar
           </span>
-        ))}
-        <span
-          aria-hidden="true"
-          className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-2 text-white"
-        >
-          <Expand size={15} />
         </span>
       </button>
-      <figcaption className="mt-1 text-xs text-[var(--muted)]">{caption}</figcaption>
       <BottomSheet open={large} onClose={() => enlarge(false)} title={name}>
         <div
           ref={track}
@@ -49,7 +51,7 @@ function Gallery({ name, frames, caption }: { name: string; frames: ReactNode[];
           }}
         >
           {frames.map((frame, i) => (
-            <div key={i} className="grid w-full shrink-0 snap-center place-items-center">
+            <div key={i} className="grid w-full shrink-0 snap-center grid-cols-1 place-items-center">
               {frame}
             </div>
           ))}
@@ -99,6 +101,15 @@ function Visual({ id = '', home, query, name }: GuideProps) {
     );
   if (art && !failed) {
     const pair = art.label !== 'Postura';
+    // Márgenes laterales comprobados en las láminas panorámicas.
+    const zoom =
+      art.url === '/guias/glute-bridge.svg'
+        ? 1.65
+        : /^\/guias\/(single-leg-glute-bridge|dumbbell-pullover|push-up|side-lying-leg-raise|dead-bug|knee-push-up)\.svg$/.test(
+              art.url,
+            )
+          ? 1.3
+          : 1;
     return (
       <Gallery
         name={name}
@@ -110,10 +121,11 @@ function Visual({ id = '', home, query, name }: GuideProps) {
               src={art.url}
               alt={name + ' · ' + (pair ? (i ? 'Movimiento' : 'Inicio') : 'Postura')}
               onError={() => fail(true)}
-              className={
+              className={pair ? 'max-w-none' : 'mx-auto max-h-[52dvh] w-full object-contain'}
+              style={
                 pair
-                  ? 'w-[200%] max-w-none ' + (i ? '-translate-x-1/2' : '')
-                  : 'mx-auto max-h-[52dvh] w-full object-contain'
+                  ? { width: 200 * zoom + '%', marginLeft: 50 * (1 - zoom) - 100 * i * zoom + '%' }
+                  : undefined
               }
             />
           </span>
@@ -136,13 +148,44 @@ function Visual({ id = '', home, query, name }: GuideProps) {
 }
 
 export default function Demo(props: GuideProps) {
+  const { purpose, steps, feel, material } = guideSteps(props.id ?? '', props.home, props.chip);
   const search =
     'https://www.youtube.com/results?search_query=' +
-    encodeURIComponent(props.name + ' técnica ejercicio paso a paso');
+    encodeURIComponent([props.name, material, 'técnica ejercicio paso a paso'].filter(Boolean).join(' '));
   return (
     <div className="space-y-3 text-sm leading-relaxed">
+      <div className="border-t border-[var(--border)] pt-3">
+        {purpose && <p className="text-[var(--text-soft)]">{purpose}</p>}
+        {material && !props.home?.material && <p className="mt-1 text-xs text-[var(--muted)]">{material}</p>}
+      </div>
+      <h4 className="font-semibold">Recorrido y movimiento</h4>
       <Visual {...props} />
-      <p>{props.tip}</p>
+      {steps ? (
+        <ol className="space-y-3">
+          {steps.map((line, i) => (
+            <li key={i} className="flex gap-2.5">
+              <span
+                aria-hidden="true"
+                className="grid size-6 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent)]"
+              >
+                {i + 1}
+              </span>
+              <div>
+                <strong className="font-semibold">{['Prepárate', 'Muévete', 'Regresa'][i]}</strong>
+                <p className="text-[var(--text-soft)]">{line}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>{props.tip}</p>
+      )}
+      {feel && (
+        <div className="rounded-2xl bg-[var(--surface)] px-3 py-2">
+          <strong className="font-semibold">¿Dónde debería sentirlo?</strong>
+          <p className="text-[var(--text-soft)]">{feel}</p>
+        </div>
+      )}
       <a
         className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--accent)] underline underline-offset-4"
         href={search}
