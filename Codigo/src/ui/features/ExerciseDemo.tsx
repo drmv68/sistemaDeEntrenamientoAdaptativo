@@ -10,6 +10,11 @@ import { Frame } from './PoseGuide';
 import { MovementSketch } from './MovementSketch';
 import type { GuideProps } from './ExerciseGuide';
 
+const versions: Record<string,string> = JSON.parse(process.env.NEXT_PUBLIC_GUIDE_VERSIONS || '{}');
+function versioned(path:string) {
+  return versions[path] ? path + '?v=' + versions[path] : path;
+}
+
 function Gallery({ name, frames, caption }: { name: string; frames: ReactNode[]; caption: string }) {
   const [large, enlarge] = useState(false);
   const [position, setPosition] = useState(0);
@@ -118,7 +123,7 @@ function Visual({ id = '', home, query, name }: GuideProps) {
           <span key={i} className="block w-full overflow-hidden">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={art.url}
+              src={versioned(art.url)}
               alt={name + ' · ' + (pair ? (i ? 'Movimiento' : 'Inicio') : 'Postura')}
               onError={() => fail(true)}
               className={pair ? 'max-w-none' : 'mx-auto max-h-[52dvh] w-full object-contain'}
@@ -144,7 +149,7 @@ function Visual({ id = '', home, query, name }: GuideProps) {
       />
     );
   if (!query) return null;
-  return <Media name={name} query={query} photo={photo?.url} />;
+  return <Media name={name} query={query} photo={photo ? versioned(photo.url) : undefined} />;
 }
 
 export default function Demo(props: GuideProps) {

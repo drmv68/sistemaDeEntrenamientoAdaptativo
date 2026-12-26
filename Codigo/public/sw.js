@@ -1,4 +1,4 @@
-// Solo guardar el armazón estático. Nunca páginas privadas, APIs ni respuestas RSC.
+// Armazón y guías públicas versionadas. Nunca páginas privadas, APIs ni respuestas RSC.
 const PREFIX = 'gym-shell-';
 const CACHE = PREFIX + new URL(self.location.href).searchParams.get('build');
 const SHELL = '/sin-conexion';
@@ -46,11 +46,33 @@ async function staticAsset(req) {
     return (await cache.match(req)) || Response.error();
   }
 }
+// Independiente del shell. Una sola versión por lámina y ninguna descarga anticipada.
+async function illustration(req) {
+  let cache;
+  try {
+    cache = await caches.open('gym-guides-v1');
+    const hit = await cache.match(req);
+    if (hit) return hit;
+  } catch { return fetch(req); }
+  const response = await fetch(req);
+  if (response.status === 200 && !response.redirected &&
+      response.headers.get('content-type')?.split(';')[0] === 'image/svg+xml') {
+    try {
+      await cache.put(req, response.clone());
+      const keys = await cache.keys(req, {ignoreSearch:true});
+      await Promise.all(keys.filter(key => key.url !== req.url).map(key => cache.delete(key)));
+    } catch { /* Sin espacio, la imagen sigue disponible en línea. */ }
+  }
+  return response;
+}
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (req.mode === 'navigate' && ['/', '/hoy', SHELL].includes(url.pathname)) {
+  if (req.destination === 'image' && /^\/(guias|ejercicios)\/[a-zA-Z0-9_-]+\.svg$/.test(url.pathname)
+      && /^\?v=[a-f0-9]{16}$/.test(url.search)) {
+    event.respondWith(illustration(req));
+  } else if (req.mode === 'navigate' && ['/', '/hoy', SHELL].includes(url.pathname)) {
     event.respondWith(
       fetch(req).catch(async () => (await (await caches.open(CACHE)).match(SHELL)) || Response.error()),
     );
