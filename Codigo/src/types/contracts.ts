@@ -385,6 +385,7 @@ export interface NutritionInsight {
 
 export type Profile = Pick<UserPublic, 'weight_kg' | 'height_cm' | 'level'>;
 export interface ProgressDTO {
+  homeZones?: import('@/engines/homeActivity').HomeZone[];
   review?: import('@/engines/weekReview').WeekReview & {scheduled:number;covered:number};
   cardio?: ReturnType<typeof import('@/engines/cardio').cardiacInsights> & { name: string };
   profile: Profile;

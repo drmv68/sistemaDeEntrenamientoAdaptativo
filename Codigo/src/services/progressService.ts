@@ -1,3 +1,4 @@
+import { homeActivity } from '@/engines/homeActivity';
 import { weekReview } from '@/engines/weekReview';
 import { cycleAt } from '@/engines/returnPlan';
 import 'server-only';
@@ -178,6 +179,7 @@ export const progressService = {
       fatigue: plan ? fatigueSignals(planLogs, plan.plan_obj.deload_weeks) : [],
       week,
       volume,
+      homeZones: plan?.plan_obj.bodyweight ? homeActivity(plan,week,planLogs,exercises,user.state_obj.custom_swaps,today) : undefined,
       streak,
       strength,
       nutrition,
