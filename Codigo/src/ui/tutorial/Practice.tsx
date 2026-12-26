@@ -45,7 +45,7 @@ function Example({home}:{home?:boolean}) {
         <h3 className="font-semibold text-base">{pose.name}</h3>
         <span className="text-xs text-[var(--muted)]">Ejemplo · No se guarda</span>
       </div>
-      <p className="text-sm"><strong>2 series de 8 a 10 repeticiones.</strong> Baja y sube de 8 a 10 veces, descansa y repite la serie.</p>
+      <p className="text-sm"><strong>2 series de 8 a 10 repeticiones.</strong> Descansa entre series.</p>
       <details className="lesson-more">
         <summary>¿Cómo lo hago? <ChevronDown size={17} aria-hidden /></summary>
         <PoseGuide guide={pose} />
@@ -118,7 +118,7 @@ export default function Practice({ manual, plan, home, goal, exit, offeredKey }:
         {home ? <details className="lesson-more">
           <summary>¿Cómo progreso sin pesas? <ChevronDown size={17} aria-hidden /></summary>
           <p>En la última serie de fuerza puedes marcar «Fácil» o «Me costó». Si todo va bien, prueba un poco más dentro del rango del plan. Cambiar de variante es opcional.</p>
-          <p>Si ves segundos, pulsa «Medir» y luego confirma el tiempo que lograste. Si dice «por lado», haz ambos lados antes de marcar la serie.</p>
+          <p>Si ves segundos, pulsa «Medir» y confirma el tiempo que lograste.</p>
         </details> : <details className="lesson-more">
           <summary>¿Cómo elijo el peso y el esfuerzo? <ChevronDown size={17} aria-hidden /></summary>
           <p>Si ya conoces una marca, en Planes → Calibrar fuerza anota el peso y las repeticiones de una serie que hiciste con control. Es opcional. Si la omites, ajusta el peso propuesto y registra el real.</p>
@@ -128,7 +128,6 @@ export default function Practice({ manual, plan, home, goal, exit, offeredKey }:
         <details className="lesson-more">
           <summary>¿Y si algo se me dificulta? <ChevronDown size={17} aria-hidden /></summary>
           <p>En la ficha, abre «¿Cómo lo hago?» para ver la guía. Si sientes dolor, detén el ejercicio y anótalo en «{COPY.session.somethingWrong}».</p>
-          <p>Para practicar sin material, abre Planes → Practicar en casa. Las marcas de práctica quedan en este dispositivo y no cambian las cargas de tu plan.</p>
         </details>
         <p className="text-xs text-[var(--muted)]">Puedes volver desde Tu espacio → Cómo entrenar.</p>
       </div>

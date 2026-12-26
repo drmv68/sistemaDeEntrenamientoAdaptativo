@@ -11,7 +11,6 @@ vi.mock('@/ui/hooks/useApi', () => ({
   useApi: (path:string) => ({data:path === '/api/plans' ? plans : []}),
 }));
 vi.mock('@/ui/features/GoalPickerSheet',()=>({GoalPickerSheet:()=>null}));
-vi.mock('@/ui/features/HomeEntry',()=>({HomeEntry:()=>null}));
 it('muestra el activo antes del selector y deja los otros planes sin montar',()=>{
   const html=renderToStaticMarkup(createElement(PlanesPage));
   expect(html).toContain('Plan en curso');
@@ -20,6 +19,7 @@ it('muestra el activo antes del selector y deja los otros planes sin montar',()=
   expect(html.indexOf('Plan en curso')).toBeLessThan(html.indexOf('Expandir para seleccionar plan'));
   expect(html).toContain('aria-expanded="false" aria-controls="opciones-plan"');
   expect(html).not.toContain('Plan opcional');
+  expect(html).not.toContain('Practicar en casa');
 });
 it('permite abrir el banco sin tener todavía un plan',()=>{
   const active=plans.pop()!;
