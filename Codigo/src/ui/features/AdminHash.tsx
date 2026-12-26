@@ -2,6 +2,7 @@
 import { Check, Copy, KeyRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { COPY } from '@/config/copy';
+import { newPasswordError } from '@/lib/passwordPolicy';
 import { api } from '@/lib/apiClient';
 import { useAccount } from '@/ui/Account';
 import { Button } from '@/ui/primitives/Button';
@@ -21,14 +22,15 @@ export function AdminHash() {
     if (busy) return;
     const form = event.currentTarget;
     const value = (form.elements.namedItem('secret') as HTMLInputElement).value;
-    form.reset();
     setHash('');
     setCopied(false);
     setNotice('');
-    if (value.length < 12 || new TextEncoder().encode(value).length > 72) {
-      setNotice('Escribe al menos 12 caracteres (máximo 72).');
+    const error = newPasswordError(value);
+    if (error) {
+      setNotice(error);
       return;
     }
+    form.reset();
     setBusy(true);
     try {
       const res = await api<{ salt: string }>('/api/admin/bcrypt', { method: 'POST' });

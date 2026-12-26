@@ -1,5 +1,4 @@
 'use client';
-import {HomeEntry} from '@/ui/features/HomeEntry';
 import { ChevronDown, ChevronUp, Sliders } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
@@ -190,8 +189,6 @@ export default function PlanesPage() {
       )}
 
       <Week key={active?.id} planId={active?.id} />
-
-      <HomeEntry/>
 
       {admin && archived.length > 0 && (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5 text-sm">

@@ -153,12 +153,13 @@ export const userRepo = {
       exerciseId?: string;
       previous?: { plan: string; day: string; run?: string; before: string };
       progressOnly?: boolean;
+      homeSwaps?: boolean;
     },
   ): Promise<SessionLog[]> {
     const db = getSupabase();
-    // Las gráficas no necesitan copias de memoria, recetas, swaps ni recibos por sesión.
+    // Las gráficas no necesitan copias de memoria, recetas ni recibos por sesión.
     const fields = 'id,user_id,plan_id,session_date,week_num,day_key,status,closed_at,';
-    const detail = 'sets,run_id,deload,pending_close,retroactive,merged,source_day_keys,confirmed'
+    const detail = ('sets,run_id,deload,pending_close,retroactive,merged,source_day_keys,confirmed' + (opts?.homeSwaps ? ',swaps' : ''))
       .split(',').map(k=>k+':log_obj->'+k).join(',');
     let q = db
       .from('logs')

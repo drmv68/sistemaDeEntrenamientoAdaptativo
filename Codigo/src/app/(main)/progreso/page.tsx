@@ -189,6 +189,7 @@ export default function ProgresoPage() {
               />
             </BottomSheet>
             <BodyMapSVG
+              homeZones={progress.homeZones}
               volume={progress.volume}
               sex={sex}
               strength={progress.strength}
@@ -196,8 +197,9 @@ export default function ProgresoPage() {
               heightCm={progress.profile.height_cm}
             />
             <p className="text-[11px] text-[var(--muted)]">
-              Silueta ilustrativa según tus medidas y actividad. Los colores muestran las series de esta
-              semana.
+              {progress.homeZones
+                ? 'Toca una zona para ver qué hiciste. La meta cuenta las series obligatorias. Las actividades opcionales también se muestran.'
+                : 'Silueta ilustrativa según tus medidas y actividad. Los colores muestran las series de esta semana.'}
             </p>
           </Card>
 

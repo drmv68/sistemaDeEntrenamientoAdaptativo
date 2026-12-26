@@ -1,3 +1,4 @@
+import { homeActivity } from '@/engines/homeActivity';
 import { weekReview } from '@/engines/weekReview';
 import { cycleAt } from '@/engines/returnPlan';
 import 'server-only';
@@ -27,7 +28,7 @@ export const progressService = {
     const fromDate = addDays(today, -(STREAK_DAYS - 1));
     const since = user.state_obj.plan_start_date;
     const [logs, base, plan, overrides] = await Promise.all([
-      userRepo.getLogs(userId, { progressOnly: true, from: since && since < fromDate ? since : fromDate }),
+      userRepo.getLogs(userId, { progressOnly: true, homeSwaps: !!user.state_obj.active_bodyweight, from: since && since < fromDate ? since : fromDate }),
       userRepo.getExercises(),
       user.state_obj.active_plan_id ? planService.getPlan(user.state_obj.active_plan_id) : null,
       user.state_obj.active_plan_id ? userRepo.getPlanOverrides(userId, user.state_obj.active_plan_id) : null,
@@ -178,6 +179,7 @@ export const progressService = {
       fatigue: plan ? fatigueSignals(planLogs, plan.plan_obj.deload_weeks) : [],
       week,
       volume,
+      homeZones: plan?.plan_obj.bodyweight ? homeActivity(plan,week,planLogs,exercises,user.state_obj.custom_swaps,today) : undefined,
       streak,
       strength,
       nutrition,

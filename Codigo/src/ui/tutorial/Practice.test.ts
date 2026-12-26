@@ -36,3 +36,10 @@ it.each([
   expect(explainExample(n)).toContain(message);
   expect(explainExample(n)).not.toContain('kg');
 });
+
+it.each([true, false])('el tutorial conserva la demostración sin enviar a práctica libre (casa %s)', home => {
+  const html = render({ home, plan: true });
+  expect(html).toContain('¿Cómo lo hago?');
+  expect(html).not.toContain('Practicar en casa');
+  expect(html).not.toContain('marcas de práctica');
+});

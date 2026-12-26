@@ -1,5 +1,5 @@
 'use client';
-import { HomeEntry } from '@/ui/features/HomeEntry';
+import { FamilyMessage } from '@/ui/features/FamilyMessage';
 import { writePref } from '@/lib/clientPrefs';
 
 import { CalendarClock, Watch } from 'lucide-react';
@@ -384,7 +384,7 @@ export default function HoyPage() {
     </>
   );
 
-  const family = session.familyMessage ? <HomeEntry message={session.familyMessage}/> : null;
+  const family = session.familyMessage ? <FamilyMessage message={session.familyMessage}/> : null;
   if (session.coach)
     return <main className="space-y-4 animate-fade-up">{pendingNotice}{family}<RestCoachCard coach={session.coach}/></main>;
 
@@ -392,7 +392,7 @@ export default function HoyPage() {
     return (
       <main className="space-y-4 animate-fade-up">
         {pendingNotice}
-        {family ?? <HomeEntry/>}
+        {family}
         <Card className="space-y-3 py-8 text-center">
           <h1 className="font-display text-xl font-semibold text-[var(--text)]">
             {session.plan_finished ? COPY.session.noPlan : COPY.session.restDay}

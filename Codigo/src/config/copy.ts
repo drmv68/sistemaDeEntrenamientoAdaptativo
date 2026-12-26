@@ -1,4 +1,5 @@
 // Todos los textos visibles de la app (español simple). Cambiar el tono aquí = cambia en toda la app.
+import { MIN_PASSWORD_CHARS } from '@/lib/passwordPolicy';
 import type { PredictionAction, Readiness } from '@/types/contracts';
 
 export const COPY = {
@@ -39,9 +40,8 @@ export const COPY = {
   },
   admin: {
     passwordTitle: 'Crear contraseña para nuevo miembro',
-    passwordLead:
-      'Solo administración · Escribe la clave que usará la persona, genera el código protegido y pégalo en Supabase al crear su cuenta.',
-    passwordPlaceholder: 'Contraseña inicial (mínimo 12 caracteres)',
+    passwordLead: 'Recomienda una frase larga y única, fácil de recordar.',
+    passwordPlaceholder: `Mínimo ${MIN_PASSWORD_CHARS} caracteres`,
     passwordCta: 'Crear clave protegida',
     passwordCopy: 'Copiar código protegido',
     passwordCopied: 'Código copiado. Pégalo en la columna pass_hash de Supabase.',

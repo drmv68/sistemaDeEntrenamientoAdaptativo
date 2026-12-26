@@ -17,3 +17,8 @@ Comprueba que el script haya devuelto un hash antes de guardar el usuario. Para 
 En Planes → Generar hash bcrypt, la API administrativa devuelve una sal de coste 12. El navegador calcula el hash y permite copiarlo. La clave no se envía al servidor. El alta sigue siendo manual en public.users. Para entrar, el ID exacto tiene prioridad. Un nombre completo o primer nombre admite tildes y espacios variables. Usa el ID si hay más de seis candidatos o si varias cuentas comparten nombre y clave.
 
 Archivar una versión conserva el programa y sus registros para quienes siguen entrenando. Las nuevas activaciones quedan bloqueadas hasta restaurarla. No se necesita una migración SQL.
+
+## Claves e intentos de acceso
+El panel y el script (Node 24) aceptan desde 6 caracteres hasta 72 bytes UTF-8. Recomienda una frase larga, única y privada. Se mantiene el coste 12 de bcrypt. Las cuentas anteriores conservan su clave.
+
+En Vercel cada instancia de la API reserva hasta 5 intentos por nombre o ID y dirección y hasta 20 por dirección en una ventana de 60 segundos. Las verificaciones correctas y los errores del servidor liberan la reserva. El código 429 incluye Retry-After. El contador es temporal y local a cada instancia, se reinicia al arrancar y no cubre intentos repartidos entre instancias. En desarrollo se comparte la dirección local.

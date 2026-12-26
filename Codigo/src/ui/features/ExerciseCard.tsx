@@ -247,7 +247,7 @@ export function ExerciseCard({
           {item.prediction.reps < item.plan.rep_min && <span className="block text-xs text-[var(--accent)]">Objetivo ajustado · {item.prediction.reps} {unit}</span>}
           {home.perSide && <span className="block text-xs text-[var(--muted)]">Marca la serie después de hacer ambos lados.</span>}
         </p>}
-        <ExerciseGuide key={item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
+        <ExerciseGuide id={item.ex_id} home={home} chip={item.chip} key={item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
         <p className="text-xs text-[var(--muted)]">{home && item.done.some(s=>s.pain !== null && s.pain >= 2)
           ? 'Si sigue doliendo, detén el ejercicio.' : item.prediction.reason_simple}</p>
 

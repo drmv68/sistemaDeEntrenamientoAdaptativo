@@ -1,4 +1,5 @@
 'use client';
+import { X } from 'lucide-react';
 import { PortalTheme } from './PortalTheme';
 import { useContext, useEffectEvent, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -10,19 +11,29 @@ export interface BottomSheetProps {
   children: ReactNode;
 }
 
-export function BottomSheet({ open, onClose, title, children }: BottomSheetProps) {
+let openSheets = 0;
+let previousOverflow = '';
+
+export function BottomSheet({ open, ...props }: BottomSheetProps) {
+  return open && typeof document !== 'undefined' ? <Panel {...props} /> : null;
+}
+
+function Panel({ onClose, title, children }: Omit<BottomSheetProps, 'open'>) {
   const sex = useContext(PortalTheme);
   const dialog = useRef<HTMLDivElement>(null);
   const close = useEffectEvent(onClose);
   const [dragY, setDragY] = useState(0);
-  const startY = useRef<number | null>(null);
+  const start = useRef<{ id: number; x: number; y: number } | null>(null);
+  function reset() {
+    start.current = null;
+    setDragY(0);
+  }
 
   useEffect(() => {
-    if (!open) return;
     const original = document.activeElement;
     const el = dialog.current;
     el?.focus({ preventScroll: true });
-    const prevOverflow = document.body.style.overflow;
+    if (openSheets++ === 0) previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -54,13 +65,11 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      if (--openSheets === 0) document.body.style.overflow = previousOverflow;
       if (original instanceof HTMLElement && original.isConnected) original.focus({ preventScroll: true });
       window.removeEventListener('keydown', onKey);
     };
-  }, [open]);
-
-  if (!open || typeof document === 'undefined') return null;
+  }, []);
 
   return createPortal(
     <div data-sex={sex} className="fixed inset-0 z-[70] flex items-end justify-center">
@@ -76,26 +85,52 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
         aria-modal="true"
         tabIndex={-1}
         aria-label={title ?? 'Detalle'}
-        onTouchStart={(e) => {
-          if (e.currentTarget.scrollTop > 0) return;
-          startY.current = e.touches[0]?.clientY ?? null;
-        }}
-        onTouchMove={(e) => {
-          if (startY.current === null) return;
-          const delta = (e.touches[0]?.clientY ?? startY.current) - startY.current;
-          if (delta > 0) setDragY(delta);
-        }}
-        onTouchEnd={() => {
-          if (dragY > 80) onClose();
-          setDragY(0);
-          startY.current = null;
-        }}
         style={{ transform: `translateY(${dragY}px)`, boxShadow: 'var(--shadow-float)' }}
-        className="relative outline-none z-10 w-full max-w-md max-h-[82vh] overflow-y-auto rounded-t-3xl border-t border-[var(--border-hi)] bg-[var(--card)] text-[var(--text)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] transition-transform duration-200 ease-out"
+        className={
+          'relative outline-none z-10 w-full max-w-md max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-3xl border-t border-[var(--border-hi)] bg-[var(--card)] text-[var(--text)] ' +
+          (dragY ? '' : 'transition-transform duration-200 ease-out motion-reduce:transition-none')
+        }
       >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border-hi)]" aria-hidden="true" />
-        {title && <h3 className="font-display mb-3 text-base font-semibold text-[var(--text)]">{title}</h3>}
-        {children}
+        <div className="sticky top-0 z-10 flex items-center gap-2 bg-[var(--card)] pl-5 pr-2 pt-2 pb-1 border-b border-[var(--border)]">
+          <div
+            className="flex min-h-12 flex-1 cursor-grab touch-none select-none items-center py-2 active:cursor-grabbing"
+            onPointerDown={(e) => {
+              if (!e.isPrimary || e.button !== 0) return;
+              start.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              const origin = start.current;
+              if (origin?.id !== e.pointerId) return;
+              const dy = e.clientY - origin.y;
+              setDragY(dy > Math.abs(e.clientX - origin.x) ? dy : 0);
+            }}
+            onPointerUp={(e) => {
+              const origin = start.current;
+              if (origin?.id !== e.pointerId) return;
+              const dy = e.clientY - origin.y;
+              reset();
+              if (dy >= 72 && dy > Math.abs(e.clientX - origin.x)) onClose();
+            }}
+            onPointerCancel={reset}
+            onLostPointerCapture={reset}
+          >
+            <span
+              className="absolute top-2 left-1/2 -translate-x-1/2 h-1 w-10 rounded-full bg-[var(--muted)] opacity-60"
+              aria-hidden="true"
+            />
+            {title && <h3 className="font-display text-base font-semibold">{title}</h3>}
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar"
+            onClick={onClose}
+            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-[var(--surface)] hover:bg-[var(--surface-hi)] active:scale-95"
+          >
+            <X aria-hidden="true" size={20} />
+          </button>
+        </div>
+        <div className="px-5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">{children}</div>
       </div>
     </div>,
     document.body,
