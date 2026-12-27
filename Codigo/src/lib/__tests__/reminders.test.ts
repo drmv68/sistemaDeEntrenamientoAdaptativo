@@ -13,7 +13,7 @@ vi.mock('@/services/userRepo', () => ({userRepo: {
     recentTraining:[{date:'2026-12-21'}], custom_swaps:{A:'B'}, day_moves:{}, family_profile_id:'p',
     turn_moves:[{week_monday:'2026-12-21',from_date:'2026-12-21',to_date:'2026-12-22',from_key:'lun',mode:'move'}]}}),
   getExercises: async () => new Map([['B',{name:'Remo'}]]),
-  getLogs: async () => [],
+  agendaMarks: async () => new Map(),
 }}));
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({
   from: () => ({select: () => ({eq: () => ({maybeSingle: async () => ({data:{

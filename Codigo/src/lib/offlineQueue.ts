@@ -28,8 +28,33 @@ function keys() {
     return [];
   }
 }
+// El índice solo acelera altas sucesivas. La fuente de verdad para sincronizar siempre es el disco.
+type Cursor = { storage: Storage; scope: string; size: number; count: number; last: number };
+let cursor: Cursor | undefined;
+let reviewVersion = 0;
+function storageChanged(event: StorageEvent) {
+  if (!event.key || event.key.startsWith(prefix())) cursor = undefined;
+  if (!event.key || event.key.startsWith('gym.review:' + prefix())) reviewVersion++;
+}
+function queueCursor() {
+  const storage = window.localStorage, scope = prefix();
+  if (cursor?.storage === storage && cursor.scope === scope && cursor.size === storage.length)
+    return cursor;
+  let count = 0, last = 0;
+  for (const key of Object.keys(storage)) {
+    if (!key.startsWith(scope)) continue;
+    count++;
+    const stamp = Number(key.slice(scope.length).split('-')[0]);
+    if (Number.isSafeInteger(stamp)) last = Math.max(last, stamp);
+  }
+  return cursor = { storage, scope, size:storage.length, count, last };
+}
 export function pendingCount() {
-  return keys().length;
+  try {
+    return account ? queueCursor().count : 0;
+  } catch {
+    return 0;
+  }
 }
 function reviewKeys() {
   const scope = 'gym.review:' + prefix();
@@ -47,6 +72,7 @@ export async function clearReviewed(confirmRemoval: (count: number) => boolean |
   const owner = account;
   const snapshot = reviewKeys().map((key) => [key, window.localStorage.getItem(key)] as const);
   if (!snapshot.length || !(await confirmRemoval(snapshot.length)) || owner !== account) return;
+  reviewVersion++;
   for (const [key, value] of snapshot) {
     if (value !== null && window.localStorage.getItem(key) === value)
       window.localStorage.removeItem(key);
@@ -56,6 +82,7 @@ function review(key: string, raw: string, reason: string) {
   // Primero guardar el original. Si falta espacio, se conserva la entrada pendiente.
   savePending('gym.review:' + key, JSON.stringify({ raw, reason, savedAt: Date.now() }));
   window.localStorage.removeItem(key);
+  cursor = undefined;
 }
 export function exportQueue(onlyReview = false) {
   const selected = onlyReview ? reviewKeys() : [...keys(), ...reviewKeys()];
@@ -91,41 +118,45 @@ type ArchivedEvent = {type:string; date:string; run_id:string; day_key:string};
 function eventOf(item: Mutation): ArchivedEvent | undefined {
   return item.url === '/api/watch' ? (item.body as { event?: ArchivedEvent })?.event : undefined;
 }
-function blocksClose(item: Mutation) {
-  const ev = eventOf(item);
-  const current = ev ?? (item.body as { action: string; run_id: string; date: string; day_key: string });
-  if ((ev?.type ?? ('action' in current ? current.action : '')) !== 'close') return false;
-  return reviewKeys().some((k) => {
-    const saved: Mutation = JSON.parse(JSON.parse(window.localStorage.getItem(k) ?? '{}').raw ?? '{}');
-    const body =
-      eventOf(saved) ??
-      (saved.body as { action: string; run_id: string; date: string; day_key: string });
-    return (
-      body &&
-      body.run_id === current.run_id &&
-      body.date === current.date &&
-      body.day_key === current.day_key &&
-      ['set', 'swap', 'switch_equipment', 'undo'].includes('action' in body ? body.action : body.type)
-    );
-  });
+function reviewScope(item: Mutation) {
+  const body = eventOf(item) ?? item.body;
+  if (!body || typeof body !== 'object') return;
+  const {run_id, date, day_key, action, type} = body as Partial<ArchivedEvent> & { action?: string };
+  return { key:JSON.stringify([run_id, date, day_key]), action:action ?? type };
+}
+function indexReview(blocked:Set<string>, item:Mutation) {
+  const scope = reviewScope(item);
+  if (scope?.action && ['set','swap','switch_equipment','undo'].includes(scope.action))
+    blocked.add(scope.key);
+}
+function reviewIndex() {
+  const blocked = new Set<string>();
+  for (const key of reviewKeys()) {
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(key) ?? '{}');
+      indexReview(blocked, JSON.parse(stored.raw));
+    } catch {
+      // Un aviso ilegible se conserva y no impide sincronizar las demás jornadas.
+    }
+  }
+  return blocked;
 }
 
 export function enqueue(item: Mutation) {
   if (!account) throw Error('Inicia sesión antes de guardar.');
-  const scope = prefix();
-  const last = keys().reduce((max, k) => {
-    const n = Number(k.slice(scope.length).split('-')[0]);
-    return Number.isSafeInteger(n) ? Math.max(max, n) : max;
-  }, 0);
+  const current = queueCursor();
+  const stamp = Math.max(Date.now(), current.last + 1);
   const key =
-    scope +
-    String(Math.max(Date.now(), last + 1)).padStart(13, '0') +
+    current.scope +
+    String(stamp).padStart(13, '0') +
     '-' +
     item.id +
     '-' +
     (crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-'));
   savePending(key, JSON.stringify(item));
-  return pendingCount();
+  current.last = stamp;
+  current.size = current.storage.length;
+  return ++current.count;
 }
 let flushing: Promise<SyncResult> | null = null;
 async function drain(owner: string): Promise<SyncResult> {
@@ -138,54 +169,68 @@ async function drain(owner: string): Promise<SyncResult> {
     ...extra,
   });
   try {
-    for (let key = keys()[0]; key; key = keys()[0]) {
-      if (owner !== account) return result({ error: 'Cambió la cuenta.' });
-      const raw = window.localStorage.getItem(key);
-      if (raw === null) continue;
-      let item: Mutation;
-      try {
-        item = JSON.parse(raw);
-        if (
-          !['/api/session', '/api/progress', '/api/watch'].includes(item.url) ||
-          item.method !== 'PATCH'
-        )
-          throw Error();
-      } catch {
-        review(key, raw, 'Formato no válido');
-        reviewed++;
-        continue;
-      }
-      if (blocksClose(item)) {
-        review(key, raw, 'incomplete · Revisa las series pendientes y vuelve a cerrar el turno.');
-
-        reviewed++;
-        continue;
-      }
-      if (eventOf(item)) {
-        review(key,raw,'Reloj anterior · Comprueba este registro antes de cerrar.');
-        reviewed++;
-        continue;
-      }
-      const res = await api<unknown>(item.url, { method: item.method, body: JSON.stringify(item.body) });
-      if (owner !== account) return result({ error: 'Cambió la cuenta.' });
-      if (!res.ok) {
-        const { status, message, code } = res.error;
-        if (status === 401)
-          return result({ login: true, error: 'Vuelve a iniciar sesión. Tus pendientes se conservan.' });
-        if (status === 409 && code === 'conflict' && (item.conflicts ?? 0) < 2) {
-          savePending(key, JSON.stringify({ ...item, conflicts: (item.conflicts ?? 0) + 1 }));
-          return result({ retry: true, error: message });
+    if (owner !== account || !owner) return result({ error: 'Cambió la cuenta.' });
+    let blocked = reviewIndex();
+    let version = reviewVersion;
+    // Un ordenamiento por lote. Las altas durante un envío se leen en la siguiente vuelta.
+    for (let batch = keys(); batch.length; batch = keys()) {
+      for (const key of batch) {
+        if (owner !== account) return result({ error: 'Cambió la cuenta.' });
+        const raw = window.localStorage.getItem(key);
+        if (raw === null) continue;
+        let item: Mutation;
+        try {
+          item = JSON.parse(raw);
+          if (
+            !['/api/session', '/api/progress', '/api/watch'].includes(item.url) ||
+            item.method !== 'PATCH'
+          )
+            throw Error();
+        } catch {
+          review(key, raw, 'Formato no válido');
+          reviewed++;
+          continue;
         }
-        if ([400, 403, 404, 409].includes(status ?? 0)) {
-          review(key, raw, code + ' · ' + message);
+        if (version !== reviewVersion) {
+          blocked = reviewIndex();
+          version = reviewVersion;
+        }
+        const scope = reviewScope(item);
+        if (scope?.action === 'close' && blocked.has(scope.key)) {
+          review(key, raw, 'incomplete · Revisa las series pendientes y vuelve a cerrar el turno.');
 
           reviewed++;
           continue;
         }
-        return result({ retry: true, error: message });
+        if (eventOf(item)) {
+          indexReview(blocked, item);
+          review(key,raw,'Reloj anterior · Comprueba este registro antes de cerrar.');
+          reviewed++;
+          continue;
+        }
+        const res = await api<unknown>(item.url, { method: item.method, body: JSON.stringify(item.body) });
+        if (owner !== account) return result({ error: 'Cambió la cuenta.' });
+        if (!res.ok) {
+          const { status, message, code } = res.error;
+          if (status === 401)
+            return result({ login: true, error: 'Vuelve a iniciar sesión. Tus pendientes se conservan.' });
+          if (status === 409 && code === 'conflict' && (item.conflicts ?? 0) < 2) {
+            savePending(key, JSON.stringify({ ...item, conflicts: (item.conflicts ?? 0) + 1 }));
+            return result({ retry: true, error: message });
+          }
+          if ([400, 403, 404, 409].includes(status ?? 0)) {
+            indexReview(blocked, item);
+            review(key, raw, code + ' · ' + message);
+
+            reviewed++;
+            continue;
+          }
+          return result({ retry: true, error: message });
+        }
+        window.localStorage.removeItem(key);
+        cursor = undefined;
+        sent++;
       }
-      window.localStorage.removeItem(key);
-      sent++;
     }
     return result(reviewed ? { error: 'Hay registros por revisar en Hoy.' } : {});
   } catch {
@@ -235,6 +280,8 @@ export function initOfflineSync(onFlushed: (res: SyncResult) => void) {
   const onVisible = () => {
     if (document.visibilityState === 'visible') tryFlush();
   };
+  cursor = undefined;
+  window.addEventListener('storage', storageChanged);
   window.addEventListener('online', tryFlush);
   document.addEventListener('visibilitychange', onVisible);
   tryFlush();
@@ -245,6 +292,7 @@ export function initOfflineSync(onFlushed: (res: SyncResult) => void) {
       retryTimer = undefined;
       retryDelay = 5000;
     }
+    window.removeEventListener('storage', storageChanged);
     window.removeEventListener('online', tryFlush);
     document.removeEventListener('visibilitychange', onVisible);
   };
@@ -294,6 +342,7 @@ export function nextNotice() {
   }
 }
 export function discardNotice(notice: NonNullable<ReturnType<typeof nextNotice>>) {
+  reviewVersion++;
   if (reviewKeys().includes(notice.key) && window.localStorage.getItem(notice.key) === notice.raw)
     window.localStorage.removeItem(notice.key);
 }

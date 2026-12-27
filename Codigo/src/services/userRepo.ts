@@ -142,6 +142,23 @@ export const userRepo = {
     if (!data) conflict();
   },
 
+  // La agenda solo necesita saber si hay actividad, incluso si el reloj aún no guardó la primera serie.
+  async agendaMarks(userId: string, planId: string, run: string | undefined, from: string) {
+    const { data, error } = await getSupabase().from('logs')
+      .select('session_date,day_key,closed_at,run:log_obj->>run_id,started:log_obj->watch_started,first:log_obj->sets->0->>ex_id')
+      .eq('user_id',userId).eq('plan_id',planId).gte('session_date',from);
+    if (error) throw error;
+    const marks = new Map<string, Set<string>>();
+    for (const row of data ?? []) {
+      if ((row.run ?? undefined) !== run) continue;
+      const keys = marks.get(row.session_date) ?? new Set<string>();
+      if (row.closed_at || row.started === true || row.first)
+        keys.add(run ? row.day_key.split('@')[0]! : row.day_key);
+      marks.set(row.session_date, keys);
+    }
+    return marks;
+  },
+
   async getLogs(
     userId: string,
     opts?: {

@@ -297,6 +297,15 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       code: 'locked',
     });
   });
+  it('guardar el chequeo no vuelve a leer el perfil ni los ajustes del plan', async()=>{
+    const {userRepo} = await import('@/services/userRepo');
+    vi.mocked(userRepo.getPublic).mockClear();
+    vi.mocked(userRepo.getPlanOverrides).mockClear();
+    await sessionService.saveCheckIn('dani',{...scope,checkin:{sleep_h:7,pain:0,energy:4}});
+    expect(userRepo.getPublic).toHaveBeenCalledTimes(1);
+    expect(userRepo.getPlanOverrides).not.toHaveBeenCalled();
+  });
+
   it('aplica la racha solo al ejercicio con evidencia y congela su objetivo al iniciar', async () => {
     vi.setSystemTime(new Date('2026-12-21T15:00Z'));
     const shift = { date: '2026-12-21', day_key: 'lun_am' };
