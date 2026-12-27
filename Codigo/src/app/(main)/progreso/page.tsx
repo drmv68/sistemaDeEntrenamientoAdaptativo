@@ -7,7 +7,8 @@ import { dayLabelFor } from '@/lib/calendar';
 import { initOfflineSync } from '@/lib/offlineQueue';
 import { shortChip } from '@/lib/workoutDisplay';
 import type { ProgressDTO } from '@/types/contracts';
-import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
+import { useSearchParams } from 'next/navigation';
+import { comparableSeries } from '@/lib/strengthView';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
 import { UI_EVENTS, useAccount } from '@/ui/Account';
 import { NutritionCard } from '@/ui/features/NutritionCard';
@@ -25,9 +26,10 @@ type Tab = 'cuerpo' | 'fuerza' | 'ritmo';
 export default function ProgresoPage() {
   const { sex } = useAccount();
   const { data: progress, loading, error, refetch } = useApi<ProgressDTO>('/api/progress');
-  const [tab, setTab] = useState<Tab>('cuerpo');
+  const requested = useSearchParams().get('ejercicio');
+  const [tab, setTab] = useState<Tab>(requested ? 'fuerza' : 'cuerpo');
   const [notice, setNotice] = useState('');
-  const [selectedEx, setSelectedEx] = useState(0);
+  const [selectedEx, setSelectedEx] = useState(requested);
   const [profileHint, setProfileHint] = useState(false);
   useEffect(() => {
     const refresh = () => void refetch();
@@ -70,9 +72,10 @@ export default function ProgresoPage() {
     );
   }
 
-  const currentSeries = progress.strength[selectedEx] ?? progress.strength[0];
+  const selected = progress.strength.find(s => s.ex_id === selectedEx);
+  const currentSeries = selected ?? progress.strength[0];
+  const visible = currentSeries && comparableSeries(currentSeries);
   const insight = progress.insights;
-  const analysis = currentSeries?.analysis;
   const stats = [
     { label: 'Turnos', value: `${progress.summary.done_sessions}/${progress.summary.total_sessions}` },
     { label: 'On Fire', value: String(progress.summary.fire_days) },
@@ -231,25 +234,25 @@ export default function ProgresoPage() {
             </Card>
           ))}
 
-          {currentSeries ? (
+          {currentSeries && visible ? (
             <Card className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text)]">{COPY.progress.strength}</h2>
                 {progress.strength.length > 1 && (
                   <div className="flex min-w-0 gap-1.5 overflow-x-auto pb-1 whitespace-nowrap">
-                    {progress.strength.map((st, i) => (
+                    {progress.strength.map((st) => (
                       <button
                         key={st.ex_id}
                         title={st.name}
                         aria-label={st.name}
-                        aria-pressed={i === selectedEx}
+                        aria-pressed={st.ex_id === currentSeries.ex_id}
                         type="button"
                         onClick={() => {
-                          setSelectedEx(i);
+                          setSelectedEx(st.ex_id);
                           setHistoryOpen(false);
                         }}
                         className={`min-h-[36px] shrink-0 rounded-full px-3 py-1 text-[11px] font-medium border cursor-pointer transition-colors ${
-                          i === selectedEx
+                          st.ex_id === currentSeries.ex_id
                             ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
                             : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
                         }`}
@@ -261,64 +264,19 @@ export default function ProgresoPage() {
                 )}
               </div>
 
-              <StrengthChart key={currentSeries.ex_id} series={currentSeries} />
-
-              <StrengthBrief key={currentSeries.ex_id} series={currentSeries}/>
-              {analysis && (
-                <div className="space-y-1 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">
-                  <SmartDisclosure
-                    title="Cómo calculamos tu pronóstico"
-                    trigger={
-                      <span className="inline-flex gap-2 text-[var(--text)]">
-                        {analysis.mae === null
-                          ? 'Aún faltan registros para estimar tu progreso'
-                          : 'Pronóstico con ' +
-                            analysis.count +
-                            ' registros · confianza ' +
-                            analysis.confidence.toLowerCase()}{' '}
-                        <span className="text-[var(--accent)]">ⓘ</span>
-                      </span>
-                    }
-                    simple={() => (
-                      <p>
-                        {analysis.mae === null
-                          ? 'Necesitamos al menos cuatro días con registros del mismo ejercicio.'
-                          : 'Al comparar pronósticos anteriores con tus resultados, la diferencia media fue de ' +
-                            analysis.mae +
-                            ' kg. Es una referencia, no una garantía.'}
-                      </p>
-                    )}
-                    tech={() => (
-                      <p>
-                        {analysis.trend
-                          ? 'Usamos la tendencia porque dio menos error en tu historial.'
-                          : 'Usamos tu última marca como referencia.'}
-                        {analysis.bias != null && (
-                          <> En {analysis.comparisons} comparaciones históricas, el pronóstico de fuerza máxima
-                          estimada quedó {analysis.bias === 0 ? 'en promedio sin desvío neto' :
-                            Math.abs(analysis.bias).toLocaleString('es-CO') + ' kg en promedio por ' +
-                            (analysis.bias > 0 ? 'encima' : 'debajo')} de lo observado.</>
-                        )}
-                      </p>
-                    )}
-                  />
-                  {analysis.stable && analysis.count >= 4 && (
-                    <p>Tu fuerza se mantuvo estable durante los últimos cuatro registros.</p>
-                  )}
-                  {!analysis.stable &&
-                    !analysis.declining &&
-                    analysis.trend &&
-                    currentSeries.slope_week > 0 && <p>La tendencia de este ejercicio va en subida.</p>}
-                  {analysis.declining && (
-                    <p className="text-[var(--gold)]">
-                      Tu tendencia reciente va a la baja. Revisa descanso, técnica y contexto de esas sesiones.
-                    </p>
-                  )}
-                </div>
+              {requested && selectedEx === requested && !selected && (
+                <p className="text-xs text-[var(--muted)]">Aún no hay historial de ese ejercicio. Te mostramos {currentSeries.name}.</p>
               )}
+              {visible.points.length > 0 ? <>
+                <StrengthChart key={'chart-' + currentSeries.ex_id} series={visible} />
+                <StrengthBrief key={currentSeries.ex_id} series={visible}/>
+              </> : <p className="text-sm text-[var(--muted)]">
+                {currentSeries.name} · La curva empieza con una sesión completa. Tus referencias están en el historial.
+              </p>}
 
               <button
                 type="button"
+                aria-expanded={historyOpen}
                 onClick={() => setHistoryOpen((v) => !v)}
                 className="flex w-full items-center justify-between rounded-xl bg-[var(--surface)] px-3 py-2.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
               >
@@ -328,6 +286,8 @@ export default function ProgresoPage() {
 
               {historyOpen && (
                 <div className="space-y-1 rounded-xl border border-[var(--border)] bg-[var(--surface-inset)] p-3 text-xs tabular-nums">
+                  {currentSeries.points.length !== visible.points.length &&
+                    <p className="mb-2 text-[var(--muted)]">La comparación excluye calibraciones y sesiones parciales.</p>}
                   {currentSeries.points
                     .slice()
                     .reverse()
@@ -336,7 +296,7 @@ export default function ProgresoPage() {
                         key={i}
                         className="flex items-center justify-between py-0.5 text-[var(--text-soft)]"
                       >
-                        <span>{p.date}</span>
+                        <span>{p.date.split('-').reverse().join('/')}{p.test ? ' · Calibración' : p.partial ? ' · Parcial' : ''}</span>
                         <span className="font-semibold text-[var(--accent)]">{p.e1rm} kg</span>
                       </div>
                     ))}

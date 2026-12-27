@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CATALOG_BY_ID } from '@/config/exerciseCatalog';
 import { parseAndValidateExcel } from '@/lib/excelPlanParser';
+import { trainingContext } from '@/engines/evidence';
 import { completion } from '@/lib/sessionCompletion';
 import { storyData } from '@/lib/sessionStory';
 import { api } from '@/lib/apiClient';
@@ -295,6 +296,7 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       easy: day === 14 ? [item.ex_id] : [],
     }));
     savedState.e1rm_map[item.ex_id] = {
+      context: trainingContext(item.plan),
       updated: '2026-12-14',
       last_kg: 30,
       last_reps: Array(item.plan.sets).fill(reps),
@@ -312,6 +314,9 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     };
     const read = async () =>
       (await sessionService.getToday('dani')).items.find((i) => i.ex_id === item.ex_id)!.prediction;
+    expect((await sessionService.getToday('dani')).items.find(i => i.ex_id === item.ex_id)?.reference)
+      .toMatchObject({kg:30, low:reps});
+    expect((await sessionService.getToday('dani',{watch:true})).items.some(i => i.reference)).toBe(false);
     expect((await read()).reps).toBe(reps + 1);
     await sessionService.saveCheckIn('dani', { ...shift, checkin: { sleep_h: 8, pain: 0, energy: 5 } });
     expect((await read()).reps).toBe(reps + 2);
@@ -697,7 +702,10 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       }))};
       const session=await sessionService.getToday('dani');
       expect(session.items[0]).toMatchObject({ex_id:'casa_libre',original_ex_id:'casa_silla',prediction:{kg:0,reps:8}});
-      expect(refreshDaily(session.items,{energy:1,sleep_h:4,pain:0})[0]?.ex_id).toBe('casa_silla');
+      expect(session.items[0]?.reference).toBeUndefined();
+      const gentler = refreshDaily(session.items,{energy:1,sleep_h:4,pain:0});
+      expect(gentler[0]).toMatchObject({ex_id:'casa_silla',reference:{low:12,date:'2026-12-10'}});
+      expect(refreshDaily(gentler,{energy:5,sleep_h:8,pain:0})[0]?.reference).toBeUndefined();
       const scope={date:session.date,day_key:session.day_key,run_id:session.run_id!};
       if (undo) await sessionService.switchEquipment('dani',{...scope,from:'casa_libre',to:'casa_silla'});
       const id=undo ? 'casa_silla' : 'casa_libre';
