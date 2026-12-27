@@ -1,3 +1,4 @@
+import { recordResponse, repeatAfterMisses } from './repFeedback';
 import { forecast, learnSession } from './strengthShadow';
 import {
   DELOAD_RIR_PLUS,
@@ -326,6 +327,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       stagnant_sessions: stagnant,
       ceiling,
       watchTop,
+      responses: recordResponse(incomplete || prev?.context === context ? prev : undefined,
+        date, valid, proposedKg, proposedReps, !!planItem && technique === 'normal' && !incomplete && !protectedDay),
       ...learnStep(incomplete || prev?.context === context ? prev : undefined, {
         item:planItem, sets:valid, date, comparable:!!comparable && !incomplete && !protectedDay,
         proposedKg, proposedReps,
@@ -656,6 +659,9 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       || (mem.exceededTwice && (mem.surplus ?? 0) >= 0.75)) && effectiveRir >= targetRir &&
       item.technique === 'normal' && mem.drops_in_row === 0;
     const nextReps = Math.min(Math.floor(total / evalReps.length) + (extra ? 2 : 1), item.rep_max);
+    if (item.technique === 'normal' && !extra && repeatAfterMisses(mem, nextReps))
+      return make('consolidate', mem.last_kg, nextReps - 1, item.sets, targetRir, undefined,
+        'Las dos últimas subidas costaron. Hoy repetimos la meta que completaste en todas las series.');
     if (extra && nextReps > Math.max(...evalReps))
       return make('reps_up',mem.last_kg,nextReps,item.sets,targetRir,undefined,
         COPY.coachPush);

@@ -26,3 +26,11 @@ it('una cuenta sin turnos programados no muestra un porcentaje de cumplimiento f
   expect(html).toContain('sin sesiones cerradas');
   expect(html).not.toContain('NaN');
 });
+it('presenta la meta y la serie más corta como cumplimiento, separadas de la previsión de fuerza',()=>{
+  const feedback={count:5,met:3,shortfall:0.6,last:{kg:40,target:11,done:9,date:'2026-12-22'}};
+  const html=renderToStaticMarkup(createElement(StrengthBrief,{series:{...series,feedback}}));
+  expect(html).toContain('11 repeticiones con 40 kg');
+  expect(html).toContain('serie más corta hiciste 9');
+  expect(html).toContain('3 de tus últimas 5');
+  expect(html).toContain('Repetir siempre la última marca');
+});

@@ -47,6 +47,7 @@ let savedState = mockUser.state_obj;
 vi.mock('@/services/userRepo', () => ({
   userRepo: {
     getPublic: vi.fn(async () => ({ ...mockUser, state_obj: savedState })),
+    earlierVisits: vi.fn(async()=>[]),
     saveState: vi.fn(async (_id: string, next) => {
       savedState = next;
     }),
@@ -297,6 +298,31 @@ describe('F6 — sessionService, progressService & apiClient', () => {
       code: 'locked',
     });
   });
+  it('Progreso conserva turnos unidos antiguos sin volver a descargar sus series',async()=>{
+    const {userRepo}=await import('@/services/userRepo');
+    savedState.plan_start_date='2026-09-07';
+    vi.mocked(userRepo.earlierVisits).mockResolvedValueOnce([{
+      session_date:'2026-09-07',day_key:'lun_am',status:'fire',
+      log_obj:{merged:true,source_day_keys:['lun_am','lun_pm']},
+    }]);
+    const result=await progressService.get('dani');
+    expect(userRepo.getLogs).toHaveBeenLastCalledWith('dani',expect.objectContaining({from:'2026-09-22'}));
+    expect(userRepo.earlierVisits).toHaveBeenLastCalledWith('dani',vacPlan.id,undefined,'2026-09-07','2026-09-22');
+    expect(result.summary).toMatchObject({done_sessions:2,fire_days:0});
+    expect(result.review).toMatchObject({covered:2,sessions:0});
+    expect(result.insights?.shifts[0]).toMatchObject({sessions:1,fire:1});
+  });
+
+  it('una pausa larga conserva los detalles de la semana del regreso',async()=>{
+    const {userRepo}=await import('@/services/userRepo');
+    savedState.plan_start_date='2026-09-07';
+    savedState.recentTraining=[{date:'2026-09-08',key:'mar_am',good:false,easy:[]}];
+    vi.mocked(userRepo.earlierVisits).mockClear();
+    await progressService.get('dani');
+    expect(userRepo.getLogs).toHaveBeenLastCalledWith('dani',expect.objectContaining({from:'2026-09-07'}));
+    expect(userRepo.earlierVisits).not.toHaveBeenCalled();
+  });
+
   it('guardar el chequeo no vuelve a leer el perfil ni los ajustes del plan', async()=>{
     const {userRepo} = await import('@/services/userRepo');
     vi.mocked(userRepo.getPublic).mockClear();
