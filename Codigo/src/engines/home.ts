@@ -77,6 +77,13 @@ export function homeMarks(items: SessionItemDTO[], light: boolean) {
   return Object.keys(marks).length ? { home: marks } : {};
 }
 
+// La memoria corporal viaja sin rachas, jornadas ni calendario del plan anterior.
+export function carryHome(state: Pick<UserState,'homeCarry'|'recentTraining'>) {
+  return [...(state.homeCarry ?? []), ...(state.recentTraining ?? [])]
+    .filter(t => t.home).slice(-24)
+    .map(({date, home}) => ({date, home, key: '', good: false, easy: []}));
+}
+
 export function homePlan(
   item: PlanItem,
   home: HomeExercise,

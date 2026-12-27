@@ -172,3 +172,21 @@ it('una corrección explícita de 0/4 web sustituye el valor automático antiguo
   expect(resolveSyncConflict(old, corrected)).toBe('update');
   expect(resolveSyncConflict(corrected, corrected)).toBe('replay');
 });
+
+it('un turno parcial conserva el nivel, registra trabajo y no crea caída', () => {
+  const partial = engine.updateMemory(mem, [{...series[0]!, reps:8}], '2026-12-15', 3, 'normal', plan)!;
+  expect(partial).toMatchObject({ewma:mem.ewma,last_complete:false,drops_in_row:0});
+  expect(partial.samples.at(-1)?.partial).toBe(true);
+  expect(partial.shadow).toEqual(mem.shadow);
+});
+it('un rango nuevo utiliza la referencia recalculada sin heredar una subida', () => {
+  const next = engine.predict({...plan,rep_min:15,rep_max:20},mem,37.5,ctx);
+  expect(next).toMatchObject({action:'hold',kg:37.5,reps:15});
+});
+it('dos turnos no otorgan dos días de evidencia con técnica explícita', () => {
+  const rated = web.map(s => ({...s,pain:0 as const,tech:5 as const}));
+  const a = engine.updateMemory(undefined,rated,date,3,'normal',plan);
+  const b = engine.updateMemory(a,rated,date,3,'normal',plan)!;
+  expect(b.ceiling?.count).toBe(1);
+  expect(b.samples).toHaveLength(2);
+});

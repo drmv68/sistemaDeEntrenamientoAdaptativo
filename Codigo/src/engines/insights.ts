@@ -8,7 +8,7 @@ import { intervalsByExercise, medianInterval } from './pacing';
 type Samples = ExerciseMemory['samples'];
 // Comparación retrospectiva, siempre entrenando con datos anteriores al punto evaluado.
 export function diagnose(samples: Samples) {
-  const ordered = samples
+  const ordered = samples.filter(s => !s.partial && !s.test)
     .filter((p) => Number.isFinite(p.e1rm) && p.e1rm > 0 && Number.isFinite(Date.parse(p.date)))
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date));

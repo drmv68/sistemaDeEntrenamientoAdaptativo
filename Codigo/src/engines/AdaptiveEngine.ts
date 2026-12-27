@@ -80,6 +80,10 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     });
   }
 
+  private context(item: PlanItem) {
+    return JSON.stringify([item.rep_min,item.rep_max,item.sets,item.tempo,item.technique]);
+  }
+
   updateMemory(
     prev: ExerciseMemory | undefined,
     sets: readonly SetLog[],
@@ -88,11 +92,20 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     technique: PlanItem['technique'] = 'normal',
     planItem?: PlanItem,
     proposedKg?: number,
+    proposedReps?: number,
   ): ExerciseMemory | undefined {
     const valid = sets.filter(validateTrainingEvidence).sort((a, b) => a.set_idx - b.set_idx);
     if (valid.length === 0) return prev;
 
     const last = valid[valid.length - 1]!;
+    if (prev && date < prev.updated) return prev;
+    const incomplete = expectedSets !== undefined && (valid.length !== expectedSets || sets.length !== valid.length ||
+      valid.some((s,i) => s.set_idx !== i+1 || (technique === 'normal' && s.kg !== last.kg)));
+    const context = planItem ? this.context(planItem) : undefined;
+    const comparable = prev && prev.updated < date && !prev.calibration && prev.last_complete !== false &&
+      prev.context === context && daysApart(prev.updated,date) <= 7;
+    if (prev && !comparable) prev = {...prev,ceiling:undefined,watchTop:undefined,stagnant_sessions:0,surplus:undefined};
+
 
     // Inferencia matemática automática de RIR cuando el usuario no declaró esfuerzo manual
 
@@ -162,11 +175,11 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     }
     // Otra máquina o variante unilateral: exigir dos jornadas comparables.
     // Una serie ligera aislada o un drop set no invalidan la marca principal.
-    const abruptDrop = prev && sessionE1rm < 0.65 * prev.ewma &&
+    const abruptDrop = prev && !prev.provisional && sessionE1rm < 0.65 * prev.ewma &&
       valid.every(s => s.kg < 0.65 * prev.last_kg);
     if (
       prev &&
-      prev.ewma > 0 &&
+      !prev.provisional && prev.ewma > 0 &&
       prev.last_kg > 0 &&
       (abruptDrop || sessionE1rm > 1.65 * prev.ewma || valid.some((s) => s.kg > prev.last_kg * 1.5) || extremeReps)
     ) {
@@ -181,13 +194,14 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         };
       }
     }
-    const ewma = prev && !empty ? EWMA_ALPHA * sessionE1rm + (1 - EWMA_ALPHA) * prev.ewma : sessionE1rm;
+    const ewma = incomplete && prev ? prev.ewma : prev && !empty && !prev.provisional ? EWMA_ALPHA * sessionE1rm + (1 - EWMA_ALPHA) * prev.ewma : sessionE1rm;
 
-    const samples = [...(prev?.samples ?? []), { date, e1rm: roundTo(sessionE1rm, 0.01) }].slice(
+    const samples = [...(prev?.samples ?? []), { date, ...(incomplete ? {partial:true} : {}), e1rm: roundTo(sessionE1rm, 0.01) }].slice(
       -SAMPLES_MAX,
     );
 
-    const win = samples.slice(-SLOPE_WINDOW);
+    const win = [...new Map(samples.filter(s => !s.partial && !s.test)
+      .map(s => [s.date,s])).values()].slice(-SLOPE_WINDOW);
     const slope =
       win.length >= 2 && win[0]
         ? linearSlope(win.map((s) => ({ x: weeksBetween(win[0]!.date, s.date), y: s.e1rm })))
@@ -195,8 +209,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
 
     const sdVal = sd(win.map((s) => s.e1rm));
     const dropped =
-      prev && daysApart(prev.updated, date) <= 7 ? sessionE1rm < prev.ewma * DROP_TOLERANCE : false;
-    const dropsInRow = dropped ? (prev?.drops_in_row ?? 0) + 1 : 0;
+      prev && !incomplete && !prev.provisional && (comparable || !planItem) ? sessionE1rm < prev.ewma * DROP_TOLERANCE : false;
+    const dropsInRow = incomplete ? prev?.drops_in_row ?? 0 : dropped ? (prev?.drops_in_row ?? 0) + 1 : 0;
 
     const dropSet = technique === 'drop_set';
     const consistentLoad = valid.every((s, i) =>
@@ -204,7 +218,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     );
 
     const { maxPain, minTech } = ratings(valid);
-    const clean = known(maxPain) && maxPain <= 1 && known(minTech) && minTech >= TECH_MIN_PROGRESS;
+    const clean = !incomplete && known(maxPain) && maxPain <= 1 && known(minTech) && minTech >= TECH_MIN_PROGRESS;
 
     // Solo cuentan cierres comparables. Una corrección parte de la memoria anterior al cierre.
     const ceiling =
@@ -238,7 +252,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       known(maxPain) && maxPain >= 2 ? 2 : Math.max(0, priorGuard - (completeDay ? 1 : 0));
 
     // watchTop conserva su clave histórica y admite también series web confirmadas.
-    const watched =
+    const watched = !incomplete &&
       planItem &&
       valid.length === expectedSets &&
       valid.length === sets.length &&
@@ -270,23 +284,33 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       : undefined;
 
     const stagnant =
-      prev && clean && Math.abs(sessionE1rm - prev.ewma) <= prev.ewma * 0.015
+      prev && comparable && clean && prev.last_kg === last.kg &&
+      valid.every((s,i) => s.reps <= (prev?.last_reps[i] ?? 0)) &&
+      (!last.effort_reported || !prev.effort_reported || last.rir <= prev.last_rir) &&
+      Math.abs(sessionE1rm - prev.ewma) <= prev.ewma * 0.015
         ? (prev.stagnant_sessions ?? 0) + 1
         : 0;
 
     return {
-      shadow: learnSession(prev?.shadow,date,valid,expectedSets,proposedKg),
-      e1rm: roundTo(sessionE1rm, 0.01),
+      context: incomplete ? prev?.context : context,
+      provisional: incomplete && (!prev || !!prev.provisional),
+      // Cumplir exactamente no demuestra un máximo. Solo premiar margen observado.
+      surplus: !incomplete && proposedReps && proposedKg === last.kg && technique === 'normal' && clean &&
+        valid.every(s => s.confirmed === true && s.reps >= proposedReps)
+        ? Math.min(2, 0.5 * (comparable && prev?.last_kg === last.kg ? prev.surplus ?? 0 : 0)
+            + 0.5 * Math.min(2, Math.min(...valid.map(s => s.reps)) - proposedReps)) : undefined,
+      shadow: incomplete ? prev?.shadow : learnSession(prev?.shadow,date,valid,expectedSets,proposedKg),
+      e1rm: incomplete && prev ? prev.e1rm : roundTo(sessionE1rm, 0.01),
       ewma: roundTo(ewma, 0.01),
       slope: roundTo(slope, 0.01),
       sd: roundTo(sdVal, 0.01),
       effort_reported: last.effort_reported,
-      last_kg: dropSet ? valid[0]!.kg : last.kg,
-      last_complete: valid.length >= (expectedSets ?? 1) && consistentLoad,
+      last_kg: incomplete && prev ? prev.last_kg : dropSet ? valid[0]!.kg : last.kg,
+      last_complete: !incomplete && valid.length >= (expectedSets ?? 1) && consistentLoad,
       last_reps: valid.map((s) => s.reps),
       last_rir: last.effort_reported === true ? last.rir : inferred.inferred_rir,
       inferred_rir: inferred.inferred_rir,
-      learned_rir: inferred.learned_rir,
+      learned_rir: incomplete ? prev?.learned_rir : inferred.learned_rir,
       stagnant_sessions: stagnant,
       ceiling,
       watchTop,
@@ -455,6 +479,9 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       );
     }
 
+    if (mem.context && mem.context !== this.context(item))
+      return make('hold', Math.min(mem.last_kg, baselineKg), item.rep_min, item.sets, targetRir,
+        undefined, 'Cambió la rutina. Ajusté la referencia con tu fuerza anterior.');
     // Técnicas de densidad: progresar solo con la serie de activación (S1)
     const evalReps = item.technique === 'normal' ? mem.last_reps : mem.last_reps.slice(0, 1);
     const effectiveRir =

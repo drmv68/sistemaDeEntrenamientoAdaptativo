@@ -47,6 +47,10 @@ export interface UserPlanOverrides {
 
 // ---------- Usuario ----------
 export interface ExerciseMemory {
+  context?: string;
+  surplus?: number;
+  calibration?: boolean;
+  provisional?: boolean;
   shadow?: import('@/engines/strengthShadow').Belief;
   e1rm: number;
   ewma: number;
@@ -68,7 +72,7 @@ export interface ExerciseMemory {
   last_pain: number | null;
   last_tech: number | null;
   drops_in_row: number;
-  samples: { date: string; e1rm: number }[]; // máx 12, FIFO
+  samples: { date: string; e1rm: number; partial?: boolean; test?: boolean }[]; // máx 12, FIFO
   updated: string;
 }
 
@@ -91,6 +95,7 @@ export interface UserState {
   revision?: string;
   run_id?: string;
   receipts?: string[];
+  homeCarry?: UserState["recentTraining"];
   recentTraining?: { date: string; key: string; closedAt?: string; good: boolean; easy: string[]; home?: Record<string,import('@/engines/home').HomeMark> }[];
   active_plan_id: string | null;
   active_goal?: PlanGoal;

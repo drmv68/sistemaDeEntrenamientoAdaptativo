@@ -231,6 +231,7 @@ function buildSessionItems(
     sex: user.sex,
     weight_kg: user.weight_kg,
     level: user.level,
+    today: date,
     history: user.state_obj.e1rm_map,
     catalog: exercises,
   });
@@ -247,6 +248,7 @@ function buildSessionItems(
       group.push(set);
       byExercise.set(set.ex_id, group);
     }
+    const homeHistory = [...(user.state_obj.homeCarry ?? []), ...(user.state_obj.recentTraining ?? [])];
     const scheduled = plan.plan_obj.deload_weeks.includes(week);
     const returning = cycleAt(user.state_obj, date).returning;
     for (const baseItem of planItems) {
@@ -280,7 +282,7 @@ function buildSessionItems(
         });
         const basePrediction =
           frozen?.prediction ??
-          (home ? homePlan(item, home, ex.id, date, user.state_obj.recentTraining, isDeload || returning) : adaptive.predict(item, mem, baseRes.kg, {
+          (home ? homePlan(item, home, ex.id, date, homeHistory, isDeload || returning) : adaptive.predict(item, mem, baseRes.kg, {
             scheduled, returning,
             is_deload: isDeload,
             step_kg: stepKg,
@@ -1199,6 +1201,7 @@ export const sessionService = {
             item.plan.technique,
             item.plan,
             item.prediction.kg,
+            item.prediction.reps,
           );
           if (updated?.pending_jump) nextMap[item.ex_id] = updated;
           else if (updated) {
@@ -1538,7 +1541,10 @@ export const sessionService = {
       for (const [exId, rawSets] of byEx.entries()) {
         if (exCatalog.get(exId)?.meta_obj.home || !isStrength(exId)) continue;
         const sets = rawSets.filter(validateTrainingEvidence);
-        const partial = sets.length !== rawSets.length;
+        const target = targets.find((it) => it.ex_id === exId);
+        const partial = sets.length !== rawSets.length || !target || !!target.split ||
+          sets.length !== target.prediction.sets || new Set(sets.map(s => s.set_idx)).size !== sets.length ||
+          (target.plan.technique === 'normal' && sets.some(s => s.kg !== sets[0]?.kg));
         const painSignals = rawSets.filter(s=>s.confirmed !== false && s.confidence_level !== 'estimated')
           .flatMap(s=>validPain(s.pain) ? [s.pain] : []);
         const painAlert = painSignals.length ? Math.max(...painSignals) : null;
@@ -1560,7 +1566,6 @@ export const sessionService = {
           if (prev && painAlert !== null && painAlert >= 2) nextMap[exId] = {...prev,last_pain:painAlert,pain_guard:2};
           continue;
         }
-        const target = targets.find((it) => it.ex_id === exId);
         const updated = adaptive.updateMemory(
           prev,
           sets,
@@ -1569,8 +1574,10 @@ export const sessionService = {
           target?.plan.technique,
           target ? { ...target.plan, rir: target.prediction.rir } : undefined,
           target?.prediction.kg,
+          target?.prediction.reps,
         );
         if (!updated || updated === prev) continue;
+        updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
         if (partial) {
           // Una muestra parcial no autoriza un récord, aumento, descarga ni adaptación.
           if (painAlert !== null && painAlert >= 2) {updated.last_pain = painAlert; updated.pain_guard = 2;}
@@ -1586,20 +1593,16 @@ export const sessionService = {
         }
         const sessionMax = updated.e1rm;
 
-        if (rawPrev && sessionMax > 0 && !target?.split && !returning) {
-          if (rawPrev.samples.length && sessionMax > Math.max(...rawPrev.samples.map((s) => s.e1rm)) + 0.01) {
+        if (rawPrev && !rawPrev.provisional && !rawPrev.calibration && rawPrev.updated < date && sessionMax > 0 && !target?.split && !returning) {
+          const priorSamples = rawPrev.samples.filter(s => !s.partial && !s.test);
+          if (priorSamples.length && sessionMax > Math.max(...priorSamples.map((s) => s.e1rm)) + 0.01) {
             records.push(target?.name ?? exId);
           }
           // Una calibración aislada no acredita una mejora de rendimiento.
-          if (rawPrev.samples.length >= 2) perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
+          if (new Set(priorSamples.map(s => s.date)).size >= 2) perfSamples.push({ session_e1rm: sessionMax, ewma_prev: rawPrev.ewma, sd: rawPrev.sd });
           if (sessionMax < rawPrev.ewma * DROP_TOLERANCE) declined.add(exId);
         }
 
-        if (target?.split) {
-          updated.drops_in_row = prev?.drops_in_row ?? 0;
-          updated.stagnant_sessions = prev?.stagnant_sessions ?? 0;
-        }
-        updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
         saveInferredEffort(sets, updated);
         nextMap[exId] = updated;
         // Auto-adaptar sparse diff en user_plan_overrides (solo fuera de descarga y si existe en el plan)

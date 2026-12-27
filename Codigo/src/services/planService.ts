@@ -1,3 +1,4 @@
+import { carryHome } from '@/engines/home';
 import { familyProfile } from '@/lib/familyProfile';
 import { messageCalendar } from './messages';
 import { calibrationOptions } from '@/engines/calibration';
@@ -218,6 +219,7 @@ export const planService = {
     await userRepo.saveState(userId, {
       ...user.state_obj,
       run_id: crypto.randomUUID(),
+      homeCarry: carryHome(user.state_obj),
       recentTraining: [],
       active_goal: goal,
       day_moves: {},
@@ -271,7 +273,7 @@ export const planService = {
     // Releer estado fresco por si savePlanOverrides usó respaldo en state_obj
     const fresh = await userRepo.getPublic(userId);
     if (fresh && fresh.state_obj.active_goal !== goal) {
-      await userRepo.saveState(userId, { ...fresh.state_obj, active_goal: goal, recentTraining: [] });
+      await userRepo.saveState(userId, { ...fresh.state_obj, active_goal: goal, homeCarry: carryHome(fresh.state_obj), recentTraining: [] });
     }
     return { goal };
   },
@@ -470,6 +472,8 @@ export const planService = {
     });
     const mem = eng.fromTest(kg, reps, rir, todayBogota());
     const previous = user.state_obj.e1rm_map[exId];
+    mem.calibration = true;
+    mem.samples[0]!.test = true;
     mem.shadow = observe(previous?.shadow,mem.updated,kg,reps,reportedRir);
     if (previous) {
       mem.samples = [...previous.samples, ...mem.samples].slice(-SAMPLES_MAX);
