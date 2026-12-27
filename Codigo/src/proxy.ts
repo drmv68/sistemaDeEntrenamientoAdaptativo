@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { COOKIE_NAME } from '@/config/constants';
 
 export const config = {
-  matcher: ['/reloj/:path*', '/hoy/:path*', '/progreso/:path*', '/planes/:path*', '/api/:path*'],
+  matcher: ['/calibrar/:path*', '/reloj/:path*', '/hoy/:path*', '/progreso/:path*', '/planes/:path*', '/api/:path*'],
 };
 
 function getSecret(): Uint8Array | null {

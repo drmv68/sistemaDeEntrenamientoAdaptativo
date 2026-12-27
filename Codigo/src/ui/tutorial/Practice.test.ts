@@ -18,6 +18,7 @@ it('permite entender el registro antes de elegir un plan real', () => {
   expect(html).toContain('Restar una repetición');
   expect(html).toContain('Terminar sesión');
   expect(html).toContain('Calibrar fuerza');
+  expect(html).toContain('Ver mis máximos estimados');
   expect(html).toContain('¿Cómo lo hago?');
   expect(html).toContain('<svg');
 });
@@ -26,6 +27,7 @@ it('no propone reiniciar el plan y permite repetir sin redirigir', () => {
   const html = render({ plan: true, manual: true, home: true, goal: 'balance' });
   expect(html).toContain('Equilibrio y salud');
   expect(html).toContain('En casa');
+  expect(html).not.toContain('Calibrar fuerza');
   expect(html).toContain('Volver a la app');
   expect(html).not.toContain('Expandir para seleccionar plan');
 });

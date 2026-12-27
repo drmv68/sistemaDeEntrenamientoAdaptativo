@@ -14,7 +14,7 @@ PlanCard.tsx: titulo, descripcion, semanas, badge "Activo · semana N"; boton "A
   ("Tu fuerza aprendida se conserva").
 ExcelImporter.tsx: colapsado. Muestra templateSpec como lista de 3 hojas con semaforo, boton "Descargar
   plantilla", input file .xlsx, resultado: errores por fila (rojo) / avisos (ambar) / exito (verde).
-CalibrateSheet.tsx: elegir ejercicio + kg + reps (steppers) → PATCH calibrate. Texto: "Haz una serie
+CalibrateSheet.tsx: elegir ejercicio + kg + repeticiones → POST /api/calibration. Texto: "Haz una serie
   pesada de 6-10 repeticiones y anotala aqui".
 NutritionCard.tsx: peso promedio semanal (mini sparkline), ritmo kg/sem, mensaje simple y kcal_adjust;
   boton "Anotar peso de hoy" (stepper, por defecto ultimo peso).

@@ -115,22 +115,6 @@ export default function PlanesPage() {
     }
   };
 
-  const handleCalibrate = async (payload: { ex_id: string; kg: number; reps: number; rir?: number }) => {
-    if (pendingCount()) {
-      return 'Sincroniza tus pendientes antes de calibrar.';
-    }
-    const res = await api<{ e1rm: number }>('/api/plans', {
-      method: 'PATCH',
-      body: JSON.stringify({ action: 'calibrate', ...payload }),
-    });
-    if (res.ok) {
-      clearAccountCache();
-      setMsg('Marca calibrada · ' + res.data.e1rm + ' kg de fuerza estimada.');
-      return null;
-    }
-    return res.error.message;
-  };
-
   return (
     <main className="space-y-4 animate-fade-up">
       {error && <p role="alert">{error}</p>}
@@ -141,10 +125,10 @@ export default function PlanesPage() {
             {COPY.nav.planes}
           </h1>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => setCalOpen(true)}>
+        {!active?.bodyweight && <Button variant="ghost" size="sm" onClick={() => setCalOpen(true)}>
           <Sliders size={14} />
           {COPY.plans.calibrate}
-        </Button>
+        </Button>}
       </header>
 
       {msg && (
@@ -228,7 +212,7 @@ export default function PlanesPage() {
         onConfirm={(g) => void confirmActivate(g)}
       />
 
-      {calOpen && <CalibrateSheet open={calOpen} onClose={() => setCalOpen(false)} onCalibrate={handleCalibrate} />}
+      {calOpen && <CalibrateSheet onClose={() => setCalOpen(false)} onSaved={message=>{setCalOpen(false);setMsg(message)}} />}
     </main>
   );
 }

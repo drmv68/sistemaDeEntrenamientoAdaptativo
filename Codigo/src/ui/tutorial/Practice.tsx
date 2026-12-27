@@ -121,7 +121,7 @@ export default function Practice({ manual, plan, home, goal, exit, offeredKey }:
           <p>Si ves segundos, pulsa «Medir» y confirma el tiempo que lograste.</p>
         </details> : <details className="lesson-more">
           <summary>¿Cómo elijo el peso y el esfuerzo? <ChevronDown size={17} aria-hidden /></summary>
-          <p>Si ya conoces una marca, en Planes → Calibrar fuerza anota el peso y las repeticiones de una serie que hiciste con control. Es opcional. Si la omites, ajusta el peso propuesto y registra el real.</p>
+          <p>En Planes → Calibrar fuerza elige un ejercicio y anota una serie real, por ejemplo 40 kg y 8 repeticiones. Así personalizas el peso inicial sin probar tu máximo. Es opcional. En «Ver mis máximos estimados» puedes consultar tus referencias.</p>
           <p>Si la ficha dice «2 en reserva», termina cuando creas que aún podrías hacer dos repeticiones más con buena técnica. Cuenta solo las que hiciste.</p>
           <p>Si completas todas las series en el extremo alto del rango, el sistema puede sugerir más peso. También considera el esfuerzo, las molestias y tus registros anteriores.</p>
         </details>}

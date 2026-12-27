@@ -119,7 +119,7 @@ export const planService = {
           finished,
           active,
           current_week: active && start ? Math.min(p.weeks_total, cycleAt(user!.state_obj, today).week) : null,
-          ...(active ? { goal: activeGoal } : {}),
+          ...(active ? { goal: activeGoal, bodyweight: !!user?.state_obj.active_bodyweight } : {}),
         };
       })
       .filter((p) => !p.archived || p.active || canPublish(userId));
@@ -455,6 +455,8 @@ export const planService = {
 
     const active = user.state_obj.active_plan_id;
     const [plan, base] = await Promise.all([active ? this.getPlan(active) : null, userRepo.getExercises()]);
+    if (plan?.plan_obj.bodyweight || user.state_obj.active_bodyweight)
+      throw new AppError('calibration','Tu plan en casa no necesita calibración con pesas.');
     const exercise = catalog(plan, base).get(exId);
     if (!exercise) throw new AppError('exercise', 'Ejercicio desconocido.');
     if (exercise.meta_obj?.home) throw new AppError('calibration', 'Este ejercicio se practica sin kilos.');
@@ -547,11 +549,16 @@ export const planService = {
     }).filter(d => !full || (d.date >= today && d.turns.length > 0));
   },
 
-  async exercises(userId: string) {
+  async exercises(userId: string, calibration = false) {
     const state = (await userRepo.getPublic(userId))?.state_obj;
     const id = state?.active_plan_id;
     const [plan, base] = await Promise.all([id ? this.getPlan(id) : null, userRepo.getExercises()]);
-    return calibrationOptions(plan, catalog(plan, base), state?.e1rm_map ?? {});
+    if (calibration && (state?.active_bodyweight || plan?.plan_obj.bodyweight)) return [];
+    const all = catalog(plan, base);
+    const options = calibrationOptions(plan, all, state?.e1rm_map ?? {});
+    if (!calibration) return options;
+    return options.filter(o => !all.get(o.id)?.meta_obj?.home)
+      .map(o => ({ ...o, estimate: state?.e1rm_map[o.id]?.e1rm }));
   },
 
   async seedDefaults(): Promise<void> {
