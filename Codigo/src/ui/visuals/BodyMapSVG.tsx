@@ -1,11 +1,12 @@
 'use client';
+import { GymZoneDetail } from './GymZoneDetail';
 import { HomeZoneDetail, stages } from './HomeZoneDetail';
 import type { HomeZone } from '@/engines/homeActivity';
 import { bodyShape, shapePath } from '@/engines/bodyShape';
 import { useMemo, useState } from 'react';
 import { MUSCLE_LABEL, MUSCLE_VIEW } from '@/config/muscles';
 import type { MuscleId, MuscleVolume, Sex, StrengthSeries } from '@/types/contracts';
-import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
+
 
 export interface BodyMapSVGProps {
   homeZones?: HomeZone[];
@@ -205,10 +206,6 @@ export function BodyMapSVG({
     visibleZones?.find(z=>z.sources.length) ?? visibleZones?.find(z=>z.target) ?? visibleZones?.[0];
 
   const isFem = sex === 'F';
-  const activePct = active
-    ? Math.min(100, Math.round((active.fractional / Math.max(1, active.target_max)) * 100))
-    : 0;
-
   return (
     <div className="space-y-3.5">
       <div className="flex items-center justify-between gap-2">
@@ -229,42 +226,6 @@ export function BodyMapSVG({
           ))}
         </div>
 
-        {!homeZones && active && (
-          <SmartDisclosure
-            hover
-            title={MUSCLE_LABEL[active.muscle]}
-            trigger={
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hi)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--text)] cursor-pointer">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: active.alert === 'high' ? 'var(--fire)' : 'var(--accent)' }}
-                />
-                {MUSCLE_LABEL[active.muscle]} · {active.fractional}
-              </span>
-            }
-            simple={() => (
-              <p>
-                <strong>{MUSCLE_LABEL[active.muscle]}</strong>: llevas <strong>{active.fractional}</strong> de{' '}
-                {active.target_min}–{active.target_max} series efectivas esta semana.
-                {active.sources?.map(source => (
-                  <span key={source.name} className="block">{source.name} · {source.sets} {source.direct ? 'directas' : 'indirectas'}</span>
-                ))}
-                {active.example && <span className="block">Sin series directas. Un ejemplo es {active.example}.</span>}
-                {active.alert === 'high'
-                  ? ' Zona muy cargada, no agregues más.'
-                  : active.alert === 'low'
-                    ? ' Aún tiene margen.'
-                    : ' En punto ideal.'}
-              </p>
-            )}
-            tech={() => (
-              <p>
-                Directas: {active.direct} · Indirectas: {active.indirect} (×0.5) = {active.fractional}{' '}
-                fraccionales · Meta: {active.target_min}–{active.target_max}
-              </p>
-            )}
-          />
-        )}
       </div>
 
       <div className="relative flex justify-center py-1">
@@ -343,33 +304,7 @@ export function BodyMapSVG({
       </div>
 
       {zone && <HomeZoneDetail zone={zone} />}
-      {/* Barra interactiva del músculo seleccionado */}
-      {!homeZones && active && (
-        <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[var(--text)]">{MUSCLE_LABEL[active.muscle]}</span>
-            <span className="tabular-nums text-[var(--muted)]">
-              <strong className="text-[var(--text)]">{active.fractional}</strong> / {active.target_min}–
-              {active.target_max} series
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-inset)]">
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${activePct}%`,
-                background:
-                  active.alert === 'high'
-                    ? 'linear-gradient(90deg, #F59E0B, #FBBF24)'
-                    : isFem
-                      ? 'linear-gradient(90deg, #EC4899, #A855F7)'
-                      : 'linear-gradient(90deg, #10B981, #34D399)',
-              }}
-            />
-          </div>
-        </div>
-      )}
-
+      {!homeZones && active && <GymZoneDetail key={active.muscle} zone={active} light={isFem}/>}
       <div className="flex flex-wrap gap-1.5">
         {visibleZones ? visibleZones.map(z=>(
           <button type="button" key={z.muscle} aria-pressed={zone?.muscle===z.muscle}

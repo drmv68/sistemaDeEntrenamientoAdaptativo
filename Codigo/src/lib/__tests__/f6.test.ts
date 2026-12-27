@@ -354,6 +354,23 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     return set;
   }
 
+  it('en gimnasio compara hasta el mismo día, sin mezclar otro ciclo ni escribir memoria', async () => {
+    await measured();
+    await sessionService.close('dani', scope);
+    const monday = storedLogs[0]!;
+    storedLogs.push({ ...monday, id: 'tue', session_date: '2026-12-15' },
+      { ...monday, id: 'otro', log_obj: { ...monday.log_obj, run_id: 'distinto' } });
+    vi.setSystemTime(new Date('2026-12-21T15:00Z'));
+    await measured(40, '2026-12-21');
+    const before = structuredClone(savedState);
+    const data = await progressService.get('dani');
+    expect(data.homeZones).toBeUndefined();
+    expect(data.volume.find(v=>v.muscle==='triceps')).toMatchObject({
+      previousVolume:1, fractional:1, lastWorked:'2026-12-21', sources:[{sets:1,kg:40,reps:9}],
+    });
+    expect(savedState).toEqual(before);
+  });
+
   async function patchSession(body: object) {
     const { PATCH } = await import('@/app/api/session/route');
     return PATCH(

@@ -1,3 +1,4 @@
+import { gymActivity } from '@/engines/gymActivity';
 import { homeActivity } from '@/engines/homeActivity';
 import { weekReview } from '@/engines/weekReview';
 import { cycleAt } from '@/engines/returnPlan';
@@ -35,32 +36,29 @@ export const progressService = {
     ]);
 
     const exercises = catalog(plan, base);
-    const rawWeek = user.state_obj.plan_start_date ? cycleAt(user.state_obj, today).week : 1;
+    const cycle = cycleAt(user.state_obj, today);
+    const rawWeek = user.state_obj.plan_start_date ? cycle.week : 1;
     const week = plan ? Math.min(plan.weeks_total, rawWeek) : rawWeek;
 
     // 1) Volumen semanal fraccional (series realizadas esta semana del plan activo)
-    const setsByEx = weeklySets(
-      plan ? logs.filter((l) => belongs(l, user.state_obj)) : logs,
-      week,
-      undefined,
-      true,
-    );
+    const planLogs = plan ? logs.filter((l) => belongs(l, user.state_obj)) : logs;
+    const setsByEx = weeklySets(planLogs, week, undefined, true);
     const volEngine = new VolumeMatrixEngine({
       exercises: Array.from(exercises.values()),
       priority: plan?.plan_obj.priority,
     });
     const volume = volEngine.compute(setsByEx);
-    volEngine.dispose();
-    for (const row of volume) {
-      row.sources = [];
-      for (const [id, sets] of Object.entries(setsByEx)) {
-        const ex = exercises.get(id);
-        const weight = ex?.meta_obj.muscles[row.muscle];
-        if (ex && weight) row.sources.push({ name: ex.name, sets, direct: weight === 1 });
-      }
-      if (!row.direct) row.example = [...exercises.values()].find(ex =>
-        ex.meta_obj.muscles[row.muscle] === 1 && isStrength(ex.id))?.name;
+    if (plan && !plan.plan_obj.bodyweight) {
+      const cutoff = addDays(today, -7);
+      const comparable = week > 1 && rawWeek === week && !cycle.returning &&
+        !cycle.pauses.some(p => p.date > addDays(today,-14)) &&
+        cycleAt(user.state_obj,cutoff).week === week - 1;
+      const previous = comparable
+        ? volEngine.compute(weeklySets(planLogs.filter(l => l.session_date <= cutoff), week-1, undefined, true))
+        : [];
+      gymActivity(volume,planLogs,exercises,week,today,previous);
     }
+    volEngine.dispose();
 
     // 2) Racha de los últimos 84 días
     const statusByDate = new Map<string, Readiness>();
@@ -130,7 +128,6 @@ export const progressService = {
     nutEngine.dispose();
 
     // 5) Resumen
-    const planLogs = plan ? logs.filter((l) => belongs(l, user.state_obj)) : logs;
     const {
       completed: doneSessions,
       total: totalSessions,

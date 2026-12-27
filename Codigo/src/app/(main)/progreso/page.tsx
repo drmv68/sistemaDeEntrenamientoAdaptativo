@@ -199,7 +199,7 @@ export default function ProgresoPage() {
             <p className="text-[11px] text-[var(--muted)]">
               {progress.homeZones
                 ? 'Toca una zona para ver qué hiciste. La meta cuenta las series obligatorias. Las actividades opcionales también se muestran.'
-                : 'Silueta ilustrativa según tus medidas y actividad. Los colores muestran las series de esta semana.'}
+                : 'Toca una zona para ver qué ejercicios la trabajaron esta semana.'}
             </p>
           </Card>
 
