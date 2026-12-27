@@ -418,7 +418,7 @@ export const sessionService = {
   ) {
     const { date, day_key } = input;
     const [{ user, plan, week }, logs] = await Promise.all([
-      loadActiveContext(userId, date, day_key),
+      loadActiveContext(userId, date, day_key, true),
       userRepo.getLogs(userId, { date }),
     ]);
     const log = logs.find((l) => belongs(l, user.state_obj) && l.day_key === day_key);
@@ -615,7 +615,7 @@ export const sessionService = {
     userId: string,
     input: { revision?: number; date: string; day_key: string; run_id: string; change: Warmup },
   ) {
-    const { user, plan } = await loadActiveContext(userId, input.date, input.day_key);
+    const { user, plan } = await loadActiveContext(userId, input.date, input.day_key, true);
     if ((user.state_obj.run_id ?? plan.id) !== input.run_id)
       throw new AppError('changed_plan', 'El calentamiento era de otro ciclo.', 409);
     const state = user.state_obj;
@@ -1014,8 +1014,11 @@ export const sessionService = {
       watch?: WatchWrite;
     },
   ) {
-    const { user, plan } = await loadActiveContext(userId, input.date, input.day_key);
-    const log = (await userRepo.getLogs(userId, { date: input.date })).find(
+    const [{ user, plan }, logs] = await Promise.all([
+      loadActiveContext(userId, input.date, input.day_key, true),
+      userRepo.getLogs(userId, { date: input.date }),
+    ]);
+    const log = logs.find(
       (l) => belongs(l, user.state_obj) && l.day_key === input.day_key,
     );
     if (!log || (user.state_obj.run_id ?? plan.id) !== input.run_id || log.closed_at) {
@@ -1072,12 +1075,14 @@ export const sessionService = {
     input: { date?: string; run_id?: string; day_key: string; checkin: CheckIn; body_kg?: number },
   ): Promise<{ ok: true; status: Readiness }> {
     const date = input.date ?? todayBogota();
-    const { user, plan, week } = await loadActiveContext(userId, date, input.day_key);
+    const [{ user, plan, week }, logs] = await Promise.all([
+      loadActiveContext(userId, date, input.day_key, true),
+      userRepo.getLogs(userId, { date }),
+    ]);
     if (input.run_id && input.run_id !== (user.state_obj.run_id ?? plan.id)) {
       throw new AppError('changed_plan', 'El registro pertenece a otro ciclo.', 409);
     }
 
-    const logs = await userRepo.getLogs(userId, { date });
     const existing = logs.find(
       (l) => belongs(l, user.state_obj) && l.session_date === date && l.day_key === input.day_key,
     );

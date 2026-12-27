@@ -172,7 +172,7 @@ export default function PlanesPage() {
         </section>
       )}
 
-      <Week key={active?.id} planId={active?.id} />
+      {active && <Week key={active.id} planId={active.id} />}
 
       {admin && archived.length > 0 && (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5 text-sm">

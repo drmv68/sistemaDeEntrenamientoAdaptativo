@@ -502,9 +502,9 @@ export const planService = {
     if (!state?.active_plan_id || !state.plan_start_date) return [];
     const today = todayBogota();
     const monday = mondayOfWeek(today);
-    const [plan, logs, base] = await Promise.all([
+    const [plan, marks, base] = await Promise.all([
       this.getPlan(state.active_plan_id),
-      userRepo.getLogs(userId, { from: monday, progressOnly: true }),
+      userRepo.agendaMarks(userId, state.active_plan_id, state.run_id, monday > state.plan_start_date ? monday : state.plan_start_date),
       userRepo.getExercises(),
     ]);
     const {week, pauses} = cycleAt(state, today);
@@ -521,13 +521,7 @@ export const planService = {
       const resolved = date < state.plan_start_date! || dayWeek > plan.weeks_total ? [] : schedule.get(date) ?? [];
       const message = resolved.length ? phrase?.(date) : undefined;
       const turns = resolved.map((t) => {
-        const started = logs.some(
-          (log) =>
-            belongs(log, state) &&
-            log.session_date === date &&
-            log.day_key === t.key &&
-            Boolean(log.closed_at || log.log_obj.watch_started || log.log_obj.sets.length),
-        );
+        const started = marks.get(date)?.has(t.key) ?? false;
         const items = combineTurnItems(plan, dayWeek, t.source_keys);
         const origins = Object.entries(plan.plan_obj.schedule).filter(([, keys]) => keys.includes(t.key));
         const originalDate = origins.length === 1 ? addDays(mondayOfWeek(date), Number(origins[0]![0]) - 1) : date;
@@ -542,7 +536,7 @@ export const planService = {
           exercises: items.map((it) => ex.get(state.custom_swaps[it.ex_id] ?? it.ex_id)?.name ?? it.ex_id),
         };
       });
-      const occupied = logs.some((log) => belongs(log, state) && log.session_date === date);
+      const occupied = marks.has(date);
       const valid =
         date >= today &&
         !occupied &&
