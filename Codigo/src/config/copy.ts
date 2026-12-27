@@ -17,6 +17,7 @@ export const COPY = {
     tired: 'Hoy vienes cargado. Cuida la técnica, no fuerces.',
     rest: 'Día de recuperación.',
   } satisfies Record<Readiness | 'rest', string>,
+  coachPush: 'Te estoy exigiendo un poco más hoy para ver cómo evolucionas.',
   reason: {
     new: 'Peso inicial estimado. Ajústalo con + y − si hace falta.',
     up: 'Puedes subir el peso. Completaste el objetivo anterior.',

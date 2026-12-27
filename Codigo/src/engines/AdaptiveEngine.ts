@@ -28,7 +28,7 @@ import type {
   SetLog,
 } from '@/types/contracts';
 import { daysApart } from './returnPlan';
-import { known, ratings, validPain, validTech, validateTrainingEvidence } from './evidence';
+import { trainingContext, known, ratings, validPain, validTech, validateTrainingEvidence } from './evidence';
 import { BaseEngine } from './BaseEngine';
 import { EffortInferenceEngine } from './EffortInferenceEngine';
 import { addDays, clamp, epley, linearSlope, loadFor, repsFor, roundTo, sd, weeksBetween } from './math';
@@ -80,10 +80,6 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     });
   }
 
-  private context(item: PlanItem) {
-    return JSON.stringify([item.rep_min,item.rep_max,item.sets,item.tempo,item.technique]);
-  }
-
   updateMemory(
     prev: ExerciseMemory | undefined,
     sets: readonly SetLog[],
@@ -105,7 +101,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     );
     const incomplete = expectedSets !== undefined && (!consistentLoad || valid.length !== expectedSets ||
       sets.length !== valid.length || valid.some((s,i) => s.set_idx !== i+1));
-    const context = planItem ? this.context(planItem) : undefined;
+    const context = planItem ? trainingContext(planItem) : undefined;
     const comparable = prev && prev.updated < date && !prev.calibration && prev.last_complete !== false &&
       prev.context === context && daysApart(prev.updated,date) <= 7;
     if (prev && !comparable) prev = {...prev,ceiling:undefined,watchTop:undefined,stagnant_sessions:0,surplus:undefined};
@@ -496,7 +492,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       );
     }
 
-    if (mem.context && mem.context !== this.context(item))
+    if (mem.context && mem.context !== trainingContext(item))
       return make('hold', Math.min(mem.last_kg, baselineKg), item.rep_min, item.sets, targetRir,
         undefined, 'Cambió la rutina. Ajusté la referencia con tu fuerza anterior.');
     // Técnicas de densidad: progresar solo con la serie de activación (S1)
@@ -635,7 +631,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const nextReps = Math.min(Math.floor(total / evalReps.length) + (extra ? 2 : 1), item.rep_max);
     if (extra && nextReps > Math.max(...evalReps))
       return make('reps_up',mem.last_kg,nextReps,item.sets,targetRir,undefined,
-        'Te estoy exigiendo un poco más hoy para ver cómo evolucionas.');
+        COPY.coachPush);
     if ((mem.stagnant_sessions ?? 0) >= 3 && !atTop)
       return make('reps_up',mem.last_kg,nextReps,item.sets,targetRir,undefined,
         'Llevas varias sesiones en el mismo punto. Intenta una repetición más en la serie que más te cuesta.');

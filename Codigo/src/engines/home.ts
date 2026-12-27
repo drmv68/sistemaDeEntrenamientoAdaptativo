@@ -1,3 +1,4 @@
+import { COPY } from '@/config/copy';
 import type {
   Exercise,
   HomeExercise,
@@ -84,17 +85,11 @@ export function carryHome(state: Pick<UserState,'homeCarry'|'recentTraining'>) {
     .map(({date, home}) => ({date, home, key: '', good: false, easy: []}));
 }
 
-export function homePlan(
-  item: PlanItem,
-  home: HomeExercise,
-  id: string,
-  date: string,
-  history: UserState['recentTraining'],
-  light: boolean,
-): Prediction {
-  const base = homeTarget(item, home);
+export function recentHomeMarks(
+  home: HomeExercise, id: string, date: string, history: UserState['recentTraining'],
+) {
   const since = addDays(date, -21);
-  const seen = (history ?? [])
+  return (history ?? [])
     .flatMap((turn) => {
       const mark = turn.home?.[id];
       return mark &&
@@ -106,6 +101,18 @@ export function homePlan(
         : [];
     })
     .reverse();
+}
+
+export function homePlan(
+  item: PlanItem,
+  home: HomeExercise,
+  id: string,
+  date: string,
+  history: UserState['recentTraining'],
+  light: boolean,
+): Prediction {
+  const base = homeTarget(item, home);
+  const seen = recentHomeMarks(home, id, date, history);
   const last = seen[0]?.mark;
   if (last?.pain)
     return {
@@ -143,7 +150,7 @@ export function homePlan(
     reps,
     action: 'reps_up',
     undoReps: held,
-    reason_simple: 'Te estoy exigiendo un poco más hoy para ver cómo evolucionas.'
+    reason_simple: COPY.coachPush
   };
 }
 

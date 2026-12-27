@@ -1,5 +1,9 @@
-import type { SetLog, SessionLog, ExerciseMemory } from '@/types/contracts';
+import type { PlanItem, SetLog, SessionLog, ExerciseMemory } from '@/types/contracts';
 import { isStrength } from './units';
+
+export function trainingContext(item: PlanItem) {
+  return JSON.stringify([item.rep_min,item.rep_max,item.sets,item.tempo,item.technique]);
+}
 
 export function known(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);

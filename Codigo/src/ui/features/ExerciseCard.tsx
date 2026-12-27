@@ -10,7 +10,7 @@ import { COPY } from '@/config/copy';
 import { MUSCLE_LABEL } from '@/config/muscles';
 import { unitFor } from '@/engines/units';
 import type { Pain, SessionItemDTO, SetLog, Tech } from '@/types/contracts';
-import { PlainLanguageAdapter } from '@/engines/PlainLanguageAdapter';
+import { CoachNote } from './CoachNote';
 import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
 import { ExerciseGuide } from './ExerciseGuide';
 import { useHaptics } from '@/ui/hooks/useHaptics';
@@ -216,21 +216,7 @@ export function ExerciseCard({
             )}
             tech={() => (
               <div className="space-y-1">
-                {!home && <p>El máximo teórico estima cuánto levantarías una vez. Sigue el peso indicado para tu serie.</p>}
                 <p>{item.layer2.tech}</p>
-                {item.inferred_rir !== undefined && (
-                  <p className="text-xs text-[var(--text-soft)]">
-                    Repeticiones que estimamos que te quedaban (RIR) ≈ {item.inferred_rir}.
-                  </p>
-                )}
-                {item.prediction.evidence && (
-                  <p className="text-xs text-[var(--muted)]">
-                    {item.prediction.evidence.level} · {item.prediction.evidence.steps}{' '}
-                    {item.prediction.evidence.steps === 1 ? 'incremento' : 'incrementos'} de {item.step_kg} kg
-                    ({item.prediction.evidence.hits}/{item.prediction.evidence.total} marcas previas ≥{' '}
-                    {item.prediction.evidence.required} kg e1RM).
-                  </p>
-                )}
                 <p className="text-[var(--text-soft)]">{item.layer2.science}</p>
               </div>
             )}
@@ -256,19 +242,7 @@ export function ExerciseCard({
           {home.perSide && <span className="block text-xs text-[var(--muted)]">Marca la serie después de hacer ambos lados.</span>}
         </p>}
         <ExerciseGuide id={item.ex_id} home={home} chip={item.chip} key={item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
-        <p className="text-xs text-[var(--muted)]">{home && item.done.some(s=>s.pain !== null && s.pain >= 2)
-          ? 'Si sigue doliendo, detén el ejercicio.'
-          : home && item.prediction.undoReps !== undefined && manualReps === item.prediction.undoReps
-            ? 'Mantienes la cantidad anterior.' : item.prediction.reason_simple}</p>
-
-        {item.layer2.e1rm !== null && unit === 'reps' && (
-          <p className="text-[11px] text-[var(--faint)]">
-            Máximo teórico ≈ <span className="font-medium text-[var(--muted)]">{item.layer2.e1rm} kg</span>
-            {item.inferred_rir !== undefined &&
-              ` · Última vez, ${PlainLanguageAdapter.reserve(item.inferred_rir)}`}
-          </p>
-        )}
-
+        {!editing && <CoachNote key={item.ex_id} item={item} kg={kg} reps={reps} />}
         </>}
 
         {(!review || review === 'closed') && item.done.length > 0 && (

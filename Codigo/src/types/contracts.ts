@@ -296,7 +296,17 @@ export interface Prediction {
   swap_to?: string;
 }
 
+// Resumen de lectura para Hoy. Nunca forma parte de la receta ni del registro.
+export interface CoachReference {
+  date: string;
+  low: number;
+  high?: number;
+  kg?: number;
+  target?: number;
+}
+
 export interface SessionItemDTO {
+  reference?: CoachReference;
   homeChoice?: { original: SessionItemDTO; next: SessionItemDTO };
   homeBase?: Prediction;
   home?: HomeExercise;
@@ -382,7 +392,7 @@ export interface StrengthSeries {
   analysis?: ReturnType<typeof import('@/engines/insights').diagnose>;
   ex_id: string;
   name: string;
-  points: { date: string; e1rm: number }[];
+  points: ExerciseMemory['samples'];
   projection: { date: string; e1rm: number }[];
   slope_week: number;
 }

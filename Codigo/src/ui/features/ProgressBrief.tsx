@@ -43,28 +43,44 @@ export function StrengthBrief({series}:{series:StrengthSeries}) {
   const best=Math.max(...series.points.map(p=>p.e1rm));
   const target=series.projection.at(-1);
   const analysis=series.analysis;
-  const delta=prev ? last.e1rm-prev.e1rm : 0;
+  const delta=prev ? Math.round((last.e1rm-prev.e1rm)*100)/100 : 0;
+  const trend = analysis?.declining ? 'La fuerza estimada viene bajando. Revisa cómo descansaste esos días.'
+    : analysis?.stable ? 'Tus últimas cuatro marcas son muy parecidas.'
+    : analysis?.interval && analysis.interval.low > 0 ? 'Tu fuerza estimada viene subiendo.' : null;
   return <details className="rounded-xl bg-[var(--surface)] px-3 text-sm">
     <summary className="cursor-pointer py-3 font-medium">
       {prev ? delta===0 ? 'Igual que la marca anterior' :
         (delta>0?'+':'−')+number(Math.abs(delta))+' kg de fuerza estimada' : 'Tu primera referencia'}
     </summary>
-    <div className="space-y-2 pb-3 text-xs leading-5">
+    <div className="space-y-2 pb-3 text-xs leading-5 text-[var(--text-soft)]">
+      {trend && <p className={analysis?.declining ? 'text-[var(--gold)]' : 'font-medium'}>{trend}</p>}
       {prev && <p>Del {date(prev.date)} al {date(last.date)} pasaste de {number(prev.e1rm)} a {number(last.e1rm)} kg
         {prev.e1rm>0 && <> ({delta>0?'+':''}{number(delta/prev.e1rm*100)} %)</>}.
         {delta<0 && ' Una sola bajada no define tu tendencia.'}</p>}
-      <p>Mejor estimación del historial visible · {number(best)} kg</p>
+      <p>Mejor marca comparable · {number(best)} kg</p>
       {target ? <p>Para el {date(target.date)} estimamos un máximo de {number(target.e1rm)} kg si mantienes este ritmo. El peso de tus series se consulta en Hoy.</p> :
         <p>{series.pending ? 'Estamos esperando otra sesión comparable para confirmar el cambio de peso.' :
           (analysis?.count ?? 0)<4 ? 'Para proyectar necesitamos registros de al menos cuatro días distintos.' :
           'Registra otra sesión para actualizar tu pronóstico.'}</p>}
-      {analysis?.interval && <details>
-        <summary className="cursor-pointer py-2 text-[var(--accent)]">Ver tendencia estadística</summary>
-        <p>Cambio semanal estimado en los últimos {analysis.interval.n} días con registro · {number(analysis.interval.slope)} kg/semana.</p>
-        <p>Intervalo de confianza del 80 % para la pendiente · {number(analysis.interval.low)} a {number(analysis.interval.high)} kg/semana.</p>
-        <p>{analysis.interval.low<=0 && analysis.interval.high>=0 ?
-          'El intervalo incluye cero. Aún no hay una dirección clara.' :
-          'El intervalo describe la tendencia de las estimaciones, no el peso de tu próxima sesión.'}</p>
+      {analysis && analysis.mae !== null && <details className="border-t border-[var(--border)]">
+        <summary className="cursor-pointer py-2 text-[var(--accent)]">¿Qué tan cerca estuvo el pronóstico?</summary>
+        <div className="space-y-2 text-[var(--muted)]">
+          <p>Al revisar {analysis.count} días de este ejercicio, la diferencia media fue de <strong className="text-[var(--text)]">{number(analysis.mae)} kg</strong> en {analysis.comparisons} comparaciones de fuerza estimada.</p>
+          <p>Simulamos cada día con sus datos anteriores. {analysis.trend
+            ? 'Seguir la tendencia dio menos error que repetir la última marca.'
+            : 'Tomamos como referencia la última marca completa.'} Esta diferencia se refiere al historial.</p>
+          {analysis.bias != null && <p>{analysis.bias === 0 ? 'Los desvíos se compensaron en promedio.' :
+            'En promedio, la estimación quedó ' + number(Math.abs(analysis.bias)) + ' kg por ' +
+            (analysis.bias > 0 ? 'encima' : 'debajo') + ' de lo observado.'}</p>}
+          {analysis.interval && <div className="space-y-1">
+            <p className="font-medium text-[var(--text)]">Tendencia · Confianza {analysis.confidence.toLowerCase()}</p>
+            <p>Cambio estimado en {analysis.interval.n} días con registro · {number(analysis.interval.slope)} kg por semana.</p>
+            <p>Intervalo de confianza del 80 % · {number(analysis.interval.low)} a {number(analysis.interval.high)} kg por semana.</p>
+            <p>{analysis.interval.low<=0 && analysis.interval.high>=0 ?
+              'El intervalo incluye cero. Aún no hay una dirección clara.' :
+              'Es el ritmo de cambio de tu fuerza estimada. El peso para entrenar está en Hoy.'}</p>
+          </div>}
+        </div>
       </details>}
     </div>
   </details>;

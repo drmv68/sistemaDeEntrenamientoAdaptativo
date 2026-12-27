@@ -1,3 +1,4 @@
+import { withCoachReferences } from './coachReferences';
 import { missingSets } from '@/lib/sessionCompletion';
 import { familyProfile } from '@/lib/familyProfile';
 import { messageCalendar } from './messages';
@@ -598,7 +599,8 @@ export const sessionService = {
       ),
       checkin: log?.log_obj.reported ? log.log_obj.checkin : undefined,
       run_id: user.state_obj.run_id ?? plan.id,
-      items,
+      items: opts?.watch || log?.closed_at || log?.log_obj.pending_close || log?.log_obj.retroactive
+        ? items : withCoachReferences(items, user.state_obj, date),
       extras: {},
       plan_finished: false,
     };
