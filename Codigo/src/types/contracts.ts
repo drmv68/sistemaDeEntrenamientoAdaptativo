@@ -403,6 +403,7 @@ export interface ProgressDTO {
 }
 
 export interface PlanCardDTO {
+  bodyweight?: boolean;
   archived?: boolean;
   id: string;
   title: string;
