@@ -36,9 +36,10 @@ function Slot({
   renderCard: ExerciseDeckProps['renderCard'];
 }) {
   // Montar por demanda y conservar los ajustes de peso y repeticiones al recoger la ficha.
-  const guide = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [visited, setVisited] = useState(open);
   if (open && !visited) setVisited(true);
+  if (!open && guideOpen) setGuideOpen(false);
   const { prediction: p } = item;
   const unit = item.home?.unit ?? unitFor(item.ex_id);
   const last = item.done.at(-1);
@@ -101,7 +102,7 @@ function Slot({
               Recoger ficha <ChevronUp size={14} />
             </button>
           )}
-          {visited && <GuideState value={guide}>{renderCard(item)}</GuideState>}
+          {visited && <GuideState value={[guideOpen, setGuideOpen]}>{renderCard(item)}</GuideState>}
         </div>
       </div>
     </div>
