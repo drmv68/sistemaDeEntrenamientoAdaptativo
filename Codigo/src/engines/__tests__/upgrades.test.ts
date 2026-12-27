@@ -282,13 +282,13 @@ describe('Protección ML (retroactive / merged), saludo y recordatorios Google C
     expect(greetingForHour(15)).toBe('Buenas tardes');
     expect(greetingForHour(21)).toBe('Buenas noches');
     const def = resolveGreeting('Yuyu', { enabled: false }, new Date('2026-12-15T14:00:00Z')); // 9 AM Bogotá
-    expect(def).toEqual({ phrase: 'Buenos días, Yuyu', zoneLabel: 'Bogotá', personalized: false });
+    expect(def).toEqual({ phrase: 'Buenos días, Yuyu', zoneLabel: 'Colombia', personalized: false });
     const custom = resolveGreeting(
       'Yuyu',
       { enabled: true, timeZone: 'Europe/Madrid', label: 'Madrid' },
       new Date('2026-12-15T14:00:00Z'), // 15:00 Madrid
     );
-    expect(custom).toEqual({ phrase: 'Buenas tardes, Yuyu', zoneLabel: 'Madrid', personalized: true });
+    expect(custom).toEqual({ phrase: 'Buenas tardes, Yuyu', zoneLabel: 'España', personalized: true });
   });
 
   it('genera archivo .ics con alarma nativa a la hora del aviso', () => {

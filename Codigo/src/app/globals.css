@@ -2,7 +2,9 @@
 :root { --guide-stage: #0b0b0d; }
 
 :root,
-[data-sex="M"] {
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --map-end: #34D399;
   --bg: #09090B;
   --bg-glow: radial-gradient(circle at 80% -10%, rgba(16, 185, 129, 0.08), transparent 45%),
     radial-gradient(circle at 10% 10%, rgba(245, 158, 11, 0.05), transparent 40%);
@@ -40,8 +42,10 @@
   --font-display: ui-sans-serif, system-ui, sans-serif;
 }
 
-/* Estética femenina luminosa: blanco marfil + rosado fucsia + morado orquídea + amarillo solar */
-[data-sex="F"] {
+
+:root[data-profile="F"][data-theme="light"], :root:not([data-theme]) [data-sex="F"] {
+  color-scheme: light;
+  --map-end: #A855F7;
   --bg: #FDFBFF;
   --bg-glow: radial-gradient(circle at 88% 0%, rgba(236, 72, 153, 0.12), transparent 42%),
     radial-gradient(circle at 8% 12%, rgba(168, 85, 247, 0.12), transparent 44%),
@@ -78,6 +82,92 @@
   --shadow-float: 0 20px 44px -12px rgba(147, 51, 234, 0.24);
   --font-body: ui-sans-serif, system-ui, sans-serif;
   --font-display: ui-sans-serif, system-ui, sans-serif;
+}
+
+:root[data-profile="M"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #F4F8F6;
+  --bg-glow: radial-gradient(ellipse at 85% 0%, #10b98112, transparent 50%);
+  --card: #FFFFFF;
+  --card-hi: #F1F9F5;
+  --surface: #06452c0b;
+  --surface-hi: #056c4017;
+  --surface-inset: #EDF3F0;
+  --nav-bg: #ffffffed;
+  --border: #052e241d;
+  --border-hi: #10372942;
+  --text: #0D1713;
+  --text-soft: #243730;
+  --muted: #4C6259;
+  --faint: #536860;
+  /* Esmeralda en superficies y una variante con contraste para texto pequeño. */
+  --accent: #007451;
+  --accent-fill: #10B981;
+  --accent-text: #06281E;
+  --accent-soft: #00986614;
+  --accent-border: #00865655;
+  --map-end: #059669;
+  --secondary: #006584;
+  --secondary-soft: #0284c712;
+  --gold: #915000;
+  --gold-bg: #FFF4D8;
+  --gold-border: #EABE65;
+  --fire: #AF4C05;
+  --solid: var(--accent-fill, var(--accent));
+  --tired: #6353A6;
+  --rest: #DCE7E1;
+  --danger: #AD1A37;
+  --danger-bg: #FFF1F2;
+  --danger-border: #FCA6B6;
+  --shadow-card: 0 8px 24px -12px #143b2a22;
+  --shadow-float: 0 20px 48px -14px #143b2a38;
+}
+
+:root[data-profile="M"][data-theme="light"] [class~="bg-[var(--accent)]"] {
+  background-color: var(--accent-fill);
+}
+
+:root[data-profile="F"][data-theme="dark"] {
+  --bg: #100D17;
+  --bg-glow: radial-gradient(ellipse at 90% -12%, #c962f12b, transparent 48%),
+    radial-gradient(ellipse at 6% 94%, #f0468b10, transparent 47%);
+  --card: #1C1726;
+  --card-hi: #292036;
+  --surface: #d9b9ff10;
+  --surface-hi: #f4b7ed21;
+  --surface-inset: #140F1D;
+  --nav-bg: #18121ff2;
+  --border: #e1c0ff20;
+  --border-hi: #d3aaf744;
+  --text: #FCF6FF;
+  --text-soft: #E5D9EE;
+  --muted: #C3B1D1;
+  --faint: #B6A2C7;
+  --accent: #FF94CB;
+  --accent-text: #360E28;
+  --accent-soft: #fc75b91a;
+  --accent-border: #ff8acc58;
+  --map-end: #BD95FF;
+  --secondary: #C7A2FF;
+  --secondary-soft: #bb86ff1d;
+  --gold: #FFD196;
+  --gold-bg: #ffbd7617;
+  --gold-border: #ffbd764f;
+  --fire: #FFAE78;
+  --solid: var(--accent);
+  --tired: #B29AFF;
+  --rest: #362943;
+  --danger: #FFABB9;
+  --danger-bg: #ff71831a;
+  --danger-border: #ff71834d;
+  --shadow-card: 0 10px 24px -14px #08040db0;
+  --shadow-float: 0 20px 50px -12px #06030cd9;
+}
+
+:root[data-profile="F"][data-theme="dark"] .yuyu-pill {
+  background: linear-gradient(105deg, #452439, #342449);
+  border-color: var(--accent-border);
+  color: #FFD5EC;
 }
 
 html,

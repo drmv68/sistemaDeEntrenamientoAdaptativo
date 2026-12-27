@@ -1,11 +1,8 @@
 'use client';
-import { readPref } from '@/lib/clientPrefs';
 
 import { Flame } from 'lucide-react';
 import { useState } from 'react';
 import type { SessionDTO } from '@/types/contracts';
-import { cachedData } from '@/ui/hooks/useApi';
-import { useAccount } from '@/ui/Account';
 import { isStrength } from '@/engines/units';
 import { trainedMuscles, warmup } from '@/engines/recovery';
 import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
@@ -34,28 +31,18 @@ const RAMP_EXPLAIN: Record<number, { title: string; reps: string; simple: string
   },
 };
 
-export function RampGuide() {
-  const { id } = useAccount();
-  const [choices] = useState(() => {
-    const day = readPref<string>('gym.activeDay:' + id, true);
-    const first = cachedData<SessionDTO>('/api/session');
-    const current =
-      day && day !== first?.day_key
-        ? cachedData<SessionDTO>('/api/session?day=' + encodeURIComponent(day))
-        : first;
-    const items = current && (!day || current.day_key === day) ? current.items : [];
-    const trained = trainedMuscles(items);
-    return items
-      .filter((it) => it.is_compound && isStrength(it.ex_id))
-      .sort((a, b) => Number(trained.has(a.chip)) - Number(trained.has(b.chip)))
-      .map((it) => ({
-        id: it.ex_id,
-        name: it.name,
-        kg: it.done.at(-1)?.kg ?? it.prediction.kg,
-        step: it.step_kg,
-      }))
-      .filter((it) => it.kg > 0);
-  });
+export function RampGuide({ items }: { items: SessionDTO['items'] }) {
+  const trained = trainedMuscles(items);
+  const choices = items
+    .filter((it) => !it.home && it.is_compound && isStrength(it.ex_id))
+    .sort((a, b) => Number(trained.has(a.chip)) - Number(trained.has(b.chip)))
+    .map((it) => ({
+      id: it.ex_id,
+      name: it.name,
+      kg: it.done.at(-1)?.kg ?? it.prediction.kg,
+      step: it.step_kg,
+    }))
+    .filter((it) => it.kg > 0);
   const [targetKg, setTargetKg] = useState(choices[0]?.kg ?? 0);
   const [step, setStep] = useState(choices[0]?.step ?? 2.5);
   const steps = warmup(targetKg, step);
