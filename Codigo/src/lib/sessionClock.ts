@@ -6,9 +6,9 @@ export type Clock = {
 };
 const idle = 20 * 60000;
 
-export function validClock(c: Clock | null, now: number): c is Clock {
+export function validClock(c: Clock | null, now: number, measuring = false): c is Clock {
   return !!c && [c.startedAt,c.lastSetAt,c.restEndAt,c.restTargetS].every(Number.isFinite)
-    && c.startedAt <= c.lastSetAt && c.lastSetAt <= now && now - c.lastSetAt <= idle
+    && c.startedAt <= c.lastSetAt && c.lastSetAt <= now && now - (measuring ? c.restEndAt : c.lastSetAt) <= idle
     && c.restEndAt >= c.lastSetAt && c.restTargetS >= 0;
 }
 

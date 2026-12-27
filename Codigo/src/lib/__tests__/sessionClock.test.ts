@@ -29,3 +29,12 @@ it('acota el cierre olvidado sin quitar descansos entre series', () => {
   expect(duration([now],now+60000,now-60000)).toEqual({minutes:2,clamped:false,measured:true});
   expect(duration([],now)).toBeNull();
 });
+
+it('una actividad de 30 min termina aunque el descanso inactivo caducaría a los 20', () => {
+  const movement = recordSet(null, now, 1800);
+  const after = now + 1800100;
+  expect(validClock(movement, after)).toBe(false);
+  expect(validClock(movement, after, true)).toBe(true);
+  expect(clockView(movement, after).remaining).toBe(0);
+  expect(validClock(movement, after + 1200000, true)).toBe(false);
+});

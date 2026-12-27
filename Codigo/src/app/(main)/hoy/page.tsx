@@ -36,7 +36,9 @@ import { WarmupCard } from '@/ui/features/WarmupCard';
 
 import { Share } from '@/ui/features/WorkoutTools';
 import { useHaptics } from '@/ui/hooks/useHaptics';
-import { useApi } from '@/ui/hooks/useApi';
+import { ClosedReview, FinishReview, PreviousClose } from '@/ui/features/SessionReview';
+import { completion } from '@/lib/sessionCompletion';
+import { invalidateCachePaths, useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
 import { Skeleton } from '@/ui/primitives/Skeleton';
@@ -81,6 +83,8 @@ export default function HoyPage() {
     };
   }, [date]);
 
+  const [reviewTurn, setReviewTurn] = useState('');
+  const [saving, setSaving] = useState(false);
   const [closing, setClosing] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -104,7 +108,10 @@ export default function HoyPage() {
       setQueued(res.remaining);
       setReviewed(nextNotice());
       setActionError(res.reviewed && !res.remaining ? null : (res.error ?? null));
-      if (!res.remaining) void refetch();
+      if (!res.remaining) {
+        if (res.sent) invalidateCachePaths(['/api/session','/api/progress']);
+        void refetch();
+      }
     });
     return () => {
       window.removeEventListener('storage', refreshReview);
@@ -115,10 +122,10 @@ export default function HoyPage() {
     };
   }, [refetch]);
 
-  const sendOrQueue = async (mutationId: string, url: string, method: 'PATCH' | 'POST', body: unknown) => {
+  const sendOrQueue = async (mutationId: string, url: string, method: 'PATCH' | 'POST', body: object, refresh = true) => {
     try {
       setQueued(
-        enqueue({ id: mutationId, url, method, body: { ...(body as object), run_id: session?.run_id } }),
+        enqueue({ id: mutationId, url, method, body: { run_id: session?.run_id, ...body } }),
       );
     } catch {
       setActionError('No se guardó el registro. Revisa el almacenamiento y vuelve a intentar.');
@@ -128,7 +135,11 @@ export default function HoyPage() {
     const result = await flush();
     setQueued(result.remaining);
     setReviewed(nextNotice());
-    if (!result.remaining) void refetch();
+    if (!result.remaining && (refresh || result.reviewed)) {
+      if (result.sent && 'action' in body && (body.action === 'close' || session?.closed || body.action === 'add_missing'))
+        invalidateCachePaths(['/api/progress','/api/session']);
+      await refetch();
+    }
     setActionError(result.reviewed && !result.remaining ? null : (result.error ?? null));
     return result;
   };
@@ -156,10 +167,9 @@ export default function HoyPage() {
   }
 
   const closedInfo = Boolean(session.closed);
-  const doneSets = session.items.reduce((acc, it) => acc + it.done.length, 0);
-  const totalSets = session.items.reduce((acc, it) => acc + it.prediction.sets, 0);
+  const { done: doneSets, total: totalSets, missing } = completion(session);
 
-  const handleSet = (exId: string, set: SetLog) => {
+  const handleSet = (exId: string, set: SetLog, closingNext = false) => {
     setActionError(null);
     const enrichedSet = set;
     mutate((prev) =>
@@ -180,7 +190,7 @@ export default function HoyPage() {
           }
         : prev,
     );
-    void sendOrQueue(
+    return sendOrQueue(
       enrichedSet.id,
       enrichedSet.source === 'watch' ? '/api/watch' : '/api/session',
       'PATCH',
@@ -190,6 +200,7 @@ export default function HoyPage() {
         day_key: session.day_key,
         set: enrichedSet,
       },
+      !closingNext,
     );
   };
 
@@ -223,8 +234,6 @@ export default function HoyPage() {
       day_key: session.day_key,
       date: session.date,
       id: s.id,
-    }).then((result) => {
-      if (item.split && result && !result.remaining) void refetch();
     });
   };
   const handleSwap = async (fromId: string, toId: string, permanent: boolean) => {
@@ -303,21 +312,55 @@ export default function HoyPage() {
     });
   };
 
-  const handleClose = async () => {
+  const saveClosed = async (record: SessionDTO, set: SetLog) => {
+    setSaving(true);
+    try {
+      const result = await sendOrQueue(set.id, '/api/session', 'PATCH', {
+        action: set.revision === undefined ? 'add_missing' : 'set',
+        run_id: record.run_id,
+        sync_rev: record.sync_rev,
+        date: record.date,
+        day_key: record.day_key,
+        set,
+      });
+      return Boolean(result?.sent && !result.reviewed && !result.remaining);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClose = async (confirmedMissing = 0) => {
+    setReviewTurn('');
     setClosing(true);
     setActionError(null);
     const result = await sendOrQueue('close', '/api/session', 'PATCH', {
       action: 'close',
+      confirmedMissing,
       date: session.date,
       day_key: session.day_key,
     });
     if (result && !result.reviewed) timer.skip();
-    if (result && !result.remaining && !result.reviewed) {
-      await refetch();
-      void celebrate(sex, 'session');
+    if (result?.sent && !result.remaining && !result.reviewed) {
+      if (!confirmedMissing) void celebrate(sex, 'session');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     setClosing(false);
+  };
+
+  const confirmMissing = async (set: SetLog) => {
+    setSaving(true);
+    try {
+      const last = missing === 1;
+      const result = await handleSet(set.ex_id, { ...set, late_entry: true }, last);
+      if (!result || result.reviewed || result.login || (result.error && !result.remaining)) {
+        setReviewTurn('');
+        return;
+      }
+      if (last) await handleClose();
+      else if (result.remaining) setReviewTurn('');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const clearReview = async () => {
@@ -384,7 +427,10 @@ export default function HoyPage() {
     </>
   );
 
-  const family = session.familyMessage ? <FamilyMessage message={session.familyMessage}/> : null;
+  const family = <>
+    {session.familyMessage && <FamilyMessage message={session.familyMessage}/>}
+    {session.previousClose && <PreviousClose key={session.previousClose.date + session.previousClose.key} previous={session.previousClose} busy={saving || !!queued} onSave={saveClosed}/>}
+  </>;
   if (session.coach)
     return <main className="space-y-4 animate-fade-up">{pendingNotice}{family}<RestCoachCard coach={session.coach}/></main>;
 
@@ -473,12 +519,6 @@ export default function HoyPage() {
       )}
       {closedInfo && <SessionSummary session={session} actions={<Share session={session} />} />}
 
-      {session.correctable && (
-        <p className="text-xs text-[var(--muted)]">
-          Abre un ejercicio y toca una serie para corregirla. Disponible en tu último cierre durante 24 h.
-        </p>
-      )}
-
       {/* Calentamiento inicial único de hoy (se oculta al omitir o iniciar la rutina; regresa mañana) */}
       <WarmupCard
         key={session.run_id + ':' + session.day_key}
@@ -513,7 +553,9 @@ export default function HoyPage() {
       )}
 
       {/* Tarjetero estilo notificaciones de Apple iPhone */}
-      <ExerciseDeck
+      {closedInfo ? (
+        <ClosedReview key={turn} session={session} busy={saving || !!queued} onSave={saveClosed} />
+      ) : <ExerciseDeck
         key={[session.date, session.run_id, session.day_key].join(':')}
         items={session.items}
         renderCard={(item) => (
@@ -524,7 +566,7 @@ export default function HoyPage() {
             )}
             item={item}
             correctable={session.correctable}
-            disabled={!session.editable || Boolean(closedInfo) || closing}
+            disabled={!session.editable || saving || closing}
             onSet={(s) => handleSet(item.ex_id, s)}
             onRevertOverride={(k) => void handleRevertOverride(k)}
             onStep={async (step) => {
@@ -540,18 +582,20 @@ export default function HoyPage() {
           />
         )}
         footer={
-          !closedInfo ? (
             <Button
               full
               size="lg"
-              disabled={doneSets === 0 || closing || (!session.editable && !session.closing_pending)}
-              onClick={() => void handleClose()}
+              disabled={doneSets === 0 || saving || closing || (!session.editable && !session.closing_pending)}
+              onClick={() => missing && !session.closing_pending ? setReviewTurn(turn) : void handleClose()}
             >
               {closing ? 'Guardando...' : session.closing_pending ? 'Reintentar cierre' : COPY.session.finish}
             </Button>
-          ) : undefined
         }
-      />
+      />}
+      {reviewTurn && reviewTurn === turn && !closedInfo && missing > 0 && (
+        <FinishReview session={session} busy={saving || closing}
+          onCancel={() => setReviewTurn('')} onFinish={handleClose} onSet={confirmMissing} />
+      )}
 
       {quickOpen && <QuickSessionSheet
         onMoved={() => void refetch()}

@@ -1,7 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { recoveryWindows } from '@/engines/cardio';
-import { SET_SECONDS } from '@/engines/pacing';
+import { orderedMeasurements, SET_SECONDS } from '@/engines/pacing';
 import { todayBogota } from '@/lib/calendar';
 import { watchSessionId } from '@/lib/setSchema';
 import { AppError } from '@/lib/http';
@@ -61,7 +61,7 @@ export async function savePulse(user: string, raw: unknown) {
     updated = 0;
   for (const log of logs) {
     let dirty = false;
-    const sets = [...log.log_obj.sets].sort((a, b) => Date.parse(a.done_at) - Date.parse(b.done_at));
+    const sets = orderedMeasurements(log.log_obj.sets);
     for (const [i, set] of sets.entries()) {
       const end = Date.parse(set.done_at);
       if (!set.confirmed || !Number.isFinite(end) || end < first - 4000 || end > last) continue;

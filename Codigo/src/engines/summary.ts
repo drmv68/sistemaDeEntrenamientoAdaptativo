@@ -17,7 +17,7 @@ export function best(sets: SetLog[]) {
 
 export function weeklySummary(log: SessionLog, history: SessionLog[]) {
   const sets = log.log_obj.sets;
-  const stamps = sets.map((s) => Date.parse(s.done_at)).filter(Number.isFinite);
+  const stamps = sets.filter(s => !s.late_entry).map((s) => Date.parse(s.done_at)).filter(Number.isFinite);
   const time = log.log_obj.retroactive ? null : duration(stamps, Date.parse(log.closed_at ?? ''), Date.parse(log.log_obj.watch_started_at ?? ''));
   const previous = history.filter(l => l.closed_at && !l.log_obj.pending_close &&
       l.session_date < log.session_date && l.day_key === log.day_key &&

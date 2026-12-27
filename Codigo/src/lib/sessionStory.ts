@@ -1,3 +1,4 @@
+import { completion } from '@/lib/sessionCompletion';
 import type { SessionDTO, Sex } from '@/types/contracts';
 import { COPY } from '@/config/copy';
 
@@ -5,6 +6,8 @@ export const SIZE = { width: 1080, height: 1920 };
 export function storyData(session: SessionDTO) {
   const data = session.summary;
   if (!data) return null;
+  const progress = completion(session);
+  const home = Boolean(session.items?.length && session.items.every((i) => i.home));
   const change = data.percent;
   const pct =
     change === null
@@ -19,11 +22,20 @@ export function storyData(session: SessionDTO) {
       timeZone: 'UTC',
     }),
     label: session.day_label,
+    partial: progress.missing > 0,
+    adherence: home ? progress.percent : null,
     status: session.status,
     week: session.week,
     stats: [
       [data.minutes === null ? '—' : String(data.minutes), 'min'],
-      [String(data.sets), data.sets === 1 ? 'serie' : 'series'],
+      [
+        progress.missing ? progress.done + '/' + progress.total : String(data.sets),
+        progress.missing && !home
+          ? 'series · ' + progress.percent + ' %'
+          : data.sets === 1
+            ? 'serie'
+            : 'series',
+      ],
       [String(data.exercises), data.exercises === 1 ? 'ejercicio' : 'ejercicios'],
     ] as const,
     pct,
@@ -113,7 +125,7 @@ export function paintStory(canvas: HTMLCanvasElement, session: SessionDTO, sex: 
   text(s.date.toUpperCase(), 992, 146, 30, white, 500, 350, 'right');
   text('SEMANA ' + s.week, 88, 327, 34, mint, 700);
   text('Entrenamiento', 84, 469, 118, white, 700);
-  text('completado', 84, 595, 118, white, 700);
+  text(s.partial ? 'finalizado' : 'completado', 84, 595, 118, white, 700);
   text(s.label, 88, 707, 49, white, 500, 570);
   if (s.status) {
     const label = COPY.status[s.status].split(' ').slice(1).join(' ');
@@ -137,10 +149,16 @@ export function paintStory(canvas: HTMLCanvasElement, session: SessionDTO, sex: 
     text(unit, x, 1009, 41, soft, 500);
   });
   line(1083);
-  text('FUERZA ESTIMADA', 88, 1197, 33, soft, 700);
-  if (s.pct === null) text('Sin comparación', 86, 1345, 78, white, 700);
-  else text(s.pct, 83, 1355, 146, s.negative ? (light ? '#92400e' : '#ffc284') : mint, 700);
-  text(s.comparison, 88, 1434, 40, white, 500);
+  if (s.adherence !== null) {
+    text('SERIES REALIZADAS', 88, 1197, 33, soft, 700);
+    text(s.adherence + ' %', 83, 1355, 146, mint, 700);
+    text('Del entrenamiento previsto para hoy.', 88, 1434, 40, white, 500);
+  } else {
+    text('FUERZA ESTIMADA', 88, 1197, 33, soft, 700);
+    if (s.pct === null) text('Sin comparación', 86, 1345, 78, white, 700);
+    else text(s.pct, 83, 1355, 146, s.negative ? (light ? '#92400e' : '#ffc284') : mint, 700);
+    text(s.comparison, 88, 1434, 40, white, 500);
+  }
   line(1517);
   if (s.records.length) {
     text(
