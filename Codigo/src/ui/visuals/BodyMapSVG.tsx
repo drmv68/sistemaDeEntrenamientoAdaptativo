@@ -1,5 +1,5 @@
 'use client';
-import { useAccount } from '@/ui/Account';
+import * as female from './femaleMap';
 import { GymZoneDetail } from './GymZoneDetail';
 import { HomeZoneDetail, stages } from './HomeZoneDetail';
 import type { HomeZone } from '@/engines/homeActivity';
@@ -27,9 +27,6 @@ interface RegionShape {
 // Siluetas anatómicas base translúcidas (dan contorno humano completo detrás de los grupos)
 const SILHOUETTE_M_FRONT =
   'M100 10 C91 10 86 17 86 25 C86 33 91 39 94 42 L94 47 C82 48 64 50 53 56 C43 62 38 74 36 92 L30 132 C29 138 33 141 37 139 L44 128 L52 96 L56 122 L62 142 C58 164 58 190 64 212 L68 258 C68 265 76 268 82 264 L85 248 L92 204 L97 166 L100 164 L103 166 L108 204 L115 248 L118 264 C124 268 132 265 132 258 L136 212 C142 190 142 164 138 142 L144 122 L148 96 L156 128 L163 139 C167 141 171 138 170 132 L164 92 C162 74 157 62 147 56 C136 50 118 48 106 47 L106 42 C109 39 114 33 114 25 C114 17 109 10 100 10 Z';
-
-const SILHOUETTE_F_FRONT =
-  'M100 11 C92 11 87 18 87 26 C87 33 92 39 95 42 L95 48 C84 50 70 52 60 59 C52 65 46 77 43 96 L37 134 C36 139 40 142 44 139 L51 124 L59 95 L66 116 C69 124 68 132 61 142 C53 154 54 172 60 198 L69 258 C70 264 77 266 82 262 L86 244 L94 198 L98 164 L100 162 L102 164 L106 198 L114 244 L118 262 C123 266 130 264 131 258 L140 198 C146 172 147 154 139 142 C132 132 131 124 134 116 L141 95 L149 124 L156 139 C160 142 164 139 163 134 L157 96 C154 77 148 65 140 59 C130 52 116 50 105 48 L105 42 C108 39 113 33 113 26 C113 18 108 11 100 11 Z';
 
 const FRONT_M: RegionShape[] = [
   {
@@ -103,79 +100,6 @@ const BACK_M: RegionShape[] = [
   },
 ];
 
-// Anatomía femenina estilizada (proporción hombro-cintura-cadera y curvas orgánicas en glúteo/pierna)
-const FRONT_F: RegionShape[] = [
-  {
-    id: 'delt_ant',
-    d: 'M66 55 C57 57 53 64 55 71 C61 72 66 67 69 61 Z M134 55 C143 57 147 64 145 71 C139 72 134 67 131 61 Z',
-  },
-  {
-    id: 'delt_lat',
-    d: 'M54 63 C48 69 47 79 51 86 C55 83 58 76 57 69 Z M146 63 C152 69 153 79 149 86 C145 83 142 76 143 69 Z',
-  },
-  {
-    id: 'pecho_sup',
-    d: 'M71 56 C80 56 90 58 98 61 L98 69 C87 68 76 66 69 63 Z M129 56 C120 56 110 58 102 61 L102 69 C113 68 124 66 131 63 Z',
-  },
-  {
-    id: 'pecho_medio',
-    d: 'M69 66 C79 69 89 70 97 72 C98 82 91 88 80 87 C72 86 67 78 69 66 Z M131 66 C121 69 111 70 103 72 C102 82 109 88 120 87 C128 86 133 78 131 66 Z',
-  },
-  {
-    id: 'biceps',
-    d: 'M51 87 C57 86 60 91 58 105 C56 112 50 113 47 109 C46 101 47 93 51 87 Z M149 87 C143 86 140 91 142 105 C144 112 150 113 153 109 C154 101 153 93 149 87 Z',
-  },
-  {
-    id: 'antebrazo',
-    d: 'M46 113 C52 114 54 119 50 135 C47 139 41 138 40 132 C41 124 43 118 46 113 Z M154 113 C148 114 146 119 150 135 C153 139 159 138 160 132 C159 124 157 118 154 113 Z',
-  },
-  {
-    id: 'core',
-    d: 'M81 91 C92 90 108 90 119 91 C116 107 115 119 119 137 C107 142 93 142 81 137 C85 119 84 107 81 91 Z',
-  },
-  {
-    id: 'aductores',
-    d: 'M82 146 L98 148 C97 171 94 191 89 201 C83 194 80 173 82 146 Z M118 146 L102 148 C103 171 106 191 111 201 C117 194 120 173 118 146 Z',
-  },
-  {
-    id: 'cuadriceps',
-    d: 'M62 144 C71 142 80 146 82 156 C83 178 82 198 78 212 C67 212 60 197 58 176 C57 161 58 151 62 144 Z M138 144 C129 142 120 146 118 156 C117 178 118 198 122 212 C133 212 140 197 142 176 C143 161 142 151 138 144 Z',
-  },
-];
-
-const BACK_F: RegionShape[] = [
-  { id: 'trapecio', d: 'M86 46 C95 44 105 44 114 46 L126 59 C116 68 108 75 100 79 C92 75 84 68 74 59 Z' },
-  {
-    id: 'delt_post',
-    d: 'M58 58 C66 58 72 63 70 74 C63 77 56 76 52 71 C52 65 54 61 58 58 Z M142 58 C134 58 128 63 130 74 C137 77 144 76 148 71 C148 65 146 61 142 58 Z',
-  },
-  { id: 'espalda_media', d: 'M78 70 C90 73 110 73 122 70 L116 102 C106 104 94 104 84 102 Z' },
-  {
-    id: 'dorsal',
-    d: 'M68 76 C75 78 79 86 80 110 C75 117 70 116 68 106 C66 94 66 84 68 76 Z M132 76 C125 78 121 86 120 110 C125 117 130 116 132 106 C134 94 134 84 132 76 Z',
-  },
-  {
-    id: 'triceps',
-    d: 'M50 81 C57 80 60 86 58 106 C55 111 50 112 47 107 C45 98 46 88 50 81 Z M150 81 C143 80 140 86 142 106 C145 111 150 112 153 107 C155 98 154 88 150 81 Z',
-  },
-  {
-    id: 'abductores',
-    d: 'M57 137 C65 135 71 142 70 162 C64 167 57 163 55 152 Z M143 137 C135 135 129 142 130 162 C136 167 143 163 145 152 Z',
-  },
-  {
-    id: 'gluteo',
-    d: 'M70 132 C82 129 96 133 99 141 L98 172 C84 178 69 171 65 157 C63 146 66 137 70 132 Z M130 132 C118 129 104 133 101 141 L102 172 C116 178 131 171 135 157 C137 146 134 137 130 132 Z',
-  },
-  {
-    id: 'isquios',
-    d: 'M64 174 C76 178 90 177 96 174 L92 213 C83 216 73 215 67 209 C63 197 62 185 64 174 Z M136 174 C124 178 110 177 104 174 L108 213 C117 216 127 215 133 209 C137 197 138 185 136 174 Z',
-  },
-  {
-    id: 'gemelos',
-    d: 'M69 219 C78 216 87 217 91 225 C90 242 85 254 79 258 C73 254 69 240 69 219 Z M131 219 C122 216 113 217 109 225 C110 242 115 254 121 258 C127 254 131 240 131 219 Z',
-  },
-];
-
 export function BodyMapSVG({
   volume,
   homeZones,
@@ -193,8 +117,15 @@ export function BodyMapSVG({
   const [selected, setSelected] = useState<MuscleId | null>(null);
 
   const byId = useMemo(() => new Map(volume.map((v) => [v.muscle, v])), [volume]);
-  const shapes = sex === 'F' ? (view === 'front' ? FRONT_F : BACK_F) : view === 'front' ? FRONT_M : BACK_M;
-  const silhouette = sex === 'F' ? SILHOUETTE_F_FRONT : SILHOUETTE_M_FRONT;
+  // Seleccionar otra zona o cambiar de tono no recalcula los trazados.
+  const {shapes,silhouette,contours} = useMemo(()=>{
+    const regions = sex === 'F' ? female[view] : view === 'front' ? FRONT_M : BACK_M;
+    return {
+      shapes: regions.map(s=>({...s,d:shapePath(s.d,shape)})),
+      silhouette:shapePath(sex === 'F' ? female.outline : SILHOUETTE_M_FRONT,shape),
+      contours:sex==='F'?shapePath(female.contours[view],shape):null,
+    };
+  },[shape,sex,view]);
 
   const viewMuscles = useMemo(() => volume.filter((v) => MUSCLE_VIEW[v.muscle] === view), [volume, view]);
   const active =
@@ -206,7 +137,7 @@ export function BodyMapSVG({
   const zone = visibleZones?.find(z=>z.muscle===selected) ??
     visibleZones?.find(z=>z.sources.length) ?? visibleZones?.find(z=>z.target) ?? visibleZones?.[0];
 
-  const { light } = useAccount();
+
   return (
     <div className="space-y-3.5">
       <div className="flex items-center justify-between gap-2">
@@ -238,19 +169,19 @@ export function BodyMapSVG({
         >
           <defs>
             <linearGradient id={`muscleNorm-${sex}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor={light ? '#EC4899' : '#10B981'} />
-              <stop offset="100%" stopColor={light ? '#A855F7' : '#34D399'} />
+              <stop offset="0%" stopColor="var(--accent)" />
+              <stop offset="100%" stopColor="var(--map-end)" />
             </linearGradient>
             <linearGradient id={`muscleHigh-${sex}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#F59E0B" />
-              <stop offset="100%" stopColor={light ? '#FBBF24' : '#FB923C'} />
+              <stop offset="0%" stopColor="var(--fire)" />
+              <stop offset="100%" stopColor="var(--gold)" />
             </linearGradient>
             <linearGradient id={`bodyBase-${sex}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={light ? 'rgba(168,85,247,0.12)' : 'rgba(255,255,255,0.08)'} />
-              <stop offset="100%" stopColor={light ? 'rgba(236,72,153,0.06)' : 'rgba(255,255,255,0.03)'} />
+              <stop offset="0%" stopColor="var(--secondary)" stopOpacity="0.1" />
+              <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.045" />
             </linearGradient>
             <filter id="muscleGlow" x="-25%" y="-25%" width="150%" height="150%">
-              <feGaussianBlur stdDeviation="2.2" result="blur" />
+              <feGaussianBlur stdDeviation={sex==='F'?1.1:2.2} result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
@@ -261,9 +192,9 @@ export function BodyMapSVG({
           <g transform={`translate(0 137) scale(1 ${shape.height}) translate(0 -137)`}>
             {/* Silueta corporal completa translúcida */}
             <path
-              d={shapePath(silhouette, shape)}
+              d={silhouette}
               fill={`url(#bodyBase-${sex})`}
-              stroke={light ? 'rgba(147,51,234,0.22)' : 'rgba(255,255,255,0.13)'}
+              stroke="var(--border-hi)"
               strokeWidth="1.2"
             />
 
@@ -275,37 +206,30 @@ export function BodyMapSVG({
               const home = homeZones?.find(z=>z.muscle===s.id);
               const isSel = (home ? zone : active)?.muscle === s.id;
               const fillUrl = isHigh ? `url(#muscleHigh-${sex})` : `url(#muscleNorm-${sex})`;
-              const baseOpacity = light ? 0.16 + heat * 0.82 : 0.14 + heat * 0.86;
+              const baseOpacity = 0.14 + heat * 0.86;
 
               return (
                 <path
                   key={s.id}
                   data-muscle={s.id}
-                  d={shapePath(s.d, shape)}
+                  d={s.d}
                   fill={home ? stages[home.state].color : fillUrl}
                   fillOpacity={home ? (home.state==='pending'?0.44:1) : baseOpacity}
                   filter={isSel || (!home && heat >= 0.6) ? 'url(#muscleGlow)' : undefined}
-                  stroke={
-                    isSel
-                      ? light
-                        ? '#831843'
-                        : '#FFFFFF'
-                      : light
-                        ? 'rgba(147,51,234,0.24)'
-                        : 'rgba(255,255,255,0.16)'
-                  }
+                  stroke={isSel ? 'var(--text)' : 'var(--border-hi)'}
                   strokeWidth={isSel ? 1.6 : 0.75}
                   onClick={() => setSelected(s.id)}
                   className="cursor-pointer transition-all duration-200 hover:brightness-110"
                 />
               );
             })}
+            {contours && <path d={contours} pointerEvents="none" fill="none" stroke="var(--text)" strokeOpacity="0.2" strokeLinecap="round" strokeWidth="0.7" />}
           </g>
         </svg>
       </div>
 
       {zone && <HomeZoneDetail zone={zone} />}
-      {!homeZones && active && <GymZoneDetail key={active.muscle} zone={active} light={light}/>}
+      {!homeZones && active && <GymZoneDetail key={active.muscle} zone={active}/>}
       <div className="flex flex-wrap gap-1.5">
         {visibleZones ? visibleZones.map(z=>(
           <button type="button" key={z.muscle} aria-pressed={zone?.muscle===z.muscle}

@@ -14,7 +14,7 @@ const row: MuscleVolume = {
   alert: 'low',
 };
 const render = (zone: MuscleVolume) =>
-  renderToStaticMarkup(createElement(GymZoneDetail, { zone, light: false }));
+  renderToStaticMarkup(createElement(GymZoneDetail, { zone }));
 it('el desglose y el cálculo están plegados y no se comparan tipos de estímulo', () => {
   const html = render({ ...row, sources: [{ id: 'press', name: 'Press', sets: 3, reps: 27, kg: 42.5 }] });
   expect(html).toMatch(/<details>.*Ver actividad.*Press.*42,5 kg.*<details.*Cómo se cuentan/);

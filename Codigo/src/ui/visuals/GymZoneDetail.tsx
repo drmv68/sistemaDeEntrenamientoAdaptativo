@@ -2,7 +2,7 @@ import { MUSCLE_LABEL } from '@/config/muscles';
 import type { MuscleVolume } from '@/types/contracts';
 
 const fmt = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
-export function GymZoneDetail({ zone, light }: { zone: MuscleVolume; light: boolean }) {
+export function GymZoneDetail({ zone }: { zone: MuscleVolume }) {
   const { muscle, fractional, target_min: min, target_max: max, sources = [] } = zone;
   const last =
     zone.lastWorked &&
@@ -11,7 +11,7 @@ export function GymZoneDetail({ zone, light }: { zone: MuscleVolume; light: bool
       month: 'short',
       timeZone: 'UTC',
     });
-  const color = zone.alert === 'high' ? 'var(--gold)' : light ? '#be399d' : 'var(--accent)';
+  const color = zone.alert === 'high' ? 'var(--gold)' : 'var(--accent)';
   return (
     <section className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm">
       <div aria-live="polite" className="flex items-center justify-between gap-2">

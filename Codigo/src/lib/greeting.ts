@@ -1,3 +1,4 @@
+import { zoneCountry } from './zoneCountry';
 import { readPref, writePref } from '@/lib/clientPrefs';
 import { TIMEZONE } from '@/config/constants';
 
@@ -5,8 +6,6 @@ export interface GeoPref {
   enabled: boolean;
   timeZone?: string;
   label?: string;
-  lat?: number;
-  lon?: number;
 }
 
 const geoKey = (accountId: string) => `gym.geo:${accountId}`;
@@ -36,65 +35,19 @@ export function greetingForHour(hour: number): string {
   return 'Buenas noches';
 }
 
+export function deviceZone(enabled: boolean): GeoPref {
+  const zone = enabled ? Intl.DateTimeFormat().resolvedOptions().timeZone : TIMEZONE;
+  const timeZone = !zone || zone === 'UTC' || zone === 'Etc/UTC' ? TIMEZONE : zone;
+  return { enabled, timeZone, label: zoneCountry(timeZone) };
+}
+
 export function readGeoPref(accountId: string): GeoPref {
-  if (!accountId || typeof window === 'undefined') return { enabled: false };
-  try {
-    const parsed = readPref<GeoPref>(geoKey(accountId));
-    return parsed && typeof parsed.enabled === 'boolean' ? parsed : { enabled: false };
-  } catch {
-    return { enabled: false };
-  }
+  const pref = readPref<GeoPref>(geoKey(accountId));
+  return deviceZone(pref?.enabled !== false);
 }
 
-export function saveGeoPref(accountId: string, pref: GeoPref): void {
-  if (!accountId || typeof window === 'undefined') return;
-  try {
-    writePref(geoKey(accountId), pref);
-  } catch {
-    /* modo privado sin localStorage */
-  }
-}
-
-export function clearGeoPref(accountId: string): void {
-  if (!accountId || typeof window === 'undefined') return;
-  try {
-    writePref(geoKey(accountId), undefined);
-  } catch {
-    /* modo privado */
-  }
-}
-
-/**
- * Solicita permiso nativo de geolocalización una sola vez para adaptar el saludo
- * a la zona horaria y ciudad aproximada del dispositivo. Si el usuario niega o no
- * hay soporte, mantiene la hora de Bogotá sin interrumpir la app.
- */
-export function requestLocationGreeting(accountId: string): Promise<GeoPref> {
-  return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      resolve({ enabled: false });
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || TIMEZONE;
-        const city = tz.split('/').pop()?.replaceAll('_', ' ') ?? 'Tu zona';
-        const pref: GeoPref = {
-          enabled: true,
-          timeZone: tz,
-          label: city,
-          lat: Number(pos.coords.latitude.toFixed(2)),
-          lon: Number(pos.coords.longitude.toFixed(2)),
-        };
-        saveGeoPref(accountId, pref);
-        resolve(pref);
-      },
-      () => {
-        resolve({ enabled: false });
-      },
-      { timeout: 6000, maximumAge: 30 * 60_000 },
-    );
-  });
+export function setDeviceZone(accountId: string, enabled: boolean) {
+  return writePref(geoKey(accountId), { enabled });
 }
 
 export function resolveGreeting(
@@ -110,7 +63,7 @@ export function resolveGreeting(
   const hour = hourInTimeZone(tz, now);
   return {
     phrase: `${greetingForHour(hour)}, ${firstName(name)}`,
-    zoneLabel: pref?.enabled && pref.label ? pref.label : 'Bogotá',
+    zoneLabel: zoneCountry(tz),
     personalized: Boolean(pref?.enabled),
   };
 }

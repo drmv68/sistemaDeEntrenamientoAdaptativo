@@ -12,7 +12,11 @@ export function TopBar() {
   useEffect(() => {
     const sync = () => setGeo(readGeoPref(id));
     window.addEventListener(UI_EVENTS.geoUpdated, sync);
-    return () => window.removeEventListener(UI_EVENTS.geoUpdated, sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.removeEventListener(UI_EVENTS.geoUpdated, sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
   }, [id]);
 
   const greeting = resolveGreeting(name, geo);

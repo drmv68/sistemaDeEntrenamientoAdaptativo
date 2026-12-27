@@ -29,7 +29,7 @@ import { GOAL_PROFILES, YUYU_ACCOUNT_ID } from '@/config/constants';
 import { COPY } from '@/config/copy';
 import { pendingCount } from '@/lib/offlineQueue';
 import { api } from '@/lib/apiClient';
-import { clearGeoPref, readGeoPref, requestLocationGreeting, type GeoPref } from '@/lib/greeting';
+import { deviceZone, readGeoPref, setDeviceZone, type GeoPref } from '@/lib/greeting';
 import { restAlertsEnabled, setRestAlerts } from '@/lib/restAlerts';
 import type { PlanCardDTO, PlanGoal } from '@/types/contracts';
 import { logoutAccount, UI_EVENTS, useAccount } from '@/ui/Account';
@@ -153,12 +153,11 @@ function OpenDrawer() {
   }, [drawerOpen, id, setDrawerOpen, calibrating]);
 
   useEffect(() => {
-    const back = () => setCalibrating(location.hash === '#calibrar' && history.state?.gymCalibration === true);
+    const back = () =>
+      setCalibrating(location.hash === '#calibrar' && history.state?.gymCalibration === true);
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
-
-  if (!drawerOpen || typeof document === 'undefined') return null;
 
   const isYuyu = rawId === YUYU_ACCOUNT_ID;
 
@@ -202,23 +201,26 @@ function OpenDrawer() {
     }
   }
 
-  async function toggleGeo() {
-    if (geo.enabled) {
-      clearGeoPref(id);
-      setGeo({ enabled: false });
-      setMsg('Saludo restablecido a hora de Bogotá.');
-    } else {
-      const next = await requestLocationGreeting(id);
-      setGeo(next);
-      setMsg(
-        next.enabled
-          ? `Saludo adaptado a tu ubicación (${next.label}).`
-          : 'No se pudo leer tu ubicación; seguimos con Bogotá.',
-      );
+  function toggleGeo() {
+    const enabled = !geo.enabled;
+    if (!setDeviceZone(id, enabled)) {
+      setMsg('No se pudo guardar la zona horaria en este dispositivo.');
+      return;
     }
+    setGeo(deviceZone(enabled));
+    setMsg('');
     window.dispatchEvent(new Event(UI_EVENTS.geoUpdated));
   }
 
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden) setGeo(readGeoPref(id));
+    };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [id]);
+
+  if (!drawerOpen || typeof document === 'undefined') return null;
   return createPortal(
     <div data-sex={sex} className="fixed inset-0 z-50 flex justify-end">
       <div
@@ -239,7 +241,7 @@ function OpenDrawer() {
           <div className="min-w-0">
             <p className="text-[11px] uppercase tracking-wider text-[var(--muted)]">{COPY.drawer.title}</p>
             <h2 className="font-display truncate text-lg font-semibold text-[var(--text)]">{name}</h2>
-            <p className="text-xs text-[var(--muted)]">Hora de {geo.enabled ? geo.label : 'Bogotá'}</p>
+            <p className="text-xs text-[var(--muted)]">Hora {geo.label}</p>
             {isYuyu && (
               <span className="yuyu-pill mt-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium">
                 <Sparkles size={11} className="text-[var(--accent)]" />
@@ -285,12 +287,13 @@ function OpenDrawer() {
             {section === 'profile' && <DrawerProfile />}
             <button
               type="button"
-              onClick={() => void toggleGeo()}
+              aria-pressed={geo.enabled}
+              onClick={toggleGeo}
               className="flex w-full items-center justify-between rounded-xl bg-[var(--surface)] px-3 py-2.5 text-xs text-[var(--text)] cursor-pointer hover:bg-[var(--surface-hi)]"
             >
               <span className="flex items-center gap-2">
                 <MapPin size={14} className="text-[var(--muted)]" />
-                Saludo por ubicación ({geo.enabled ? geo.label : 'Bogotá'})
+                Usar hora del dispositivo
               </span>
               <span className="text-[11px] font-medium text-[var(--accent)]">
                 {geo.enabled ? 'Activa' : 'Activar'}
@@ -396,8 +399,7 @@ function OpenDrawer() {
               ))}
             </div>
             <p className="text-xs text-[var(--muted)]">
-              Automático · Claro desde las 6:01 a. m. y oscuro desde las 6 p. m. (
-              {geo.enabled ? geo.label : 'Bogotá'}).
+              Automático · Claro desde las 6:01 a. m. y oscuro desde las 6 p. m. ({geo.label}).
             </p>
           </Section>
           <Section {...row('tools')} title="Pantalla y avisos de descanso" icon={SlidersHorizontal}>

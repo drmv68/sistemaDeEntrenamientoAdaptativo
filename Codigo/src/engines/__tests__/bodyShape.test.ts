@@ -23,3 +23,22 @@ it('ensancha la misma zona del dibujo según el IMC sin cambiar la referencia mu
     expect(bodyShape(sex, 100, 200, [], []).waist).toBeCloseTo(bodyShape(sex, 64, 160, [], []).waist);
   }
 });
+
+it('restaura las proporciones masculinas de producción', () => {
+  const m = bodyShape('M', 140, 175, [], []);
+  expect(m.waist).toBeCloseTo(1.14);
+  expect(m.hips).toBeCloseTo(1.09);
+  expect(m.thigh).toBeUndefined();
+});
+it('ajusta muslos y pantorrillas por separado con extremos acotados', () => {
+  const small = bodyShape('F', 48, 165, [], []);
+  const large = bodyShape('F', 88, 165, [], []);
+  expect(small.thigh).toBeLessThan(large.thigh!);
+  expect(large.calf).toBeLessThan(large.thigh!);
+  expect(bodyShape('F', 300, 165, [], []).thigh).toBeCloseTo(1.155);
+  const [left, right] = shapePath('M73 172 L127 172', large)
+    .match(/\d+\.\d+/g)!
+    .map(Number);
+  expect(left! + right!).toBeCloseTo(200);
+  expect(right! - left!).toBeCloseTo(54 * (1 + 0.155 * ((88 / 1.65 ** 2 - 23) / 12)), 1);
+});
