@@ -3,7 +3,7 @@ import { unitNames } from '@/engines/home';
 import { MovementTimer } from './MovementTimer';
 import { unusualSet } from '@/engines/loadChecks';
 import { RotateCcw, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { hasLegacyDefaults } from '@/engines/evidence';
 import { SET_DEFAULTS, STEP_OPTIONS } from '@/config/constants';
 import { COPY } from '@/config/copy';
@@ -90,8 +90,18 @@ export function ExerciseCard({
     (unit === 's' || unit === 'min');
 
   const ask = useConfirm();
+  const submitting = useRef(false);
+  const nextTap = useRef(0);
   const logCurrentSet = async () => {
-    if (!canLog) return;
+    if (!canLog || submitting.current || performance.now() < nextTap.current) return;
+    submitting.current = true;
+    try {
+      await submitSeries();
+    } finally {
+      submitting.current = false;
+    }
+  };
+  const submitSeries = async () => {
     if (
       weighted && unit === 'reps' &&
       unusualSet(kg, reps, item.prediction.kg, item.prediction.reps) &&
@@ -124,6 +134,8 @@ export function ExerciseCard({
       revision: editing ? (editing.revision ?? 0) : undefined,
       done_at: editing?.done_at ?? new Date().toISOString(),
     };
+    // Bloqueo local inmediato, independiente de la conexión y del siguiente render.
+    nextTap.current = performance.now() + 500;
     onSet(setLog);
     setEditing(null);
     // Al guardar, la última serie es la referencia, incluso tras una corrección sincronizada.

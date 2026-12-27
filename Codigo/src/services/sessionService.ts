@@ -479,7 +479,10 @@ export const sessionService = {
         : {}),
     };
     if (!active_plan_id || !plan_start_date) return { ...emptySession(date, true), ...welcome };
-    if (opts?.watch && date < plan_start_date) return emptySession(date, false);
+    if (date < plan_start_date || (opts?.watch && date > todayBogota())) {
+      if (opts?.watch) return emptySession(date, false);
+      throw new AppError('invalid_date', 'Fecha fuera del plan.');
+    }
 
     const [plan, overrides] = await Promise.all([
       planService.getPlan(active_plan_id),
@@ -492,6 +495,8 @@ export const sessionService = {
 
     const resolved = resolvedTurnsFor(plan, date, day_moves, turn_moves ?? []);
     const siblingDays = resolved.map((t) => t.key);
+    if (opts?.dayKey !== undefined && !siblingDays.includes(opts.dayKey))
+      throw new AppError('invalid_day', 'Este turno cambió. Vuelve a Hoy.');
     const goal: PlanGoal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
     if (!siblingDays.length || (!opts?.watch && !resolved.some(t=>t.source_keys.some(k=>plan.plan_obj.weeks[String(week)]?.[k]?.length)))) {
       const rest = { ...emptySession(date, false), week, weeks_total:plan.weeks_total, goal };
@@ -587,7 +592,7 @@ export const sessionService = {
       warmup: warmupFor(user.state_obj.warmup, dayKey, date, user.state_obj.run_id ?? plan.id),
       morning_checkin: morningCheck(user,turn,date,logs),
       status: log?.status ?? null,
-      editable: !log?.closed_at,
+      editable: !log?.closed_at && date <= todayBogota(),
       closed: Boolean(summary),
       closing_pending: Boolean(log?.log_obj.pending_close),
       summary,

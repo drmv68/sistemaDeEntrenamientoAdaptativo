@@ -107,10 +107,25 @@ vi.mock('@/services/externalService', () => ({
   },
 }));
 
+import { GET as getSession } from '@/app/api/session/route';
+import { resolveWeekTurns } from '@/lib/calendar';
 import { sessionService } from '@/services/sessionService';
 import { progressService } from '@/services/progressService';
 
 describe('F6 — sessionService, progressService & apiClient', () => {
+  it.each(['date=ayer','date=2026-02-31','date=2026-12-13','date=2026-12-15','day=inexistente'])(
+    'Hoy rechaza %s sin inventar un turno', async query => {
+      const response = await getSession(new Request('https://example.org/api/session?' + query));
+      expect(response.status).toBe(400);
+    });
+  it('una doble jornada conserva una mañana y una tarde', () => {
+    const monday = '2026-12-14';
+    const plan = {...vacPlan, plan_obj:{...vacPlan.plan_obj,schedule:{1:['lun_am'],2:['mar_am']}}};
+    const week = resolveWeekTurns(plan,monday,{},[{id:'m', week_monday:monday,from_date:monday,
+      from_key:'lun_am',to_date:'2026-12-15',mode:'double',slot:'am'}]);
+    expect(week.get('2026-12-15')?.map(t=>t.slot)).toEqual(['am','pm']);
+  });
+
   it('el descanso anticipa el siguiente turno del plan sin escribir ni afectar al reloj', async () => {
     const before = structuredClone(savedState);
     const date = '2026-12-20';

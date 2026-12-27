@@ -310,7 +310,7 @@ export const planService = {
             belongs(log, user.state_obj) &&
             log.session_date === date &&
             log.day_key === t.key &&
-            Boolean(log.closed_at || log.log_obj.sets.length),
+            Boolean(log.closed_at || log.log_obj.watch_started || log.log_obj.sets.length),
         ),
         items: combineTurnItems(plan, cycleAt(user.state_obj, date).week, t.source_keys),
       }));
@@ -338,7 +338,7 @@ export const planService = {
       shifts: insights.shifts,
       hasLateFatigue: lateFatigue,
     });
-    const advice = advisor.compute({ week: weekDays, from_date: fromDate, from_key: fromKey });
+    const advice = advisor.compute({ week: weekDays.filter(d => d.date >= user.state_obj.plan_start_date!), from_date: fromDate, from_key: fromKey });
     advisor.dispose();
     return advice;
   },
@@ -371,12 +371,12 @@ export const planService = {
       }
       state.step_overrides = { ...state.step_overrides, [edit.ex_id]: edit.step };
     } else if (edit.type === 'move_day') {
-      if (mondayOfWeek(edit.from) !== mondayOfWeek(edit.to)) {
+      if (edit.to < (state.plan_start_date ?? todayBogota()) || mondayOfWeek(edit.from) !== mondayOfWeek(edit.to)) {
         throw new AppError('edit_locked', 'Solo puedes mover el día dentro de la misma semana.', 400);
       }
       const agenda = await this.agenda(userId);
       if (
-        !agenda.some((d) => d.date === edit.from && d.movable) ||
+        !agenda.some((d) => d.date === edit.from && d.movable && d.turns.every(t => !t.started)) ||
         !agenda.some((d) => d.date === edit.to && d.free)
       ) {
         throw new AppError('edit_locked', 'Ya tienes una sesión asignada en ese día.', 400);
@@ -396,6 +396,9 @@ export const planService = {
       const dstDay = agenda.find((d) => d.date === edit.to_date);
       if (!dstDay) throw new AppError('edit_locked', 'Fecha destino fuera de esta semana.', 400);
 
+      if (!state.plan_start_date || edit.to_date < state.plan_start_date ||
+          (edit.from_date === edit.to_date && (edit.mode !== 'swap' || edit.to_key === edit.from_key)))
+        throw new AppError('edit_locked', 'Elige otro turno dentro del plan.');
       if (edit.mode === 'move' && dstDay.turns.length > 0) {
         throw new AppError(
           'edit_locked',
@@ -403,12 +406,13 @@ export const planService = {
           400,
         );
       }
-      if (edit.mode === 'double' && dstDay.turns.length >= 2) {
-        throw new AppError('edit_locked', 'Ese día ya tiene doble jornada completa.', 400);
+      if (edit.mode === 'double' && dstDay.turns.length !== 1) {
+        throw new AppError('edit_locked', 'Para una doble jornada elige un día con un solo turno.', 400);
       }
-      if ((edit.mode === 'swap' || edit.mode === 'merge') && edit.to_key) {
+      if (edit.mode === 'swap' || edit.mode === 'merge') {
         const dstTurn = dstDay.turns.find((t) => t.key === edit.to_key);
-        if (dstTurn?.started) {
+        if (!dstTurn) throw new AppError('edit_locked', 'La agenda cambió. Elige de nuevo el turno destino.');
+        if (dstTurn.started) {
           throw new AppError('edit_locked', 'El turno destino ya tiene series registradas.', 400);
         }
       }
@@ -522,7 +526,7 @@ export const planService = {
             belongs(log, state) &&
             log.session_date === date &&
             log.day_key === t.key &&
-            Boolean(log.closed_at || log.log_obj.sets.length),
+            Boolean(log.closed_at || log.log_obj.watch_started || log.log_obj.sets.length),
         );
         const items = combineTurnItems(plan, dayWeek, t.source_keys);
         const origins = Object.entries(plan.plan_obj.schedule).filter(([, keys]) => keys.includes(t.key));

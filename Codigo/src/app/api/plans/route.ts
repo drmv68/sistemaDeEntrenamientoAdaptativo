@@ -23,12 +23,12 @@ const PatchPlanSchema = z.discriminatedUnion('action', [
         to: z.string().min(1),
       }),
       z.object({ type: z.literal('step'), ex_id: z.string().min(1), step: z.number() }),
-      z.object({ type: z.literal('move_day'), from: z.string().min(8), to: z.string().min(8) }),
+      z.object({ type: z.literal('move_day'), from: z.iso.date(), to: z.iso.date() }),
       z.object({
         type: z.literal('move_turn'),
-        from_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        from_date: z.iso.date('Revisa la fecha del turno.'),
         from_key: z.string().min(1),
-        to_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        to_date: z.iso.date('Revisa la fecha del turno.'),
         to_key: z.string().min(1).optional(),
         mode: z.enum(['move', 'swap', 'double', 'merge']),
         slot: z.enum(['am', 'pm']).optional(),
@@ -67,7 +67,7 @@ export const GET = withErrors(async (req: Request) => {
   if (url.searchParams.has('advise')) {
     const fromDate = url.searchParams.get('from_date') ?? '';
     const fromKey = url.searchParams.get('from_key') ?? '';
-    if (!fromDate || !fromKey) return fail('bad_query', 'Faltan fecha y turno origen.', 400);
+    if (!z.iso.date().safeParse(fromDate).success || !fromKey) return fail('bad_query', 'Faltan fecha y turno origen.', 400);
     return ok(await planService.adviseMove(userId, fromDate, fromKey));
   }
   if (url.searchParams.has('agenda')) return ok(await planService.agenda(userId, url.searchParams.has('full')));

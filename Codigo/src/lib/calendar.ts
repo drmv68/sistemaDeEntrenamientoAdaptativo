@@ -102,8 +102,8 @@ export function resolveWeekTurns(
       } else if (dstIdx >= 0) {
         const a = srcList[srcIdx]!;
         const b = dstList[dstIdx]!;
-        srcList[srcIdx] = b;
-        dstList[dstIdx] = a;
+        srcList[srcIdx] = { ...b, slot: a.slot };
+        dstList[dstIdx] = { ...a, slot: b.slot };
       } else {
         const [moved] = srcList.splice(srcIdx, 1);
         if (moved) dstList.push(moved);
@@ -113,9 +113,9 @@ export function resolveWeekTurns(
       if (!moved) continue;
       if (mv.slot === 'am') {
         dstList.unshift({ ...moved, slot: 'am' });
-        if (dstList[1] && !dstList[1].slot) dstList[1] = { ...dstList[1], slot: 'pm' };
+        if (dstList[1]) dstList[1] = { ...dstList[1], slot: 'pm' };
       } else {
-        if (dstList[0] && !dstList[0].slot) dstList[0] = { ...dstList[0], slot: 'am' };
+        if (dstList[0]) dstList[0] = { ...dstList[0], slot: 'am' };
         dstList.push({ ...moved, slot: 'pm' });
       }
     } else if (mv.mode === 'merge') {

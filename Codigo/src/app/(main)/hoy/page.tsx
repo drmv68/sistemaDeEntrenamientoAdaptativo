@@ -160,7 +160,7 @@ export default function HoyPage() {
       <main className="space-y-4">
         <Card className="space-y-3 py-8 text-center">
           <p className="text-sm font-medium">{error ?? COPY.errors.offline}</p>
-          <Button onClick={() => void refetch()}>Reintentar</Button>
+          <Button onClick={() => dayParam ? setDayParam(null) : void refetch()}>{dayParam ? 'Volver a Hoy' : 'Reintentar'}</Button>
         </Card>
       </main>
     );
@@ -599,7 +599,7 @@ export default function HoyPage() {
       )}
 
       {quickOpen && <QuickSessionSheet
-        onMoved={() => void refetch()}
+        onMoved={() => dayParam ? setDayParam(null) : void refetch()}
         open={quickOpen}
         session={session}
         onClose={() => setQuickOpen(false)}

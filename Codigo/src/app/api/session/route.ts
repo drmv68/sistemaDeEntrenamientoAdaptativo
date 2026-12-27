@@ -1,3 +1,4 @@
+import { todayBogota } from '@/lib/calendar';
 import { SetSchema } from '@/lib/setSchema';
 import { z } from 'zod';
 import { AppError, ok, requireUserId, withErrors } from '@/lib/http';
@@ -54,20 +55,14 @@ const PatchSchema = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('set'),
-    date: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .optional(),
+    date: z.iso.date('Revisa la fecha del entrenamiento.').optional(),
     run_id: z.string().optional(),
     day_key: z.string().min(1),
     set: SetSchema.extend({ late_entry: z.literal(true).optional() }),
   }),
   z.object({
     action: z.literal('checkin'),
-    date: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .optional(),
+    date: z.iso.date('Revisa la fecha del entrenamiento.').optional(),
     run_id: z.string().optional(),
     day_key: z.string().min(1),
     checkin: CheckInSchema,
@@ -84,19 +79,13 @@ const PatchSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('close'),
     confirmedMissing: z.number().int().nonnegative().default(0),
-    date: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .optional(),
+    date: z.iso.date('Revisa la fecha del entrenamiento.').optional(),
     run_id: z.string().optional(),
     day_key: z.string().min(1),
   }),
   z.object({
     action: z.literal('retroactive'),
-    date: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .optional(),
+    date: z.iso.date('Revisa la fecha del entrenamiento.').optional(),
     day_key: z.string().min(1),
     adjustments: z
       .array(
@@ -115,6 +104,8 @@ export const GET = withErrors(async (req: Request) => {
   const url = new URL(req.url);
   const day = url.searchParams.get('day') ?? undefined;
   const date = url.searchParams.get('date') ?? undefined;
+  if (date !== undefined && (!z.iso.date().safeParse(date).success || date > todayBogota()))
+    throw new AppError('invalid_date', 'Revisa la fecha del entrenamiento.');
   const session = await sessionService.getToday(userId, { date, dayKey: day });
   return ok(session);
 });
