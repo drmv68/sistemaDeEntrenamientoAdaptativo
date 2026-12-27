@@ -32,7 +32,7 @@ import { trainingContext, known, ratings, validPain, validTech, validateTraining
 import { BaseEngine } from './BaseEngine';
 import { EffortInferenceEngine } from './EffortInferenceEngine';
 import { addDays, clamp, epley, linearSlope, loadFor, repsFor, roundTo, sd, weeksBetween } from './math';
-import { nextLoad } from './progression';
+import { learnStep, nextLoad, recentAttempts, smallerStepHint } from './progression';
 import { isStrength } from './units';
 
 export interface AdaptiveConfig {
@@ -89,6 +89,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     planItem?: PlanItem,
     proposedKg?: number,
     proposedReps?: number,
+    protectedDay = false,
   ): ExerciseMemory | undefined {
     const valid = sets.filter(validateTrainingEvidence).sort((a, b) => a.set_idx - b.set_idx);
     if (valid.length === 0) return prev;
@@ -120,12 +121,13 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       tempo: null,
       technique,
     };
+    const reserve = Math.max(syntheticItem.rir, GOAL_PROFILES[this.cfg.goal ?? 'muscle'].rir_floor);
     const inferred = this.effort.compute({
       sets: valid,
       prev,
       item: {
         ...syntheticItem,
-        rir: Math.max(syntheticItem.rir, GOAL_PROFILES[this.cfg.goal ?? 'muscle'].rir_floor),
+        rir: reserve,
       },
     });
 
@@ -253,7 +255,9 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       known(maxPain) && maxPain >= 2 ? 2 : Math.max(0, priorGuard - (completeDay ? 1 : 0));
 
     // watchTop conserva su clave histórica y admite también series web confirmadas.
-    const watched = !incomplete &&
+    const limited = technique === 'normal' &&
+      (protectedDay || valid.some(s => s.effort_reported && s.rir < reserve));
+    const watched = !incomplete && !limited &&
       planItem &&
       valid.length === expectedSets &&
       valid.length === sets.length &&
@@ -268,21 +272,17 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
           (s.tech === null || (validTech(s.tech) && s.tech >= TECH_MIN_PROGRESS)) &&
           ((i > 0 && technique !== 'normal') || s.reps >= planItem.rep_max),
       );
-    const watchTop = watched
-      ? {
-          sets: valid.length,
-          reps: planItem.rep_max,
-          technique,
-          count:
-            prev?.watchTop?.technique === technique &&
-            prev.watchTop.sets === valid.length &&
-            prev.watchTop.reps === planItem.rep_max &&
-            prev.last_kg === valid[0]!.kg &&
-            prev.updated < date
-              ? 2
-              : 1,
-        }
-      : undefined;
+    const sameTop = watched && prev?.watchTop?.technique === technique &&
+      prev.watchTop.sets === valid.length && prev.watchTop.reps === planItem.rep_max &&
+      prev.last_kg === valid[0]!.kg && prev.updated < date;
+    // Sin valoración basta el cumplimiento repetido. Una molestia explícita en cualquier
+    // serie anula la extensión, incluso si las demás no tienen valoración.
+    const canExtend = watched && technique === 'normal' && !priorGuard &&
+      valid.every(s => s.pain === null || s.pain === 0);
+    const watchTop = watched ? {
+      sets: valid.length, reps: planItem.rep_max, technique, count: sameTop ? 2 : 1,
+      bridgeDays: canExtend ? (sameTop && prev?.watchTop?.bridgeDays ? 2 : 1) : 0,
+    } : undefined;
 
     const measurable = !incomplete && technique === 'normal' && proposedReps && proposedKg === last.kg &&
       !painGuard && valid.every(s => s.confirmed === true && (s.pain === null || s.pain === 0) &&
@@ -326,6 +326,12 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       stagnant_sessions: stagnant,
       ceiling,
       watchTop,
+      ...learnStep(incomplete || prev?.context === context ? prev : undefined, {
+        item:planItem, sets:valid, date, comparable:!!comparable && !incomplete && !protectedDay,
+        proposedKg, proposedReps,
+      }),
+      limitedTop: limited && valid.every(s => s.reps >= syntheticItem.rep_max)
+        ? true : undefined,
       intervals: prev?.intervals,
       pain_guard: painGuard,
       last_pain: maxPain,
@@ -521,12 +527,46 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         reduce ? 'En dos sesiones costó llegar al mínimo. Bajamos un paso.' :
           'La última meta quedó alta. Hoy partimos de las repeticiones que completaste.');
     }
-    const supports = (kg:number) => item.rep_min === 1 || kg > mem.last_kg * 1.10
-      ? capacity >= epley(kg,item.rep_min,targetRir)
-      : Math.round(repsFor(capacity,kg) - targetRir) >= item.rep_min;
+    const completed = Math.min(...evalReps);
+    const allowIncrease = atTop && !mem.limitedTop;
+    const { stepMiss, extraMiss } = recentAttempts(mem, this.cfg.today);
+    // Según cuánto faltó para el mínimo, exigir una o dos repeticiones más antes del mismo salto.
+    const retryBlocked = (kg: number) => stepMiss && stepMiss.from === mem.last_kg && kg >= stepMiss.to &&
+      completed < stepMiss.before + Math.min(2, stepMiss.shortBy);
+    const supports = (kg: number) => !retryBlocked(kg) && (item.rep_min === 1 || kg > mem.last_kg * 1.10
+      ? capacity >= epley(kg, item.rep_min, targetRir)
+      : Math.round(repsFor(capacity, kg) - targetRir) >= item.rep_min);
+
+    // Si la repetición adicional no salió en todas las series, consolidar antes de reintentar.
+    if (allowIncrease && model?.work?.misses && model.work.target > item.rep_max)
+      return make('consolidate', mem.last_kg, item.rep_max, item.sets, targetRir, undefined,
+        'La repetición extra costó. Hoy repetimos el tope habitual con el mismo peso.');
+
+    const intermediate = (kg: number, extend: boolean, confirmOnly = false): Prediction => {
+      const limit = Math.min(item.rep_max + 2, E1RM_REP_CAP - targetRir);
+      const recovering = extraMiss && extraMiss.kg === mem.last_kg && completed < extraMiss.target;
+      if (extend && !recovering && !confirmOnly && effectiveRir > 0 && completed < limit) {
+        return {
+          ...make('reps_up', mem.last_kg, completed + 1),
+          bridge: true,
+          reason_simple: retryBlocked(kg)
+            ? 'El último aumento costó. Antes de repetirlo, prueba una repetición más por serie.'
+            : 'Antes de subir el peso, prueba una repetición más por serie si mantienes la técnica.',
+        };
+      }
+      const reps = extend ? Math.max(item.rep_max, Math.min(completed, limit)) : item.rep_max;
+      return {
+        ...make('hold', mem.last_kg, reps),
+        ...(reps > item.rep_max ? { bridge: true } : {}),
+        reason_simple: recovering ? 'La repetición extra costó. Afianza las que ya lograste con este peso.'
+          : confirmOnly ? 'Antes de subir el peso, repite la meta para confirmar la última marca.'
+          : extend ? smallerStepHint(mem.last_kg, step_kg, supports)
+          : 'Mantén el peso dentro del rango habitual del plan.',
+      };
+    };
     const top = mem.watchTop;
     if (
-      atTop &&
+      allowIncrease &&
       top &&
       top.count >= 2 &&
       top.technique === item.technique &&
@@ -545,18 +585,19 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         this.cfg.level ?? 'novato',
         true,
       );
-      if (supports(kg) && (kg <= mem.last_kg * 1.10 || evidence.hits >= 2))
+      const supported = supports(kg);
+      if (supported && (kg <= mem.last_kg * 1.10 || evidence.hits >= 2))
         return {
           ...make('up', kg, item.rep_min),
           evidence,
           reason_simple:
             'Completaste dos sesiones al máximo del rango. Prueba un paso más si mantienes la técnica.',
         };
-      if (!supports(kg)) return make('hold',mem.last_kg,item.rep_max,item.sets,targetRir,undefined,
-        'El siguiente peso aún es un salto grande. Si la máquina lo permite, elige un incremento menor.');
+      return intermediate(kg, item.technique === 'normal' && top.bridgeDays === 2 &&
+        (pain === null || pain === 0), supported);
     }
     if (
-      atTop &&
+      allowIncrease &&
       known(pain) &&
       pain <= 1 &&
       validTech(mem.last_tech) &&
@@ -577,22 +618,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         mem.drops_in_row === 0;
       if (bridge && (large || !enough)) {
         const { kg, evidence } = first;
-        const completed = Math.min(...evalReps);
         if (supports(kg)) return { ...make('up', kg, item.rep_min), evidence };
-        const limit = Math.min(item.rep_max + 2, E1RM_REP_CAP - targetRir);
-        if (completed < limit && pain === 0 && effectiveRir > 0) {
-          return {
-            ...make('reps_up', mem.last_kg, completed + 1),
-            bridge: true,
-            reason_simple:
-              'El siguiente peso aún es un salto grande. Prueba una repetición más con el mismo peso si mantienes la técnica.',
-          };
-        }
-        return {
-          ...make('hold', mem.last_kg, Math.max(item.rep_max, Math.min(completed, limit))),
-          reason_simple:
-            'El salto de peso sigue siendo grande. Mantén la carga o elige un incremento menor si está disponible.',
-        };
+        return intermediate(kg, pain === 0);
       }
       if (enough) {
         const { kg, evidence } = nextLoad(

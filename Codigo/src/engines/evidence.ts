@@ -111,6 +111,7 @@ export function rebuildExerciseMemory(
       { ...target.plan, rir: target.prediction.rir },
       target.prediction.kg,
       target.prediction.reps,
+      !!(obj.progressionProtected || obj.retroactive || (obj.reported && obj.checkin.pain)),
     );
     if (candidate && candidate !== before && sets.length !== raw.length) {
       const warning = ratings(

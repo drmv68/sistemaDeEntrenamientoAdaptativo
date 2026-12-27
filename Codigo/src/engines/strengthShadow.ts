@@ -105,7 +105,7 @@ export function learnSession(prior:Belief|undefined,date:string,sets:readonly Se
   if (!old) x=missed ? floor : reference;
   else if (missed) x=Math.max(floor, (old.x+floor)/2);
   else if (previous && ((first.kg>previous.kg && reps>=previous.reps) ||
-      (previous.misses>0 && first.kg>=previous.kg))) {
+      (previous.misses>0 && first.kg===previous.kg && reps>previous.reps))) {
     x=Math.max(x,(old.x+reference)/2);
   }
   // Si se supera un techo anterior, incorporar solo la mejora realizada.
