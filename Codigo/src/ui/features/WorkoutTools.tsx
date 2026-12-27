@@ -1,4 +1,5 @@
 'use client';
+import { completion } from '@/lib/sessionCompletion';
 import { useState } from 'react';
 import type { SessionDTO } from '@/types/contracts';
 import { resultText } from './SessionSummary';
@@ -7,12 +8,13 @@ export function Share({ session }: { session: SessionDTO }) {
   async function share() {
     const s = session.summary;
     if (!s) return;
+    const progress = completion(session);
     const text = [
-      'Entrenamiento completado · ' + session.day_label,
-      [s.minutes && s.minutes + ' min', s.sets + ' series', s.exercises + ' ejercicios']
+      progress.title + ' · ' + session.day_label,
+      [s.minutes && s.minutes + ' min', progress.label, s.exercises + ' ejercicios']
         .filter(Boolean)
         .join(' · '),
-      resultText(s),
+      ...(session.items.every(i => i.home) ? [] : [resultText(s)]),
       ...(s.records ?? []).map((n) => '★ ' + n),
     ].join('\n');
     try {

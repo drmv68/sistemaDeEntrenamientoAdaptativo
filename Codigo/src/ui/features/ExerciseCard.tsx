@@ -33,6 +33,7 @@ export interface ExerciseCardProps {
   item: SessionItemDTO;
   disabled?: boolean;
   correctable?: boolean;
+  review?: 'closing' | 'last' | 'closed';
   onSet: (set: SetLog) => void;
   onUndo?: (s: SetLog) => void;
   onStep?: (step: number) => void;
@@ -44,6 +45,7 @@ export function ExerciseCard({
   restSeconds,
   item,
   correctable,
+  review,
   disabled = false,
   onSet,
   onSwap,
@@ -61,7 +63,7 @@ export function ExerciseCard({
   const [manualReps, setReps] = useState<number | null>(null);
   // Al cambiar objetivo o medidas se actualiza la propuesta y se conserva cualquier ajuste manual.
   const kg = home ? 0 : manualKg ?? item.done.at(-1)?.kg ?? item.prediction.kg;
-  const reps = manualReps ?? item.prediction.reps;
+  const reps = manualReps ?? (review ? item.done.at(-1)?.reps : undefined) ?? item.prediction.reps;
   const [issueOpen, setIssueOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [pain, setPain] = useState<Pain | null>(SET_DEFAULTS.pain);
@@ -82,9 +84,14 @@ export function ExerciseCard({
   const doneCount = item.done.length;
   const completed = doneCount >= targetSets;
 
+  const canAdd = review === 'closed' && correctable && !completed && item.split !== 'previous';
+  const canLog = disabled ? Boolean(correctable && (editing || canAdd)) : !completed || !!editing;
+  const timed = !review && !disabled && !editing && !completed &&
+    (unit === 's' || unit === 'min');
+
   const ask = useConfirm();
   const logCurrentSet = async () => {
-    if ((disabled && !(correctable && editing)) || (completed && !editing)) return;
+    if (!canLog) return;
     if (
       weighted && unit === 'reps' &&
       unusualSet(kg, reps, item.prediction.kg, item.prediction.reps) &&
@@ -121,7 +128,7 @@ export function ExerciseCard({
     setEditing(null);
     // Al guardar, la última serie es la referencia, incluso tras una corrección sincronizada.
     setKg(null);
-    if (wasEditing) {
+    if (wasEditing || review) {
       setReps(null);
     } else {
       timer.start(restSeconds ?? item.plan.rest_s);
@@ -132,7 +139,7 @@ export function ExerciseCard({
     setIssueOpen(false);
   };
 
-  if (completed && !expandedDone) {
+  if (!review && completed && !expandedDone) {
     const last = item.done[item.done.length - 1];
     return (
       <Card
@@ -157,6 +164,7 @@ export function ExerciseCard({
         state={item.prediction.action === 'cut_pain' ? 'fire' : undefined}
         className="space-y-3.5 transition-all duration-200"
       >
+        {!review && <>
         <div className="flex items-start justify-between gap-2">
           <SmartDisclosure
             title={item.name}
@@ -259,7 +267,9 @@ export function ExerciseCard({
           </p>
         )}
 
-        {item.done.length > 0 && (
+        </>}
+
+        {(!review || review === 'closed') && item.done.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {item.done.map((s) => (
               <button
@@ -300,6 +310,8 @@ export function ExerciseCard({
           </div>
         )}
 
+        {(review !== 'closed' || canLog) && <>
+        {canAdd && !editing && <p className="text-sm">¿Hiciste la serie {doneCount + 1}? Ajusta lo que hiciste y guárdala.</p>}
         <div className="flex flex-wrap items-center justify-between gap-2 max-[420px]:[&>div]:w-full max-[420px]:[&>div]:flex-row max-[420px]:[&>div]:justify-between">
           {weighted && (
             <NumberStepper label="Peso" value={kg} step={item.step_kg} unit="kg" onChange={setKg} />
@@ -314,7 +326,7 @@ export function ExerciseCard({
           />
         </div>
 
-        {home?.mode === 'fuerza' && (!disabled || (correctable && editing)) &&
+        {home?.mode === 'fuerza' && canLog &&
           (editing?.set_idx ?? doneCount + 1) === targetSets && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-[var(--muted)]">¿Cómo te fue?</span>
@@ -325,21 +337,25 @@ export function ExerciseCard({
             </button>)}
           </div>
         )}
-        {home && !disabled && !editing && !doneCount && !item.split && item.prediction.swap_to &&
+        {!review && home && !disabled && !editing && !doneCount && !item.split && item.prediction.swap_to &&
           item.substitutes.filter(s=>s.id===item.prediction.swap_to).map(sub=>
             <button key={sub.id} type="button" className="min-h-11 text-sm text-[var(--accent)]"
               onClick={()=>onSwap(item.ex_id,sub.id,false)}>Probar hoy · {sub.name} →</button>)}
-        {!disabled && !editing && !completed && (unit === 's' || (home && unit === 'min' && reps < 20)) &&
-          <MovementTimer key={doneCount + '-' + reps} seconds={unit === 's' ? reps : reps * 60} onStart={timer.skip} />}
+        {timed ? (
+          <MovementTimer
+            key={doneCount + '-' + reps}
+            seconds={unit === 's' ? reps : reps * 60}
+            onStart={timer.skip}
+            onConfirm={logCurrentSet}
+            label={'Serie ' + (doneCount + 1) + ' de ' + targetSets}
+          />
+        ) : (
         <div className="flex items-center gap-2">
-          <Button
-            full
-            size="lg"
-            disabled={disabled ? !(correctable && editing) : completed && !editing}
-            onClick={logCurrentSet}
-          >
-            {editing
-              ? 'Corregir serie ' + editing.set_idx
+          <Button full size="lg" disabled={!canLog} onClick={logCurrentSet}>
+            {editing ? 'Corregir serie ' + editing.set_idx
+              : review === 'last' ? 'Ya la hice · Terminar'
+              : review === 'closing' ? 'Ya hice la serie ' + (doneCount + 1)
+              : review === 'closed' ? 'Guardar serie ' + (doneCount + 1) + ' de ' + targetSets
               : '✓ Serie ' + Math.min(doneCount + 1, targetSets) + ' de ' + targetSets}
           </Button>
           {editing && (
@@ -352,7 +368,7 @@ export function ExerciseCard({
               Ocultar
             </Button>
           )}
-        </div>
+        </div>)}
 
         <div className="flex items-center justify-between text-xs">
           <button
@@ -362,7 +378,7 @@ export function ExerciseCard({
           >
             {COPY.session.somethingWrong}
           </button>
-          {!disabled &&
+          {!review && !disabled &&
             !completed &&
             !editing &&
             (!doneCount || item.plan.technique === 'normal') &&
@@ -447,6 +463,7 @@ export function ExerciseCard({
             </div>
           </div>
         )}
+        </>}
       </Card>
 
       <SwapSheet

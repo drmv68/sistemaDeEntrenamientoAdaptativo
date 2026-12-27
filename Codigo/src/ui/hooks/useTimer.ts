@@ -34,7 +34,9 @@ export function useTimer(onEnd?: () => void, key?: string, turn?: string, stopAt
     if (!clock) return;
     const tick = () => {
       const at = Date.now();
-      if (!validClock(clock,at)) return skip();
+      // Una medición de actividad puede durar más de 20 min. El límite de inactividad
+      // sigue aplicándose al descanso entre series y a los relojes restaurados.
+      if (!validClock(clock,at,stopAtZero)) return skip();
       if (!notified.current && clock.restTargetS && at >= clock.restEndAt) {
         notified.current = true;
         if (at-clock.restEndAt < 3000) callback.current?.();

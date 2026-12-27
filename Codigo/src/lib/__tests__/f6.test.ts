@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CATALOG_BY_ID } from '@/config/exerciseCatalog';
 import { parseAndValidateExcel } from '@/lib/excelPlanParser';
+import { completion } from '@/lib/sessionCompletion';
+import { storyData } from '@/lib/sessionStory';
 import { api } from '@/lib/apiClient';
 import type { Plan, SessionLog, UserPublic } from '@/types/contracts';
 import { emptyUserState } from '@/types/contracts';
@@ -351,6 +353,218 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     await sessionService.saveSet('dani', { ...scope, date, set });
     return set;
   }
+
+  async function patchSession(body: object) {
+    const { PATCH } = await import('@/app/api/session/route');
+    return PATCH(
+      new Request('https://example.org/api/session', { method: 'PATCH', body: JSON.stringify(body) }),
+    );
+  }
+
+  it('exige confirmar el número de series que faltan y detecta cambios antes del cierre web', async () => {
+    await measured();
+    const open = await sessionService.getToday('dani');
+    const { missing } = completion(open);
+    expect(missing).toBeGreaterThan(0);
+    const close = { ...scope, action: 'close' };
+    expect((await patchSession(close)).status).toBe(409);
+    expect((await patchSession({ ...close, confirmedMissing: missing + 1 })).status).toBe(409);
+    expect(storedLogs[0]?.closed_at).toBeFalsy();
+    expect(savedState.recentTraining?.length ?? 0).toBe(0);
+    expect((await patchSession({ ...close, confirmedMissing: missing })).status).toBe(200);
+    const closed = await sessionService.getToday('dani');
+    expect(completion(closed)).toMatchObject({ done: 1, missing, title: 'Entrenamiento finalizado' });
+    expect(storyData(closed)?.partial).toBe(true);
+  });
+
+  it('gimnasio: añadir una serie respeta el cupo, conserva la duración y no entrena dos veces al reintentar', async () => {
+    const first = await measured();
+    await sessionService.close('dani', scope);
+    const read = () => sessionService.getToday('dani', { date: scope.date, dayKey: scope.day_key });
+    const closed = await read();
+    const at = storedLogs[0]!.closed_at;
+    vi.setSystemTime(new Date('2026-12-15T11:00:00Z'));
+    expect((await sessionService.getToday('dani')).previousClose).toEqual({
+      date: scope.date,
+      key: scope.day_key,
+    });
+    const set = { ...first, id: 'missed', set_idx: 2, kg: 35, reps: 8, done_at: new Date().toISOString() };
+    const body = { ...scope, action: 'add_missing', sync_rev: closed.sync_rev, set };
+    expect((await patchSession({ ...body, set: { ...set, set_idx: 3 } })).status).toBe(409);
+    expect((await patchSession(body)).status).toBe(200);
+    const updated = await read();
+    expect(updated.summary).toMatchObject({ sets: 2, minutes: closed.summary?.minutes });
+    expect(updated.items[0]?.done[1]).toMatchObject({
+      kg: 35,
+      reps: 8,
+      source: 'web',
+      confirmed: true,
+      late_entry: true,
+    });
+    expect(storedLogs[0]?.closed_at).toBe(at);
+    expect(savedState.e1rm_map[first.ex_id]?.last_reps).toEqual([9, 8]);
+    expect(savedState.recentTraining).toHaveLength(1);
+    const state = structuredClone(savedState);
+    expect((await patchSession(body)).status).toBe(200);
+    expect((await patchSession({ ...body, set: { ...set, id: 'other' } })).status).toBe(409);
+    expect(savedState).toEqual(state);
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(2);
+  });
+
+  it('una serie recordada antes del cierre suma trabajo sin inventar pausas ni alargar la sesión', async () => {
+    const first = await measured();
+    const set = { ...first, id: 'manual', set_idx: 2, late_entry: true, done_at: '2026-12-14T13:02:00Z' };
+    expect((await patchSession({ ...scope, action: 'set', set })).status).toBe(200);
+    const progress = completion(await sessionService.getToday('dani'));
+    expect((await patchSession({ ...scope, action: 'close', confirmedMissing: progress.missing })).status).toBe(200);
+    const closed = await sessionService.getToday('dani');
+    expect(closed.summary).toMatchObject({ sets: 2, minutes: 2 });
+    expect(savedState.e1rm_map[first.ex_id]?.intervals).toEqual([]);
+    expect(savedState.e1rm_map[first.ex_id]?.last_reps).toEqual([9, 9]);
+  });
+
+  it('un cambio de máquina deja el cupo restante solo en la variante final', async () => {
+    const read = () => sessionService.getToday('dani');
+    const original = (await read()).items.find(
+      (i) => i.substitutes.length && i.plan.technique === 'normal' && i.prediction.sets > 1,
+    )!;
+    const from = original.ex_id;
+    const to = original.substitutes[0]!.id;
+    const set = {
+      id: 'first', ex_id: from, set_idx: 1, kg: 20, reps: 10, rir: 2,
+      tech: null, pain: null, done_at: new Date().toISOString(),
+    };
+    await sessionService.saveSet('dani', { ...scope, set });
+    await sessionService.switchEquipment('dani', { ...scope, from, to });
+    const before = completion(await read());
+    await sessionService.close('dani', { ...scope, confirmedMissing: before.missing });
+    const closed = await read();
+    expect(completion(closed)).toEqual(before);
+    const body = { ...scope, action: 'add_missing', sync_rev: closed.sync_rev };
+    expect((await patchSession({ ...body, set: { ...set, id: 'late', set_idx: 2 } })).status).toBe(409);
+    expect((await patchSession({ ...body, set: { ...set, id: 'late', ex_id: to, kg: 25 } })).status).toBe(200);
+    expect(completion(await read())).toMatchObject({ total: before.total, missing: before.missing - 1 });
+    expect(savedState.e1rm_map[from]).toMatchObject({ last_kg: 20, last_complete: false });
+    expect(savedState.e1rm_map[to]).toMatchObject({ last_kg: 25, last_complete: false });
+  });
+
+  it('protege contra cierres más recientes, otra rutina, revisiones antiguas y el límite de 24 horas', async () => {
+    const first = await measured();
+    await sessionService.close('dani', scope);
+    const { sync_rev } = await sessionService.getToday('dani');
+    const body = { ...scope, action: 'add_missing', sync_rev, set: { ...first, id: 'late', set_idx: 2 } };
+    expect((await patchSession({ ...body, run_id: 'wrong' })).status).toBe(409);
+    expect((await patchSession({ ...body, sync_rev: sync_rev! + 1 })).status).toBe(409);
+    savedState.receipts!.push('otro-turno');
+    expect((await patchSession(body)).status).toBe(409);
+    savedState.receipts!.pop();
+    vi.setSystemTime(new Date('2026-12-15T15:00:00Z'));
+    expect((await patchSession(body)).status).toBe(409);
+    expect((await sessionService.getToday('dani')).previousClose).toBeUndefined();
+    expect(storedLogs[0]?.log_obj.sets).toHaveLength(1);
+  });
+
+  it('recupera un ejercicio entero omitido y conserva su referencia al volver a corregirlo', async () => {
+    const first = await measured();
+    const item = (await sessionService.getToday('dani')).items[1]!;
+    const previous = {
+      last_kg: 25,
+      last_reps: [8, 7],
+      updated: '2026-12-07',
+      last_tech: 4,
+      last_pain: 0,
+      e1rm: 32,
+      last_rir: 2,
+      ewma: 32,
+      slope: 0,
+      sd: 0,
+      drops_in_row: 0,
+      samples: [{ date: '2026-12-07', e1rm: 32 }],
+    };
+    savedState.e1rm_map[item.ex_id] = { ...previous };
+    await sessionService.close('dani', scope);
+    const closed = await sessionService.getToday('dani');
+    const set = { ...first, id: 'omitted-ex', ex_id: item.ex_id };
+    expect(
+      (await patchSession({ ...scope, action: 'add_missing', sync_rev: closed.sync_rev, set })).status,
+    ).toBe(200);
+    expect(storedLogs[0]?.log_obj.prior?.memory[item.ex_id]).toMatchObject(previous);
+    await sessionService.saveSet('dani', { ...scope, set: { ...set, revision: 1, reps: 10 } });
+    expect(storedLogs[0]?.log_obj.prior?.memory[item.ex_id]).toMatchObject(previous);
+    expect(savedState.e1rm_map[item.ex_id]?.last_reps).toEqual([10]);
+    expect(savedState.recentTraining).toHaveLength(1);
+  });
+
+  it('Vitalidad en casa: corrige pasos laterales de 1/2 a 2/2 y pasa de 11/12 a 12/12 sin crear kilos', async () => {
+    const { planService } = await import('@/services/planService');
+    const { plan, exercises } = parseAndValidateExcel(
+      readFileSync('data/plans/Vitalidad_En_Casa_12S.xlsx'),
+      CATALOG_BY_ID,
+    );
+    plan!.plan_obj.exercises = exercises;
+    const mock = vi.mocked(planService.getPlan);
+    mock.mockResolvedValue(plan);
+    try {
+      vi.setSystemTime(new Date('2026-12-19T15:00:00Z'));
+      savedState = { ...savedState, active_plan_id: plan!.id };
+      const read = () => sessionService.getToday('dani');
+      const session = await read();
+      const shift = { date: session.date, day_key: session.day_key, run_id: session.run_id };
+      expect(session.items).toHaveLength(6);
+      for (const item of session.items) {
+        for (let i = 1; i <= item.prediction.sets; i++) {
+          if (item.ex_id === 'vit_pasos' && i === 2) continue;
+          const set = {
+            id: item.ex_id + i,
+            ex_id: item.ex_id,
+            set_idx: i,
+            kg: 0,
+            reps: item.prediction.reps,
+            tech: null,
+            pain: null,
+            rir: item.prediction.rir,
+            effort_reported: false,
+            done_at: new Date().toISOString(),
+          };
+          await sessionService.saveSet('dani', { ...shift, set });
+        }
+      }
+      const open = await read();
+      expect(completion(open)).toMatchObject({ done: 11, total: 12, missing: 1, percent: 92 });
+      await sessionService.close('dani', { ...shift, confirmedMissing: 1 });
+      const closed = await read();
+      expect(storyData(closed)).toMatchObject({ adherence: 92, partial: true });
+      expect(completion(closed).label).toBe('11/12 series · 92 %');
+      const first = closed.items.find((i) => i.ex_id === 'vit_pasos')!.done[0]!;
+      expect(first).toMatchObject({ reps: 40, homeUnit: 's' });
+      const set = { ...first, id: 'pasos2', revision: undefined, set_idx: 2 };
+      const body = { ...shift, action: 'add_missing', sync_rev: closed.sync_rev, set };
+      expect((await patchSession({ ...body, set: { ...set, kg: 5 } })).status).toBe(409);
+      expect((await patchSession(body)).status).toBe(200);
+      const final = await read();
+      expect(completion(final)).toMatchObject({
+        done: 12,
+        total: 12,
+        missing: 0,
+        percent: 100,
+        title: 'Entrenamiento completado',
+      });
+      expect(storyData(final)).toMatchObject({ adherence: 100, partial: false });
+      expect(savedState.recentTraining).toHaveLength(1);
+      expect(savedState.recentTraining?.[0]?.home?.vit_pasos).toMatchObject({
+        count: 40,
+        sets: 2,
+        unit: 's',
+      });
+      expect(savedState.e1rm_map).toEqual({});
+      expect(
+        (await patchSession({ ...body, sync_rev: final.sync_rev, set: { ...set, id: 'pasos3', set_idx: 3 } }))
+          .status,
+      ).toBe(409);
+    } finally {
+      mock.mockResolvedValue(vacPlan);
+    }
+  });
 
   it('un evento antiguo tras un fallo de cierre no borra los 50 kg de la semana posterior', async () => {
     const early = await measured();

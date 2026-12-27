@@ -270,7 +270,7 @@ export function nextNotice() {
       else if (code === 'validation_error') reason = 'Falta un dato o está fuera del rango permitido.';
       const rawBody = JSON.parse(stored.raw).body;
       const body = rawBody?.event ? { ...rawBody.event, action: rawBody.event.type } : rawBody;
-      if (body?.action === 'set') label = 'Serie ' + body.set?.set_idx;
+      if (body?.action === 'set' || body?.action === 'add_missing') label = 'Serie ' + body.set?.set_idx;
       if (body?.action === 'warmup') label = 'Calentamiento';
       if (body?.action === 'close') label = 'Cierre del turno';
       if (body?.action === 'checkin') label = 'Evaluación inicial';

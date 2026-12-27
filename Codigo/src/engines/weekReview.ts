@@ -19,7 +19,7 @@ export function weekReview(logs: SessionLog[], state: UserState, today: string, 
   let minutes = 0, timed = 0;
   for (const {log,sets} of week) {
     if (log.log_obj.retroactive) continue;
-    const clock = duration(sets.map(s=>Date.parse(s.done_at)).filter(Number.isFinite),Date.parse(log.closed_at!));
+    const clock = duration(sets.filter(s=>!s.late_entry).map(s=>Date.parse(s.done_at)).filter(Number.isFinite),Date.parse(log.closed_at!));
     if (clock) { minutes += clock.minutes; timed++; }
   }
   const sets = week.flatMap(x=>x.sets);

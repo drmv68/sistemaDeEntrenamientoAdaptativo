@@ -2,9 +2,14 @@ import type { CheckIn, SessionItemDTO, SetLog } from '@/types/contracts';
 import { dailyState } from './daily';
 import { isStrength } from './units';
 
+// Una serie recordada aporta esfuerzo y volumen, pero se desconoce su hora real.
+export function orderedMeasurements(sets: readonly SetLog[]) {
+  return sets.filter(s => !s.late_entry).sort((a, b) => Date.parse(a.done_at) - Date.parse(b.done_at));
+}
+
 export function intervalsByExercise(sets: readonly SetLog[]) {
   const entries = new Map<string, number[]>();
-  const ordered = sets.slice().sort((a, b) => Date.parse(a.done_at) - Date.parse(b.done_at));
+  const ordered = orderedMeasurements(sets);
   ordered.forEach((s, i) => {
     const prev = ordered[i - 1];
     if (s.homeUnit || !prev || prev.homeUnit || s.ex_id !== prev.ex_id || !isStrength(s.ex_id)) return;

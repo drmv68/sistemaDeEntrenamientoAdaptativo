@@ -1,3 +1,4 @@
+import { orderedMeasurements } from './pacing';
 import type { SessionLog } from '@/types/contracts';
 import { best } from './summary';
 import { mean, roundTo } from './math';
@@ -5,7 +6,7 @@ import { wasDeload } from './recovery';
 
 function performance(log: SessionLog) {
   // Almacenamos por número de serie. Reconstruir el orden real sin mutar los registros.
-  return best([...log.log_obj.sets].sort((a, b) => Date.parse(a.done_at) - Date.parse(b.done_at)));
+  return best(orderedMeasurements(log.log_obj.sets));
 }
 function changes(previous: Map<string, number>, current: Map<string, number>) {
   if (current.size < 4 || previous.size < 4) return null;

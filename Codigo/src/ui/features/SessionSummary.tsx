@@ -1,4 +1,5 @@
 'use client';
+import { completion } from '@/lib/sessionCompletion';
 import { ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { E1RM_REP_CAP, EPLEY_LINEAR } from '@/config/constants';
 import { useState } from 'react';
@@ -62,17 +63,21 @@ function watchResult(session: SessionDTO) {
 export function SessionSummary({ session, actions }: { session: SessionDTO; actions?: React.ReactNode }) {
   const [showCalc, setShowCalc] = useState(false);
   const data = session.summary;
+  const progress = completion(session);
   if (!data) return null;
   return (
     <Card state={session.status ?? 'solid'} className="space-y-3" role="status">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-display text-lg font-semibold text-[var(--text)]">Entrenamiento completado</h2>
-        {session.status && <StatusPill status={session.status} />}
+        <h2 className="font-display text-lg font-semibold text-[var(--text)]">{progress.title}</h2>
+        {session.status && <span className="shrink-0"><StatusPill status={session.status} /></span>}
       </div>
       <p className="text-sm text-[var(--text-soft)]">
         {data.minutes ? `${data.duration_source === 'measured' ? '' : '≈'}${data.minutes} min${data.duration_source === 'clamped' ? ' (cierre tardío)' : ''} · ` : ''}
-        {data.sets} {data.sets === 1 ? 'serie' : 'series'} · {data.exercises}{' '}
-        {data.exercises === 1 ? 'ejercicio' : 'ejercicios'}
+        {progress.label}
+        <span className={progress.missing ? 'block text-xs text-[var(--muted)]' : ''}>
+          {!progress.missing && ' · '}{data.exercises} {data.exercises === 1 ? 'ejercicio' : 'ejercicios'}
+          {progress.missing > 0 && ' con registro'}
+        </span>
       </p>
       <p
         className={
@@ -106,6 +111,7 @@ export function SessionSummary({ session, actions }: { session: SessionDTO; acti
         </button>
         {showCalc && (
           <div className="mt-2 space-y-1.5 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">
+            {progress.missing > 0 && <p>Registraste {progress.done} de {progress.total} series previstas. El porcentaje mide cuántas hiciste.</p>}
             {data.matched > 0 && (
               <p>
                 Mediana del cambio porcentual de la mejor serie de cada ejercicio en común ({data.matched})

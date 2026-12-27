@@ -1,6 +1,6 @@
 import type { SetLog, SessionLog } from '@/types/contracts';
 import { validPain, validTech, validateTrainingEvidence } from './evidence';
-import { SET_SECONDS } from './pacing';
+import { orderedMeasurements, SET_SECONDS } from './pacing';
 
 export type PulseSample = { at: number; bpm: number };
 export type Recovery = { end: number; s30?: number; s60?: number; s90?: number };
@@ -41,7 +41,7 @@ export function cardiacInsights(logs: readonly SessionLog[]) {
   for (const log of logs) {
     if (!log.closed_at || log.log_obj.pending_close || log.log_obj.retroactive || log.log_obj.deload)
       continue;
-    const sets = [...log.log_obj.sets].sort((a, b) => Date.parse(a.done_at) - Date.parse(b.done_at));
+    const sets = orderedMeasurements(log.log_obj.sets);
     sets.forEach((set, i) => {
       if (
         !set.recovery ||

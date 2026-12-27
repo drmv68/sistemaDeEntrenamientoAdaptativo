@@ -60,7 +60,7 @@ const PatchSchema = z.discriminatedUnion('action', [
       .optional(),
     run_id: z.string().optional(),
     day_key: z.string().min(1),
-    set: SetSchema,
+    set: SetSchema.extend({ late_entry: z.literal(true).optional() }),
   }),
   z.object({
     action: z.literal('checkin'),
@@ -74,7 +74,16 @@ const PatchSchema = z.discriminatedUnion('action', [
     body_kg: z.number().min(25).max(300).optional(),
   }),
   z.object({
+    action: z.literal('add_missing'),
+    date: z.iso.date(),
+    day_key: z.string().min(1),
+    run_id: z.string().min(1),
+    sync_rev: z.number().int().positive(),
+    set: SetSchema,
+  }),
+  z.object({
     action: z.literal('close'),
+    confirmedMissing: z.number().int().nonnegative().default(0),
     date: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -124,6 +133,15 @@ export const PATCH = withErrors(async (req: Request) => {
   if (d.action === 'undo') return ok(await sessionService.undo(userId, d));
   if (d.action === 'set')
     return ok(await sessionService.saveSet(userId, { ...d, set: { ...d.set, source: 'web' } }));
+  if (d.action === 'add_missing')
+    return ok(
+      await sessionService.close(userId, {
+        date: d.date,
+        run_id: d.run_id,
+        day_key: d.day_key,
+        addition: { set: { ...d.set, source: 'web' }, revision: d.sync_rev },
+      }),
+    );
   if (d.action === 'checkin') return ok(await sessionService.saveCheckIn(userId, d));
   if (d.action === 'retroactive') return ok(await sessionService.completeRetroactive(userId, d));
   return ok(await sessionService.close(userId, d));

@@ -1,3 +1,4 @@
+import { missingSets } from '@/lib/sessionCompletion';
 import { familyProfile } from '@/lib/familyProfile';
 import { messageCalendar } from './messages';
 import { weekReview, type RestCoach } from '@/engines/weekReview';
@@ -217,7 +218,7 @@ function buildSessionItems(
   turn: ResolvedTurn,
   date: string,
   isDeload: boolean,
-  log: Pick<SessionLog, 'log_obj'> | undefined,
+  log: (Pick<SessionLog, 'log_obj'> & Partial<Pick<SessionLog, 'closed_at'>>) | undefined,
   exercises: Map<string, Exercise>,
   overrides: UserPlanOverrides | null,
   goal: PlanGoal,
@@ -265,7 +266,7 @@ function buildSessionItems(
         if (!ex) continue;
         const done = (byExercise.get(ex.id) ?? []).sort((a, b) => a.set_idx - b.set_idx);
         const frozen =
-          part ?? (done.length && (!saved?.effective_id || saved.effective_id === ex.id) ? saved : undefined);
+          part ?? ((done.length || log?.closed_at) && (!saved?.effective_id || saved.effective_id === ex.id) ? saved : undefined);
         const item = frozen?.plan ?? previous[0]?.plan ?? applied.effective;
         const home = ex.meta_obj.home;
         const mem = home ? undefined : user.state_obj.e1rm_map[ex.id];
@@ -426,7 +427,19 @@ export const sessionService = {
       user.state_obj;
     const family = !opts?.watch && familyProfile(userId, user.state_obj.family_profile_id);
     const greeting = family ? messageCalendar(userId, true, user.created_at)(todayBogota()) : undefined;
-    const welcome = greeting ? { familyMessage: [greeting.personal, greeting.title + '.', greeting.body].join(' ') } : {};
+    const last = user.state_obj.recentTraining?.at(-1);
+    const welcome = {
+      ...(greeting
+        ? { familyMessage: [greeting.personal, greeting.title + '.', greeting.body].join(' ') }
+        : {}),
+      ...(!opts?.watch &&
+      !opts?.date &&
+      last &&
+      last.date === addDays(date, -1) &&
+      (!last.closedAt || Date.now() - Date.parse(last.closedAt) < EDIT_WINDOW_H * 3600000)
+        ? { previousClose: { date: last.date, key: last.key } }
+        : {}),
+    };
     if (!active_plan_id || !plan_start_date) return { ...emptySession(date, true), ...welcome };
     if (opts?.watch && date < plan_start_date) return emptySession(date, false);
 
@@ -787,6 +800,7 @@ export const sessionService = {
     const target = log.log_obj.sets.find((s) => s.id === input.id && s.done_at === input.done_at);
     if (
       !target?.confirmed ||
+      target.late_entry ||
       !target.hr_avg ||
       target.recovery ||
       log.log_obj.pending_close ||
@@ -891,6 +905,7 @@ export const sessionService = {
     const measured = {
       ...original,
       ...input.set,
+      ...(original ? { late_entry: original.late_entry } : {}),
       done_at: original?.done_at ?? input.set.done_at,
       confirmed: true,
       revision: (original?.revision ?? 0) + 1,
@@ -1251,7 +1266,8 @@ export const sessionService = {
 
   async close(
     userId: string,
-    input: { date?: string; run_id?: string; day_key: string; revision?: number; watch?: WatchWrite },
+    input: { date?: string; run_id?: string; day_key: string; revision?: number; watch?: WatchWrite;
+      confirmedMissing?: number; addition?: { set: SetLog; revision: number } },
     correction?: SetLog,
   ): Promise<{ status: Readiness; next: { deload_triggered: boolean; message: string } }> {
     const date = input.date ?? todayBogota();
@@ -1278,6 +1294,38 @@ export const sessionService = {
       input.revision !== 1 + (existing.log_obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0)
     )
       throw new AppError('changed', 'Sincroniza las últimas series antes de cerrar.', 409);
+    const addition = input.addition;
+    if (addition) {
+      const obj = existing.log_obj;
+      if (
+        !existing.closed_at ||
+        !obj.prior ||
+        retry ||
+        obj.retroactive ||
+        obj.history_only ||
+        !input.run_id ||
+        !isLogEditable(existing) ||
+        user.state_obj.receipts?.at(-1) !== (obj.receipt ?? existing.id)
+      ) {
+        throw new AppError('locked', 'Solo puedes añadir series al último cierre durante 24 h.', 409);
+      }
+      const set = addition.set;
+      const outcome = resolveSyncConflict(
+        obj.sets.find((s) => s.id === set.id),
+        set,
+        obj.deleted_ids,
+      );
+      if (outcome === 'replay')
+        return {
+          status: existing.status ?? 'solid',
+          next: { deload_triggered: false, message: 'Serie ya guardada.' },
+        };
+      if (
+        outcome !== 'insert' ||
+        addition.revision !== 1 + (obj.sync_rev ?? 0) + (user.state_obj.warmup_rev ?? 0)
+      )
+        throw new AppError('stale_set', 'La sesión cambió. Actualiza antes de añadir la serie.', 409);
+    }
     if (correction && !retry) {
       const old = existing.log_obj.sets.find((s) => s.id === correction.id);
       if (
@@ -1300,13 +1348,14 @@ export const sessionService = {
                 source: s.source ?? correction.source,
                 confirmed: true,
                 revision: (s.revision ?? 0) + 1,
+                late_entry: s.late_entry,
                 done_at: s.done_at,
               }
             : s,
         ),
       };
     }
-    if (!correction && existing.closed_at && !retry)
+    if (!correction && !addition && existing.closed_at && !retry)
       return {
         status: existing.status ?? 'solid',
         next: {
@@ -1402,6 +1451,63 @@ export const sessionService = {
         overrides,
         goal,
       );
+      if (addition) {
+        const set = addition.set;
+        const target = targets.find((t) => t.ex_id === set.ex_id && t.split !== 'previous');
+        if (
+          !target ||
+          !missingSets(target) ||
+          set.set_idx !== target.done.length + 1 ||
+          target.done.some((s) => s.set_idx === set.set_idx) ||
+          (target.home && set.kg !== 0)
+        )
+          throw new AppError('bad_slot', 'Esta serie no está pendiente. Revisa la sesión.', 409);
+
+        // Si no se había hecho ninguna serie, esta referencia no existía al cerrar.
+        const prev = user.state_obj.e1rm_map[set.ex_id];
+        if (!byEx.has(set.ex_id) && prev) prior.memory[set.ex_id] = structuredClone(prev);
+        const last = existing.log_obj.sets.reduce((a, b) =>
+          Date.parse(a.done_at) > Date.parse(b.done_at) ? a : b,
+        );
+        const added = prescribedEffort(
+          {
+            ...set,
+            source: 'web',
+            confirmed: true,
+            revision: 1,
+            late_entry: true,
+            done_at: last.done_at,
+            hr_avg: undefined,
+            hr_peak: undefined,
+            ...(target.home ? { homeUnit: target.home.unit } : {}),
+          },
+          target.prediction.rir,
+        );
+        existing.log_obj.sets = [...existing.log_obj.sets, added];
+        target.done.push(added);
+      }
+      if (
+        !retry &&
+        !existing.closed_at &&
+        input.confirmedMissing !== undefined &&
+        targets.reduce((n, t) => n + missingSets(t), 0) !== input.confirmedMissing
+      )
+        throw new AppError(
+          'incomplete',
+          'Las series guardadas cambiaron. Revisa el turno antes de terminar.',
+          409,
+        );
+
+      // Conservar la receta de los ejercicios aún sin series, incluso si cambia el plan al cerrar.
+      for (const target of targets) {
+        if (target.split === 'previous' || existing.log_obj.targets?.[target.original_ex_id]) continue;
+        (existing.log_obj.targets ??= {})[target.original_ex_id] = {
+          plan: target.plan,
+          prediction: target.prediction,
+          effective_id: target.ex_id,
+        };
+        (existing.log_obj.swaps ??= {})[target.original_ex_id] = target.ex_id;
+      }
       const basePlanItems = mergePlanItemsForTurn(plan, week, turn, exCatalog);
       const baseByOrigId = new Map(basePlanItems.map((it) => [it.ex_id, it]));
 
@@ -1564,12 +1670,13 @@ export const sessionService = {
 
       const expiredDeload = Boolean(user.state_obj.deload_until && date > user.state_obj.deload_until);
 
+      const closedAt = existing.closed_at ?? new Date().toISOString();
       const receipt = retry ? (existing.log_obj.receipt ?? existing.id) : crypto.randomUUID();
       const outcome = await userRepo.commitClose({
         log: {
           ...existing,
           status,
-          closed_at: existing.closed_at ?? new Date().toISOString(),
+          closed_at: closedAt,
           log_obj: {
             ...existing.log_obj,
             ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
@@ -1589,7 +1696,7 @@ export const sessionService = {
           receipts: [...(user.state_obj.receipts ?? []).slice(-63), receipt],
           plan_pauses: cycleAt(user.state_obj,date).pauses,
           recentTraining: recordTurn(user.state_obj.recentTraining, {
-            date, key: turn.key, ...evidence,
+            date, key: turn.key, closedAt, ...evidence,
             ...homeMarks(targets, isDeloadSession || returning || !!existing.log_obj.retroactive ||
               (existing.log_obj.reported === true && (dailyState(existing.log_obj.checkin) === 'protect' || existing.log_obj.checkin.pain > 0))),
           }),
