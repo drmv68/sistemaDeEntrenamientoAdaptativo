@@ -127,12 +127,12 @@ export function homePlan(
   if (last.light || last.sets !== item.sets || last.tempo !== item.tempo) return base;
   const previous = seen.find((x) => x.date < seen[0]!.date)?.mark;
   const repeat = last.easy && previous?.easy && previous.sets === last.sets && previous.tempo === last.tempo;
-  if (home.unit === 'reps' && repeat && last.count > 18 && previous.count > 18 && home.harder)
+  if (home.unit === 'reps' && repeat && last.count >= item.rep_max && previous.count >= item.rep_max && home.harder)
     return {
       ...base,
       reps: item.rep_max,
       swap_to: home.harder,
-      reason_simple: 'Superaste 18 por serie con facilidad en dos días. Puedes probar otra variante.',
+      reason_simple: 'Alcanzaste el máximo con facilidad en dos días.',
     };
   if (home.unit !== 'reps' && home.unit !== 's') return base;
   const held = Math.min(item.rep_max, Math.max(item.rep_min, last.count));
@@ -142,7 +142,8 @@ export function homePlan(
     ...base,
     reps,
     action: 'reps_up',
-    reason_simple: 'Te resultó fácil. Prueba ' + reps + ' ' + home.unit + ' con el mismo control.',
+    undoReps: held,
+    reason_simple: 'Te estoy exigiendo un poco más hoy para ver cómo evolucionas.'
   };
 }
 
@@ -151,6 +152,7 @@ export function homeDaily(base: Prediction, item: PlanItem, protect: boolean, pa
     return {
       ...base,
       action: 'cut_pain',
+      undoReps: undefined,
       swap_to: undefined,
       reps: Math.min(base.reps, item.rep_min),
       reason_simple: 'Si hay dolor, detén este movimiento. Puedes continuar con otro que no moleste.',
@@ -159,6 +161,7 @@ export function homeDaily(base: Prediction, item: PlanItem, protect: boolean, pa
   return {
     ...base,
     action: 'hold',
+    undoReps: undefined,
     swap_to: undefined,
     reps: Math.min(base.reps, item.rep_min),
     reason_simple: 'Hoy ve con calma. Mantén el movimiento cómodo y sin forzar.',

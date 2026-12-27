@@ -26,6 +26,7 @@ import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { prescribedEffort } from '@/engines/progression';
 import { optionalAfternoon } from '@/engines/recovery';
 import { weeklySummary } from '@/engines/summary';
+import { chooseHome } from '@/engines/daily';
 import { homePlan, homeMarks, homeDaily, unitNames } from '@/engines/home';
 import { isStrength } from '@/engines/units';
 import {
@@ -353,7 +354,28 @@ function buildSessionItems(
     }
     const occupied = new Set(out.map((i) => i.ex_id));
     for (const i of out) i.substitutes = i.substitutes.filter((s) => !occupied.has(s.id)).slice(0, 5);
-    return out;
+    if (log?.closed_at || log?.log_obj.retroactive || isDeload || returning) return out;
+    const check = log?.log_obj.reported ? log.log_obj.checkin : undefined;
+    return out.map(i => {
+      const harder = i.home?.harder;
+      if (!harder || i.homeBase?.swap_to !== harder || i.ex_id !== i.original_ex_id ||
+          i.split || i.done.length || i.turnSwap || i.plan.technique !== 'normal' ||
+          occupied.has(harder) || !i.substitutes.some(s => s.id === harder)) return i;
+      const ex = exercises.get(harder);
+      const home = ex?.meta_obj.home;
+      if (!ex || home?.mode !== 'fuerza' || home.unit !== 'reps') return i;
+      const base = homePlan(i.plan,home,harder,date,homeHistory,false);
+      if (base.action === 'cut_pain' || (home.easier && base.swap_to === home.easier)) return i;
+      occupied.add(harder);
+      const prediction = {...base,swap_to:undefined,undoReps:undefined,
+        reason_simple:'Alcanzaste el máximo con facilidad dos días. Hoy subimos la dificultad.'};
+      const next: SessionItemDTO = {...i,ex_id:harder,home,name:ex.name,chip:primaryMuscle(ex),
+        turnSwap:true,is_compound:ex.is_compound,homeBase:prediction,prediction,
+        substitutes:[{id:i.ex_id,name:i.name},...i.substitutes.filter(s=>s.id!==harder)],
+        layer1:{tip:PlainLanguageAdapter.layer1(i.plan,ex),media_query:ex.meta_obj.media_query},
+        layer2:{...i.layer2,science:ex.meta_obj.tech_science}};
+      return chooseHome({...i,homeChoice:{original:i,next}},check);
+    });
   } finally {
     baseline.dispose();
     adaptive.dispose();
@@ -1578,7 +1600,7 @@ export const sessionService = {
         );
         if (!updated || updated === prev) continue;
         updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
-        if (partial) {
+        if (partial || updated.last_complete === false) {
           // Una muestra parcial no autoriza un récord, aumento, descarga ni adaptación.
           if (painAlert !== null && painAlert >= 2) {updated.last_pain = painAlert; updated.pain_guard = 2;}
           updated.drops_in_row = prev?.drops_in_row ?? 0;

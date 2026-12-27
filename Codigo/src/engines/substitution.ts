@@ -2,7 +2,7 @@ import type { Exercise } from '@/types/contracts';
 import { isStrength } from './units';
 import { MUSCLE_IDS } from '@/config/muscles';
 
-function pattern(ex: Exercise) {
+export function pattern(ex: Exercise) {
   const name = (ex.id + ' ' + ex.name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replaceAll('_',' ');
   return [/pullover|brazos rectos/, /jalon|dominada/, /remo/, /press|flexiones/, /apertura|pec deck/,
     /curl/, /extension/, /sentadilla|prensa|hack/, /peso muerto|bisagra/, /elevacion/]

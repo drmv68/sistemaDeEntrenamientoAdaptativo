@@ -93,10 +93,11 @@ const next = (history: UserState['recentTraining']) =>
   homePlan(squat, home, 'silla', '2026-12-24', history, false);
 const a = day('2026-12-14', 19, 'easy');
 const b = day('2026-12-21', 20, 'easy');
-it('solo propone cambiar de variante con dos días fáciles por encima de 18', () => {
+it('solo propone cambiar de variante con dos días fáciles en el techo del plan', () => {
   expect(next([a]).swap_to).toBeUndefined();
   expect(next([a, a]).swap_to).toBeUndefined();
-  expect(next([a, day(b.date, 18, 'easy')]).swap_to).toBeUndefined();
+  expect(next([a, day(b.date, 18, 'easy')]).swap_to).toBe('libre');
+  expect(next([a, day(b.date, 17, 'easy')]).swap_to).toBeUndefined();
   expect(next([a, b])).toMatchObject({ kg: 0, sets: 2, swap_to: 'libre' });
   expect(next([a, day(b.date, 20, null)]).swap_to).toBeUndefined();
   expect(next([a, day(b.date, 20, 'easy', null, true)]).swap_to).toBeUndefined();

@@ -63,10 +63,19 @@ export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, che
   return base;
 }
 
+// La tarjeta ya lleva las dos opciones resueltas. Editar el chequeo funciona también sin conexión.
+export function chooseHome(i: SessionItemDTO, check?: CheckIn): SessionItemDTO {
+  const protect = dailyState(check) === 'protect' || !!check?.pain;
+  const selected = i.homeChoice ? (protect ? i.homeChoice.original : i.homeChoice.next) : i;
+  if (!selected.homeBase) return i;
+  return {...selected, homeChoice:i.homeChoice,
+    prediction:homeDaily(selected.homeBase,selected.plan,protect,!!check && check.pain >= 2)};
+}
+
 export function refreshDaily(items: SessionItemDTO[], check: CheckIn) {
   if (items.some((i) => i.done.length)) return items;
   return items.map((i) => {
-    if (i.homeBase) return {...i, prediction:homeDaily(i.homeBase,i.plan,dailyState(check)==='protect' || check.pain > 0,check.pain >= 2)};
+    if (i.homeBase) return chooseHome(i,check);
     if (!i.basis) return i;
     const prediction = dailyAdjustment(i.basis, check);
     return {

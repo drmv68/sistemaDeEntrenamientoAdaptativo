@@ -190,3 +190,31 @@ it('dos turnos no otorgan dos días de evidencia con técnica explícita', () =>
   expect(b.ceiling?.count).toBe(1);
   expect(b.samples).toHaveLength(2);
 });
+
+it.each([[10,2.5,10,13],[20,5,20,13],[50,2.5,52.5,8]])(
+  'evalúa capacidad y salto relativo de %i kg con paso de %i', (weight,step_kg,kg,reps)=>{
+    const rated = web.map(s => ({...s,kg:weight,pain:0 as const,tech:5 as const}));
+    const memory = engine.updateMemory(undefined,rated,date,3,'normal',plan)!;
+    expect(engine.predict(plan,memory,weight,{...ctx,step_kg})).toMatchObject({kg,reps,sets:3});
+  });
+it('el reloj tampoco fuerza un salto desproporcionado con dos fechas',()=>{
+  const rows=series.map(s=>({...s,kg:10}));
+  const first=engine.updateMemory(undefined,rows,'2026-12-13',3,'normal',plan);
+  const second=engine.updateMemory(first,rows,date,3,'normal',plan);
+  expect(engine.predict(plan,second,10,ctx).kg).toBe(10);
+});
+it('aprende de superar el objetivo en todas las series y deja de acelerar al cumplirlo',()=>{
+  const rows=web.map(s=>({...s,reps:10,pain:0 as const,tech:5 as const,effort_reported:true}));
+  const first=engine.updateMemory(undefined,rows,'2026-12-13',3,'normal',plan,40,8)!;
+  expect(engine.predict(plan,first,40,ctx).reps).toBe(12);
+  const second=engine.updateMemory(first,rows,date,3,'normal',plan,40,10)!;
+  expect(engine.predict(plan,second,40,ctx).reps).toBe(11);
+});
+it('sin valoraciones pide dos días de margen observado, sin asumir dolor cero',()=>{
+  const rows=series.map(s=>({...s,reps:10}));
+  const first=engine.updateMemory(undefined,rows,'2026-12-13',3,'normal',plan,40,9)!;
+  expect(engine.predict(plan,first,40,ctx).reps).toBe(11);
+  const second=engine.updateMemory(first,rows,date,3,'normal',plan,40,9)!;
+  expect(second.last_pain).toBeNull();
+  expect(engine.predict(plan,second,40,ctx).reps).toBe(12);
+});

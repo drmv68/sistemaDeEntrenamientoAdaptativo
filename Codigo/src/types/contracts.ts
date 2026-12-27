@@ -49,6 +49,8 @@ export interface UserPlanOverrides {
 export interface ExerciseMemory {
   context?: string;
   surplus?: number;
+  exceeded?: boolean;
+  exceededTwice?: boolean;
   calibration?: boolean;
   provisional?: boolean;
   shadow?: import('@/engines/strengthShadow').Belief;
@@ -280,6 +282,7 @@ export interface SessionLog {
 export type PredictionAction = 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
 
 export interface Prediction {
+  undoReps?: number;
   bridge?: boolean;
   evidence?: ReturnType<typeof import('@/engines/progression').nextLoad>['evidence'];
   kg: number;
@@ -292,6 +295,7 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  homeChoice?: { original: SessionItemDTO; next: SessionItemDTO };
   homeBase?: Prediction;
   home?: HomeExercise;
   split?: 'previous' | 'current';

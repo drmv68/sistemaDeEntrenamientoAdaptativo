@@ -2,6 +2,7 @@ import { TRANSFER, LEVEL_FACTOR, SEX_FACTOR } from '@/config/constants';
 import type { Exercise, ExerciseMemory, Level, Sex } from '@/types/contracts';
 import { BaseEngine } from './BaseEngine';
 import { isStrength } from './units';
+import { pattern } from './substitution';
 import { daysApart } from './returnPlan';
 import { mean, clamp, epley, loadFor, roundTo } from './math';
 
@@ -35,12 +36,13 @@ export class BaselineEngine extends BaseEngine<BaselineConfig, BaselineInput, Ba
     const { history, catalog } = this.cfg;
     if (!history || !catalog || !isStrength(ex.id)) return 1;
     const primary = Object.entries(ex.meta_obj.muscles).find(([, w]) => w === 1)?.[0];
-    const ratios: number[] = [], direct: number[] = [];
+    const ratios: number[] = [], direct: number[] = [], family: number[] = [];
+    const kind = pattern(ex);
     for (const [id, memory] of Object.entries(history)) {
       const other = catalog.get(id);
       if (memory.pending_jump || !other || id === ex.id || !isStrength(id) || !(other.base_ratio > 0) || !(memory.ewma > 0))
         continue;
-      if (other.meta_obj.home || memory.last_complete === false || (memory.last_pain ?? -1) >= 2 ||
+      if (other.meta_obj.home || memory.last_complete === false || (typeof memory.last_pain === "number" && memory.last_pain >= 2) ||
           (this.cfg.today && daysApart(memory.updated, this.cfg.today) > 42)) continue;
       const group = Object.entries(other.meta_obj.muscles).find(([, w]) => w === 1)?.[0];
       if (
@@ -54,10 +56,12 @@ export class BaselineEngine extends BaseEngine<BaselineConfig, BaselineInput, Ba
       if (reference > 0) {
         const ratio = clamp(memory.ewma / reference, TRANSFER.min, TRANSFER.max);
         if (ex.meta_obj.substitutes.includes(id) || other.meta_obj.substitutes.includes(ex.id)) direct.push(ratio);
+        else if (kind >= 0 && pattern(other) === kind) family.push(1 + (ratio - 1) * 0.75);
         else ratios.push(1 + (ratio - 1) * 0.5);
       }
     }
     if (direct.length) return mean(direct);
+    if (family.length) return mean(family);
     return ratios.length ? clamp(mean(ratios), TRANSFER.min, TRANSFER.max) : 1;
   }
 
