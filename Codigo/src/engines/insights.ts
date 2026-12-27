@@ -45,7 +45,7 @@ export function diagnose(samples: Samples) {
         : Math.max(relative,uncertainty) < 0.12
           ? 'Media'
           : 'Baja';
-  const tail = ordered.slice(-4).map((p) => p.e1rm);
+  const tail = s.slice(-4).map((p) => p.e1rm);
   const stable = tail.length === 4 && Math.max(...tail) <= Math.min(...tail) * 1.02;
   // Un límite superior negativo equivale al contraste unilateral del 90 %.
   const declining = !stable && days.length >= 4 && !!fit && fit.high < 0;

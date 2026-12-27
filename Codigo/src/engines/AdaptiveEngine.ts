@@ -1,4 +1,4 @@
-import { learnSession } from './strengthShadow';
+import { forecast, learnSession } from './strengthShadow';
 import {
   DELOAD_RIR_PLUS,
   DELOAD_SET_FACTOR,
@@ -219,7 +219,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const recovered = comparable && prev && prev.drops_in_row > 0 && !incomplete &&
       daysApart(prev.updated,date) <= 3 && sessionE1rm >= prev.ewma && !(known(maxPain) && maxPain >= 2);
     const recoveryDays = recovered && prev
-      ? clamp(Math.round(((prev.recoveryDays ?? 2) + daysApart(prev.updated,date))/2),1,3)
+      ? clamp(Math.round(0.4 * (prev.recoveryDays ?? 2) + 0.6 * daysApart(prev.updated,date)),1,3)
       : prev?.recoveryDays;
     const dropsInRow = incomplete ? prev?.drops_in_row ?? 0 : dropped ? (prev?.drops_in_row ?? 0) + 1 : 0;
 
@@ -292,6 +292,10 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       !painGuard && valid.every(s => s.confirmed === true && (s.pain === null || s.pain === 0) &&
         (s.tech === null || (validTech(s.tech) && s.tech >= TECH_MIN_PROGRESS)));
     const margin = measurable ? Math.min(...valid.map(s => s.reps)) - proposedReps : 0;
+    // Una sesión parcial o protegida no une fallos separados en una racha.
+    const previousModel = prev?.context && prev.context !== context ? undefined : prev?.shadow;
+    const priorModel = previousModel && (prev?.last_complete === false || previousModel.date !== prev?.updated)
+      ? {...previousModel,work:undefined} : previousModel;
     const priorMargin = comparable && prev?.last_kg === last.kg ? prev.surplus ?? 0 : 0;
     const stagnant =
       prev && comparable && clean && prev.last_kg === last.kg &&
@@ -309,7 +313,9 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
       surplus: measurable ? 0.5 * priorMargin + 0.5 * clamp(margin,-2,2) : undefined,
       exceededTwice: margin > 0 && priorMargin > 0 && !!prev?.exceeded,
       exceeded: margin > 0,
-      shadow: incomplete ? prev?.shadow : learnSession(prev?.shadow,date,valid,expectedSets,proposedKg),
+      shadow: incomplete ? prev?.shadow : learnSession(
+        priorModel,
+        date,valid,expectedSets,proposedKg,proposedReps,technique === 'normal'),
       e1rm: incomplete && prev ? prev.e1rm : roundTo(sessionE1rm, 0.01),
       ewma: roundTo(ewma, 0.01),
       slope: incomplete && prev ? prev.slope : roundTo(slope, 0.01),
@@ -505,7 +511,20 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     // Una estimación de esfuerzo puede infraestimar la reserva. Nunca sustituir un dato declarado.
     const atTop = evalReps.every((r) => r >= item.rep_max);
     // El mínimo es un número entero de repeticiones. Un salto grande exige respaldo completo.
-    const capacity = epley(mem.last_kg, Math.min(...evalReps), effectiveRir);
+    const observed = epley(mem.last_kg, Math.min(...evalReps), effectiveRir);
+    const model = mem.shadow?.date === mem.updated && mem.shadow.work?.kg === mem.last_kg && item.technique==='normal'
+      ? forecast(mem.shadow,this.cfg.today) : undefined;
+    // El pronóstico puede moderar la subida, nunca acreditar una marca no realizada.
+    const capacity = model ? Math.min(observed,Math.exp(model.x)) : observed;
+    if (model?.work?.misses && !atTop && model.work.kg === mem.last_kg) {
+      const repeat = model.work.misses >= 2;
+      const lower = Math.floor((mem.last_kg - 1e-6) / step_kg) * step_kg;
+      const reduce = repeat && lower>0 && model.work.reps < item.rep_min;
+      return make('consolidate', reduce ? roundTo(lower,step_kg) : mem.last_kg,
+        Math.max(item.rep_min,Math.min(item.rep_max,model.work.reps)),item.sets,targetRir,undefined,
+        reduce ? 'En dos sesiones costó llegar al mínimo. Bajamos un paso.' :
+          'La última meta quedó alta. Hoy partimos de las repeticiones que completaste.');
+    }
     const supports = (kg:number) => item.rep_min === 1 || kg > mem.last_kg * 1.10
       ? capacity >= epley(kg,item.rep_min,targetRir)
       : Math.round(repsFor(capacity,kg) - targetRir) >= item.rep_min;
@@ -537,6 +556,8 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
           reason_simple:
             'Completaste dos sesiones al máximo del rango. Prueba un paso más si mantienes la técnica.',
         };
+      if (!supports(kg)) return make('hold',mem.last_kg,item.rep_max,item.sets,targetRir,undefined,
+        'El siguiente peso aún es un salto grande. Si la máquina lo permite, elige un incremento menor.');
     }
     if (
       atTop &&
@@ -608,7 +629,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     // 7. En rango -> mantener peso e intentar +1 rep (dolor 1 se permite porque el cuerpo recupera solo)
     // Avanza respecto al trabajo total, sin extrapolar una primera serie excepcional.
     const total = evalReps.reduce((sum, reps) => sum + reps, 0);
-    const extra = mem.exceeded && ((mem.surplus ?? 0) >= 1 && pain === 0 && validTech(mem.last_tech)
+    const extra = (!model || model.cusum < 1) && mem.exceeded && ((mem.surplus ?? 0) >= 1 && pain === 0 && validTech(mem.last_tech)
       || (mem.exceededTwice && (mem.surplus ?? 0) >= 0.75)) && effectiveRir >= targetRir &&
       item.technique === 'normal' && mem.drops_in_row === 0;
     const nextReps = Math.min(Math.floor(total / evalReps.length) + (extra ? 2 : 1), item.rep_max);

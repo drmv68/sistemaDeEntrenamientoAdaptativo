@@ -107,8 +107,9 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
     const inferred = roundTo(clamp(blended, 0, 4), 0.5);
 
     // 4) Memoria global progresiva (EWMA suave alpha = 0.35) que viaja entre planes
+    const signal = last.effort_reported && known(last.rir) ? clamp(last.rir,0,5) : inferred;
     const learned = roundTo(
-      prev?.learned_rir !== undefined ? 0.35 * inferred + 0.65 * prev.learned_rir : inferred,
+      prev?.learned_rir !== undefined ? 0.35 * signal + 0.65 * prev.learned_rir : signal,
       0.1,
     );
 
