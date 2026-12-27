@@ -107,10 +107,25 @@ vi.mock('@/services/externalService', () => ({
   },
 }));
 
+import { GET as getSession } from '@/app/api/session/route';
+import { resolveWeekTurns } from '@/lib/calendar';
 import { sessionService } from '@/services/sessionService';
 import { progressService } from '@/services/progressService';
 
 describe('F6 — sessionService, progressService & apiClient', () => {
+  it.each(['date=ayer','date=2026-02-31','date=2026-12-13','date=2026-12-15','day=inexistente'])(
+    'Hoy rechaza %s sin inventar un turno', async query => {
+      const response = await getSession(new Request('https://example.org/api/session?' + query));
+      expect(response.status).toBe(400);
+    });
+  it('una doble jornada conserva una mañana y una tarde', () => {
+    const monday = '2026-12-14';
+    const plan = {...vacPlan, plan_obj:{...vacPlan.plan_obj,schedule:{1:['lun_am'],2:['mar_am']}}};
+    const week = resolveWeekTurns(plan,monday,{},[{id:'m', week_monday:monday,from_date:monday,
+      from_key:'lun_am',to_date:'2026-12-15',mode:'double',slot:'am'}]);
+    expect(week.get('2026-12-15')?.map(t=>t.slot)).toEqual(['am','pm']);
+  });
+
   it('el descanso anticipa el siguiente turno del plan sin escribir ni afectar al reloj', async () => {
     const before = structuredClone(savedState);
     const date = '2026-12-20';
@@ -1287,7 +1302,25 @@ describe('V2 Atajos con sesión real del plan', () => {
     }
     const complete = await next(req());
     expect(complete.status).toBe(200);
-    expect(await complete.json()).toMatchObject({ finished: true, message: 'Entrenamiento completado' });
+    expect(await complete.json()).toMatchObject({ finished: true, message: expect.stringMatching(/^Cierre parcial · 1\//) });
+  });
+  it('respeta segundos del plan de casa y guarda la unidad sin alimentar fuerza', async () => {
+    const {planService} = await import('@/services/planService');
+    const {templateWorkbook} = await import('@/lib/excelPlanParser');
+    const {plan,exercises} = parseAndValidateExcel(templateWorkbook(true),CATALOG_BY_ID);
+    plan!.plan_obj.exercises = exercises;
+    vi.mocked(planService.getPlan).mockResolvedValue(plan);
+    vi.setSystemTime(new Date('2026-12-19T15:00Z'));
+    savedState = {...savedState,active_plan_id:plan!.id,active_bodyweight:true};
+    try {
+      const initial = await read();
+      expect(initial.unit).toBe('s');
+      const card = await start();
+      expect(card.unit).toBe('s');
+      await send(input(card,'confirm'));
+      expect(storedLogs[0]?.log_obj.sets[0]).toMatchObject({kg:0, homeUnit:'s', reps:card.reps});
+      expect(savedState.e1rm_map).toEqual({});
+    } finally { vi.mocked(planService.getPlan).mockResolvedValue(vacPlan); }
   });
   it('resume la última serie y distingue el cierre confirmado de un turno parcial', async () => {
     let c = await start();
@@ -1297,8 +1330,9 @@ describe('V2 Atajos con sesión real del plan', () => {
     const result = await send(input(c, 'finish'));
     expect(result.summaryText).toBe(n + '/' + n + ' series · Sesión guardada');
     expect(result.summaryText.length).toBeLessThan(60);
+    expect(result.message).toBe('Entrenamiento completado');
     const partial = await send(input(await start(), 'confirm'));
     const closed = await send(input(partial, 'finish'));
-    expect(closed.summaryText).toMatch(/^1\/\d+ series · Sesión guardada$/);
+    expect(closed.summaryText).toMatch(/^1\/\d+ series · Cierre parcial$/);
   });
 });

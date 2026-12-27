@@ -115,3 +115,11 @@ it.each(['auto','stack'])('recoger una ficha en %s cierra la guía sin borrar el
   expect(plus.parentElement?.textContent).toContain('27.5');
   expect(plus.isConnected).toBe(true);
 });
+
+it.each([gym, home])('diez toques en una serie de $ex_id generan un solo registro', async item => {
+  const onSet = vi.fn();
+  act(() => root.render(h(ExerciseCard, {item, onSwap:vi.fn(), onSet})));
+  const button = buttons('Serie 1 de 3')[0]!;
+  await act(async () => { for (let i=0; i<10; i++) button.click(); });
+  expect(onSet).toHaveBeenCalledTimes(1);
+});
