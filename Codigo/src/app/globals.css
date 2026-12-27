@@ -100,18 +100,20 @@
   --text-soft: #243730;
   --muted: #4C6259;
   --faint: #536860;
-  --accent: #006C4B;
-  --accent-text: #FFFFFF;
+  /* Esmeralda en superficies y una variante con contraste para texto pequeño. */
+  --accent: #007451;
+  --accent-fill: #10B981;
+  --accent-text: #06281E;
   --accent-soft: #00986614;
   --accent-border: #00865655;
-  --map-end: #12B780;
+  --map-end: #059669;
   --secondary: #006584;
   --secondary-soft: #0284c712;
   --gold: #915000;
   --gold-bg: #FFF4D8;
   --gold-border: #EABE65;
   --fire: #AF4C05;
-  --solid: var(--accent);
+  --solid: var(--accent-fill, var(--accent));
   --tired: #6353A6;
   --rest: #DCE7E1;
   --danger: #AD1A37;
@@ -119,6 +121,10 @@
   --danger-border: #FCA6B6;
   --shadow-card: 0 8px 24px -12px #143b2a22;
   --shadow-float: 0 20px 48px -14px #143b2a38;
+}
+
+:root[data-profile="M"][data-theme="light"] [class~="bg-[var(--accent)]"] {
+  background-color: var(--accent-fill);
 }
 
 :root[data-profile="F"][data-theme="dark"] {

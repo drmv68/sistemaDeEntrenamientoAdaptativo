@@ -1,11 +1,4 @@
-import type { MuscleId } from '@/types/contracts';
-
-// Una mitad común para frente y espalda. Los dos lados responden al mismo toque.
-type Region = { id: MuscleId; d: string };
-function pair(id: MuscleId, left: string): Region {
-  const right = left.replace(/([\d.]+) ([\d.]+)/g, (_, x, y) => 200 - Number(x) + ' ' + y);
-  return { id, d: left + ' ' + right };
-}
+import { pair, type Region } from './mapRegion';
 
 export const outline = `M100 6
  C91 6 87 12 87 21 C87 28 89 32 93 37 L93 42

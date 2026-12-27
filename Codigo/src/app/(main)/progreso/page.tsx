@@ -157,7 +157,6 @@ export default function ProgresoPage() {
               homeZones={progress.homeZones}
               volume={progress.volume}
               sex={sex}
-              strength={progress.strength}
               weightKg={progress.profile.weight_kg}
               heightCm={progress.profile.height_cm}
             />
