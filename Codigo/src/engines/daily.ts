@@ -18,7 +18,7 @@ export function dailyState(check?: CheckIn) {
 export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, check?: CheckIn): Prediction {
   const { base, lastKg, tech, limit } = basis;
   const mode = dailyState(check);
-  if ((basis.local || mode === 'protect') && (base.action === 'reps_up' || base.action === 'up')) {
+  if ((basis.local || mode === 'protect') && (base.action === 'reps_up' || base.action === 'up' || base.bridge)) {
     return {
       ...base, action:'hold', kg:lastKg, bridge:undefined, evidence:undefined,
       reps:Math.min(base.reps, limit, basis.lastReps ?? (base.bridge ? limit : base.reps)),

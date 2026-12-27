@@ -69,7 +69,11 @@ export interface ExerciseMemory {
   learned_rir?: number;
   intervals?: number[];
   stagnant_sessions?: number;
-  watchTop?: { reps: number; sets: number; technique: PlanItem['technique']; count: number };
+  watchTop?: { reps: number; sets: number; technique: PlanItem['technique']; count: number; bridgeDays?: number };
+  // Último salto propuesto que quedó corto. Se limita al ejercicio y al rango que lo originaron.
+  stepMiss?: { from: number; to: number; before: number; shortBy: number; date: string };
+  limitedTop?: boolean;
+  extraMiss?: { kg: number; target: number; date: string };
   ceiling?: { reps: number; sets: number; count: number };
   pending_jump?: { date: string; kg: number; estimate: number };
   pain_guard?: number; // Sesiones completas pendientes de precaución
@@ -246,6 +250,7 @@ export interface LogObj {
   declined?: string[];
   confirmed?: string[];
   retroactive?: boolean;
+  progressionProtected?: boolean;
   merged?: boolean;
   source_day_keys?: string[];
   records?: string[];

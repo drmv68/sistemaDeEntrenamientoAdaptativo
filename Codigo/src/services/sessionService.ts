@@ -311,7 +311,7 @@ function buildSessionItems(
           !frozen &&
           !isDeload &&
           mem &&
-          (basePrediction.action === 'up' || basePrediction.action === 'reps_up')
+          (basePrediction.action === 'up' || basePrediction.action === 'reps_up' || basePrediction.bridge)
             ? {
                 base: basePrediction,
                 lastKg: mem.last_kg,
@@ -1233,6 +1233,7 @@ export const sessionService = {
             item.plan,
             item.prediction.kg,
             item.prediction.reps,
+            true, // Las cargas retroactivas no prueban que se haya intentado una subida.
           );
           if (updated?.pending_jump) nextMap[item.ex_id] = updated;
           else if (updated) {
@@ -1555,6 +1556,9 @@ export const sessionService = {
       const nextMap: Record<string, ExerciseMemory> = { ...user.state_obj.e1rm_map };
       const perfSamples: ReadinessPerfSample[] = [];
       const returning = cycleAt(user.state_obj,date).returning;
+      const check = existing.log_obj.reported ? existing.log_obj.checkin : morningCheck(user, turn, date, logs);
+      const protectedDay = returning || !!existing.log_obj.retroactive ||
+        dailyState(check) === 'protect' || !!check?.pain;
       const declined = new Set<string>();
       const records: string[] = [];
 
@@ -1606,6 +1610,7 @@ export const sessionService = {
           target ? { ...target.plan, rir: target.prediction.rir } : undefined,
           target?.prediction.kg,
           target?.prediction.reps,
+          protectedDay,
         );
         if (!updated || updated === prev) continue;
         updated.intervals = [...(prev?.intervals ?? []), ...(cadence.get(exId) ?? [])].slice(-12);
@@ -1721,6 +1726,7 @@ export const sessionService = {
             ...(turn.merged ? { merged: true, source_day_keys: turn.source_keys } : {}),
             ...closeMarker,
             deload: isDeloadSession,
+            progressionProtected: protectedDay || undefined,
             declined: [...declined],
             records,
             prior,

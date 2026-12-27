@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CATALOG_BY_ID } from '@/config/exerciseCatalog';
 import { parseAndValidateExcel } from '@/lib/excelPlanParser';
+import { AdaptiveEngine } from '@/engines/AdaptiveEngine';
 import { trainingContext } from '@/engines/evidence';
 import { completion } from '@/lib/sessionCompletion';
 import { storyData } from '@/lib/sessionStory';
@@ -355,6 +356,35 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     expect(savedState.recentTraining).toMatchObject([{ date: shift.date, good: false }]);
   });
   const scope = { date: '2026-12-14', day_key: 'lun_am', run_id: vacPlan.id };
+  it.each([true,false])('Hoy y reloj comparten la meta congelada y el cierre respeta el cansancio (%s)', async tired=>{
+    const {ex_id,plan} = (await sessionService.getToday('dani')).items.find(i=>
+      i.plan.technique==='normal' && i.plan.rep_max<=15 && i.plan.rep_min>=6)!;
+    const engine = new AdaptiveEngine({today:scope.date});
+    const rows = (date:string) => Array.from({length:plan.sets},(_,i)=>({
+      id:date+'-'+i, set_idx:i+1, ex_id, kg:10, reps:plan.rep_max, source:'web' as const,
+      confirmed:true, tech:null, pain:null, rir:plan.rir, effort_reported:false, done_at:date+'T14:00:00Z',
+    }));
+    let memory;
+    for(const date of ['2026-12-08','2026-12-11'])
+      memory = engine.updateMemory(memory,rows(date),date,plan.sets,'normal',plan,10,plan.rep_max);
+    engine.dispose();
+    savedState.step_overrides = { [ex_id]:5 };
+    savedState.e1rm_map[ex_id] = memory!;
+    const read = async (watch=false) => (await sessionService.getToday('dani',{watch})).items
+      .find(i=>i.ex_id===ex_id)!.prediction;
+    expect(await read()).toMatchObject({kg:10,reps:plan.rep_max+1,bridge:true});
+    if(tired) await sessionService.saveCheckIn('dani',{...scope,checkin:{sleep_h:4,energy:1,pain:0}});
+    const expected = await read();
+    expect(expected.reps).toBe(plan.rep_max + (tired ? 0 : 1));
+    expect(await read(true)).toEqual(expected);
+    for(const set of rows(scope.date)) await sessionService.saveSet('dani',{...scope,set});
+    expect(await read()).toEqual(expected);
+    await sessionService.close('dani',scope);
+    expect(storedLogs[0]!.log_obj.targets?.[ex_id]?.prediction.reps).toBe(expected.reps);
+    expect(!!storedLogs[0]!.log_obj.progressionProtected).toBe(tired);
+    expect(savedState.e1rm_map[ex_id]?.extraMiss?.target).toBe(tired ? undefined : plan.rep_max+1);
+  });
+
   async function measured(kg = 30, date = scope.date) {
     const ex_id = (await sessionService.getToday('dani', { date, dayKey: scope.day_key })).items[0]!.ex_id;
     const set = {
