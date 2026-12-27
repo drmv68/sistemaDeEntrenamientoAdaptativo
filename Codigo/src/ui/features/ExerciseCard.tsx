@@ -241,8 +241,8 @@ export function ExerciseCard({
           {item.prediction.reps < item.plan.rep_min && <span className="block text-xs text-[var(--accent)]">Objetivo ajustado · {item.prediction.reps} {unit}</span>}
           {home.perSide && <span className="block text-xs text-[var(--muted)]">Marca la serie después de hacer ambos lados.</span>}
         </p>}
-        <ExerciseGuide id={item.ex_id} home={home} chip={item.chip} key={item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
-        {!editing && <CoachNote key={item.ex_id} item={item} kg={kg} reps={reps} />}
+        <ExerciseGuide id={item.ex_id} home={home} chip={item.chip} key={'guide:' + item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
+        {!editing && <CoachNote key={'coach:' + item.ex_id} item={item} kg={kg} reps={reps} />}
         </>}
 
         {(!review || review === 'closed') && item.done.length > 0 && (
