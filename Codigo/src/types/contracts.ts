@@ -353,8 +353,9 @@ export interface SessionDTO {
 }
 
 export interface MuscleVolume {
-  sources?: { name: string; sets: number; direct: boolean }[];
-  example?: string;
+  sources?: { id:string; name: string; sets: number; reps:number; kg:number }[];
+  lastWorked?: string;
+  previousVolume?: number;
   muscle: MuscleId;
   direct: number;
   indirect: number;
