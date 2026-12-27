@@ -2,7 +2,8 @@
 :root { --guide-stage: #0b0b0d; }
 
 :root,
-[data-sex="M"] {
+:root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #09090B;
   --bg-glow: radial-gradient(circle at 80% -10%, rgba(16, 185, 129, 0.08), transparent 45%),
     radial-gradient(circle at 10% 10%, rgba(245, 158, 11, 0.05), transparent 40%);
@@ -40,8 +41,9 @@
   --font-display: ui-sans-serif, system-ui, sans-serif;
 }
 
-/* Estética femenina luminosa: blanco marfil + rosado fucsia + morado orquídea + amarillo solar */
-[data-sex="F"] {
+
+:root[data-theme="light"], :root:not([data-theme]) [data-sex="F"] {
+  color-scheme: light;
   --bg: #FDFBFF;
   --bg-glow: radial-gradient(circle at 88% 0%, rgba(236, 72, 153, 0.12), transparent 42%),
     radial-gradient(circle at 8% 12%, rgba(168, 85, 247, 0.12), transparent 44%),

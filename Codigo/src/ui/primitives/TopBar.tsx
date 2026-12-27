@@ -1,14 +1,13 @@
 'use client';
-import { MapPin, Menu, Sparkles } from 'lucide-react';
+import { Menu, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { YUYU_ACCOUNT_ID } from '@/config/constants';
-import { readGeoPref, requestLocationGreeting, resolveGreeting, type GeoPref } from '@/lib/greeting';
+import { readGeoPref, resolveGreeting, type GeoPref } from '@/lib/greeting';
 import { UI_EVENTS, useAccount } from '@/ui/Account';
 
 export function TopBar() {
   const { id, rawId, name, sex, setDrawerOpen } = useAccount();
   const [geo, setGeo] = useState<GeoPref>(() => readGeoPref(id));
-  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     const sync = () => setGeo(readGeoPref(id));
@@ -19,17 +18,6 @@ export function TopBar() {
   const greeting = resolveGreeting(name, geo);
   const isYuyu = rawId === YUYU_ACCOUNT_ID;
   const initial = (name.trim()[0] ?? 'A').toUpperCase();
-
-  const enableLocation = async () => {
-    if (asking) return;
-    setAsking(true);
-    try {
-      const next = await requestLocationGreeting(id);
-      setGeo(next);
-    } finally {
-      setAsking(false);
-    }
-  };
 
   return (
     <div className="mb-4 space-y-2">
@@ -50,20 +38,6 @@ export function TopBar() {
           <p className="font-display truncate text-lg font-semibold tracking-tight text-[var(--text)]">
             {greeting.phrase}
           </p>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
-            <MapPin size={11} className="shrink-0 opacity-75" aria-hidden="true" />
-            <span>Hora de {greeting.zoneLabel}</span>
-            {!greeting.personalized && (
-              <button
-                type="button"
-                onClick={() => void enableLocation()}
-                disabled={asking}
-                className="ml-1 rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:bg-[var(--surface-hi)] transition-colors cursor-pointer"
-              >
-                {asking ? 'Ubicando…' : 'Usar mi ubicación'}
-              </button>
-            )}
-          </div>
         </div>
 
         <button

@@ -16,7 +16,7 @@ export default function ReminderPanel({ planId }: {planId?: string}) {
   const key = 'gym.reminders:' + id + ':' + encodeURIComponent(planId ?? '');
   const [schedule, setSchedule] = useState<Schedule>(() => readPref<Schedule>(key) ?? {});
   const [days, setDays] = useState<AgendaDay[] | null>(null);
-  const [scope, setScope] = useState('week');
+  const [scope, setScope] = useState('plan');
   const [chosen, setChosen] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -72,6 +72,7 @@ export default function ReminderPanel({ planId }: {planId?: string}) {
 
   return <section aria-label="Avisos de entrenamiento" className="rounded-xl bg-[var(--surface)] p-3 text-xs">
     <fieldset disabled={busy} className="min-w-0 space-y-3">
+      <p>Preparamos los avisos según tus turnos. Revisa y guarda una vez.</p>
       <label className="block">¿Qué quieres recordar?
         <select className={field} value={scope} onChange={e => {setScope(e.target.value); setChosen(''); setMessage('');}}>
           <option value="week">Una semana</option>
@@ -107,7 +108,7 @@ export default function ReminderPanel({ planId }: {planId?: string}) {
           </div>
         </details>
         {process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && <Button full loading={busy} onClick={() => void send(true)}>Guardar en Google Calendar</Button>}
-        <Button full variant="soft" onClick={() => void send(false)}>Descargar calendario (.ics)</Button>
+        <Button full variant="soft" onClick={() => void send(false)}>Guardar avisos con un archivo (.ics)</Button>
         {single && <a className="block py-2 text-[var(--accent)]" href={calendarLink(single.date,single.turn)} target="_blank" rel="noreferrer">Abrir en Google y elegir la alerta ↗</a>}
         <p className="text-[var(--muted)]">Tu calendario enviará los avisos aunque cierres la app. Si mueves turnos, vuelve a sincronizar. Solo se incluyen horas futuras.</p>
       </> : <p>La hora ya pasó. Elige otra hora para recibir el aviso.</p>}

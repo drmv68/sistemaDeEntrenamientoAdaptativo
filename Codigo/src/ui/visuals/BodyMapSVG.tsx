@@ -1,4 +1,5 @@
 'use client';
+import { useAccount } from '@/ui/Account';
 import { GymZoneDetail } from './GymZoneDetail';
 import { HomeZoneDetail, stages } from './HomeZoneDetail';
 import type { HomeZone } from '@/engines/homeActivity';
@@ -205,7 +206,7 @@ export function BodyMapSVG({
   const zone = visibleZones?.find(z=>z.muscle===selected) ??
     visibleZones?.find(z=>z.sources.length) ?? visibleZones?.find(z=>z.target) ?? visibleZones?.[0];
 
-  const isFem = sex === 'F';
+  const { light } = useAccount();
   return (
     <div className="space-y-3.5">
       <div className="flex items-center justify-between gap-2">
@@ -233,20 +234,20 @@ export function BodyMapSVG({
           viewBox="0 -9 200 292"
           className="h-64 w-52 select-none transition-all duration-300"
           role="img"
-          aria-label={`Mapa muscular ${isFem ? 'femenino' : 'masculino'} ${view === 'front' ? 'frontal' : 'trasero'}`}
+          aria-label={`Mapa muscular ${sex === 'F' ? 'femenino' : 'masculino'} ${view === 'front' ? 'frontal' : 'trasero'}`}
         >
           <defs>
             <linearGradient id={`muscleNorm-${sex}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor={isFem ? '#EC4899' : '#10B981'} />
-              <stop offset="100%" stopColor={isFem ? '#A855F7' : '#34D399'} />
+              <stop offset="0%" stopColor={light ? '#EC4899' : '#10B981'} />
+              <stop offset="100%" stopColor={light ? '#A855F7' : '#34D399'} />
             </linearGradient>
             <linearGradient id={`muscleHigh-${sex}`} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#F59E0B" />
-              <stop offset="100%" stopColor={isFem ? '#FBBF24' : '#FB923C'} />
+              <stop offset="100%" stopColor={light ? '#FBBF24' : '#FB923C'} />
             </linearGradient>
             <linearGradient id={`bodyBase-${sex}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={isFem ? 'rgba(168,85,247,0.12)' : 'rgba(255,255,255,0.08)'} />
-              <stop offset="100%" stopColor={isFem ? 'rgba(236,72,153,0.06)' : 'rgba(255,255,255,0.03)'} />
+              <stop offset="0%" stopColor={light ? 'rgba(168,85,247,0.12)' : 'rgba(255,255,255,0.08)'} />
+              <stop offset="100%" stopColor={light ? 'rgba(236,72,153,0.06)' : 'rgba(255,255,255,0.03)'} />
             </linearGradient>
             <filter id="muscleGlow" x="-25%" y="-25%" width="150%" height="150%">
               <feGaussianBlur stdDeviation="2.2" result="blur" />
@@ -262,7 +263,7 @@ export function BodyMapSVG({
             <path
               d={shapePath(silhouette, shape)}
               fill={`url(#bodyBase-${sex})`}
-              stroke={isFem ? 'rgba(147,51,234,0.22)' : 'rgba(255,255,255,0.13)'}
+              stroke={light ? 'rgba(147,51,234,0.22)' : 'rgba(255,255,255,0.13)'}
               strokeWidth="1.2"
             />
 
@@ -274,7 +275,7 @@ export function BodyMapSVG({
               const home = homeZones?.find(z=>z.muscle===s.id);
               const isSel = (home ? zone : active)?.muscle === s.id;
               const fillUrl = isHigh ? `url(#muscleHigh-${sex})` : `url(#muscleNorm-${sex})`;
-              const baseOpacity = isFem ? 0.16 + heat * 0.82 : 0.14 + heat * 0.86;
+              const baseOpacity = light ? 0.16 + heat * 0.82 : 0.14 + heat * 0.86;
 
               return (
                 <path
@@ -286,10 +287,10 @@ export function BodyMapSVG({
                   filter={isSel || (!home && heat >= 0.6) ? 'url(#muscleGlow)' : undefined}
                   stroke={
                     isSel
-                      ? isFem
+                      ? light
                         ? '#831843'
                         : '#FFFFFF'
-                      : isFem
+                      : light
                         ? 'rgba(147,51,234,0.24)'
                         : 'rgba(255,255,255,0.16)'
                   }
@@ -304,7 +305,7 @@ export function BodyMapSVG({
       </div>
 
       {zone && <HomeZoneDetail zone={zone} />}
-      {!homeZones && active && <GymZoneDetail key={active.muscle} zone={active} light={isFem}/>}
+      {!homeZones && active && <GymZoneDetail key={active.muscle} zone={active} light={light}/>}
       <div className="flex flex-wrap gap-1.5">
         {visibleZones ? visibleZones.map(z=>(
           <button type="button" key={z.muscle} aria-pressed={zone?.muscle===z.muscle}

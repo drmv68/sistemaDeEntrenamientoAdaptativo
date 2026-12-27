@@ -1,5 +1,8 @@
 'use client';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { accountTone, scheduledTone, type Tone } from '@/lib/tone';
+import { readPref, writePref } from '@/lib/clientPrefs';
+import { readGeoPref } from '@/lib/greeting';
 import { CACHE_PREFIX } from '@/config/constants';
 import { useSyncExternalStore } from 'react';
 import { account, subscribeAccount, setAccount } from '@/lib/apiClient';
@@ -24,6 +27,9 @@ interface AccountCtx {
   name: string;
   sex: Sex;
   admin: boolean;
+  tone: Tone;
+  light: boolean;
+  changeTone: (t: Tone) => boolean;
   drawerOpen: boolean;
   setDrawerOpen: (open: boolean) => void;
   keepScreen: boolean;
@@ -37,6 +43,9 @@ const Context = createContext<AccountCtx>({
   name: '',
   sex: 'M',
   admin: false,
+  tone: 'dark',
+  light: false,
+  changeTone: () => false,
   drawerOpen: false,
   setDrawerOpen: () => {},
   keepScreen: false,
@@ -70,11 +79,41 @@ export function Account({
   const [keepScreen, setKeepScreen] = useState(false);
   const [screenHint, setScreenHint] = useState('');
 
+  const key = 'gym.tone:' + id;
+  const [tone, setTone] = useState(() => accountTone(readPref(key), sex));
+  const [daylight, setDaylight] = useState(false);
+  const light = tone === 'light' || (tone === 'auto' && daylight);
   useEffect(() => {
-    document.documentElement.dataset.sex = sex;
+    if (tone !== 'auto') return;
+    let timer: number;
+    function refresh() {
+      window.clearTimeout(timer);
+      const geo = readGeoPref(id);
+      const state = scheduledTone(new Date(), geo.enabled ? geo.timeZone : undefined);
+      setDaylight(state.light);
+      timer = window.setTimeout(refresh, state.delay);
+    }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener(UI_EVENTS.geoUpdated, refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener(UI_EVENTS.geoUpdated, refresh);
+    };
+  }, [id, tone]);
+  useEffect(() => {
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', sex === 'F' ? '#FDFBFF' : '#09090B');
-  }, [sex]);
+    const prev = meta?.getAttribute('content');
+    meta?.setAttribute('content', light ? '#FDFBFF' : '#09090B');
+    return () => {
+      delete document.documentElement.dataset.theme;
+      if (prev) meta?.setAttribute('content', prev);
+    };
+  }, [light]);
 
   useEffect(() => {
     if (!keepScreen) return;
@@ -158,6 +197,12 @@ export function Account({
         name,
         sex,
         admin,
+        tone,
+        light,
+        changeTone: (choice) => {
+          setTone(choice);
+          return writePref(key, choice);
+        },
         drawerOpen,
         setDrawerOpen,
         keepScreen,
@@ -206,7 +251,7 @@ export async function logoutAccount(id: string, ask: Ask): Promise<string | null
     localStorage.removeItem('gym.name');
     localStorage.removeItem('gym.sex');
     localStorage.removeItem('gym.account');
-    delete document.documentElement.dataset.sex;
+    delete document.documentElement.dataset.theme;
   } finally {
     location.replace('/login');
   }

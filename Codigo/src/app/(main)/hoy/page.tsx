@@ -521,6 +521,7 @@ export default function HoyPage() {
 
       {/* Calentamiento inicial único de hoy (se oculta al omitir o iniciar la rutina; regresa mañana) */}
       <WarmupCard
+        exercises={session.items}
         key={session.run_id + ':' + session.day_key}
         run={session.run_id}
         home={session.items.every(i=>i.home)}

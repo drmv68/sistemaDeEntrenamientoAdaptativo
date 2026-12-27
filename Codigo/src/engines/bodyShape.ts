@@ -23,8 +23,8 @@ export function bodyShape(
   return {
     height: clamp(height / reference, 0.93, 1.07),
     shoulders: 1 + 0.08 * mass + development * (sex === 'F' ? 0.08 : 0.12),
-    waist: 1 + 0.14 * mass - 0.025 * development,
-    hips: 1 + mass * (sex === 'F' ? 0.12 : 0.09) + development * 0.08,
+    waist: 1 + 0.22 * mass - 0.025 * development,
+    hips: 1 + mass * (sex === 'F' ? 0.15 : 0.12) + development * 0.08,
   };
 }
 

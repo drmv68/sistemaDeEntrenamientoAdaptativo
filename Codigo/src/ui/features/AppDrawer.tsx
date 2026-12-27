@@ -2,7 +2,8 @@
 import {
   Bell,
   BookOpen,
-  CalendarPlus,
+  Dumbbell,
+  Palette,
   Download,
   Flame,
   LogOut,
@@ -33,12 +34,13 @@ import { restAlertsEnabled, setRestAlerts } from '@/lib/restAlerts';
 import type { PlanCardDTO, PlanGoal } from '@/types/contracts';
 import { logoutAccount, UI_EVENTS, useAccount } from '@/ui/Account';
 import { AdminHash } from '@/ui/features/AdminHash';
-import { RampGuide } from '@/ui/features/RampGuide';
+import dynamic from 'next/dynamic';
+const ReminderPanel = dynamic(() => import('./ReminderPanel'));
+const CalibrationView = dynamic(() => import('./CalibrateSheet').then((m) => m.CalibrationView));
 import { clearAccountCache, useApi } from '@/ui/hooks/useApi';
 import { useConfirm } from '@/ui/primitives/ConfirmSheet';
 import { Button } from '@/ui/primitives/Button';
 import { useRestTimer } from '@/ui/visuals/DynamicTimerPill';
-
 
 const GOALS: PlanGoal[] = ['muscle', 'cut', 'strength', 'balance'];
 
@@ -98,6 +100,7 @@ export function AppDrawer() {
   return drawerOpen ? <OpenDrawer /> : null;
 }
 function OpenDrawer() {
+  const [calibrating, setCalibrating] = useState(false);
   const [section, setSection] = useState('');
   const row = (key: string) => ({
     active: section === key,
@@ -105,8 +108,20 @@ function OpenDrawer() {
   });
   const router = useRouter();
   const pathname = usePathname();
-  const { id, rawId, name, sex, admin, drawerOpen, setDrawerOpen, keepScreen, toggleKeepScreen, screenHint } =
-    useAccount();
+  const {
+    tone,
+    changeTone,
+    id,
+    rawId,
+    name,
+    sex,
+    admin,
+    drawerOpen,
+    setDrawerOpen,
+    keepScreen,
+    toggleKeepScreen,
+    screenHint,
+  } = useAccount();
   const ask = useConfirm();
   const timer = useRestTimer();
   const [restAlerts, setRestAlertsState] = useState(restAlertsEnabled);
@@ -115,7 +130,7 @@ function OpenDrawer() {
     staleTimeMs: 60_000,
   });
   const active = plans?.find((p) => p.active);
-  const hasActivePlan = Boolean(active);
+
   const activeGoal = active?.goal ?? 'muscle';
   const [savingGoal, setSavingGoal] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
@@ -126,14 +141,22 @@ function OpenDrawer() {
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('[data-sheet],[data-popover]')) setDrawerOpen(false);
+      if (e.key === 'Escape' && calibrating) return history.back();
+      if (e.key === 'Escape' && !calibrating && !document.querySelector('[data-sheet],[data-popover]'))
+        setDrawerOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
     };
-  }, [drawerOpen, id, setDrawerOpen]);
+  }, [drawerOpen, id, setDrawerOpen, calibrating]);
+
+  useEffect(() => {
+    const back = () => setCalibrating(location.hash === '#calibrar' && history.state?.gymCalibration === true);
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
 
   if (!drawerOpen || typeof document === 'undefined') return null;
 
@@ -205,6 +228,7 @@ function OpenDrawer() {
       />
 
       <aside
+        inert={calibrating}
         role="dialog"
         aria-label="Menú personal y herramientas"
         style={{ boxShadow: 'var(--shadow-float)' }}
@@ -215,6 +239,7 @@ function OpenDrawer() {
           <div className="min-w-0">
             <p className="text-[11px] uppercase tracking-wider text-[var(--muted)]">{COPY.drawer.title}</p>
             <h2 className="font-display truncate text-lg font-semibold text-[var(--text)]">{name}</h2>
+            <p className="text-xs text-[var(--muted)]">Hora de {geo.enabled ? geo.label : 'Bogotá'}</p>
             {isYuyu && (
               <span className="yuyu-pill mt-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium">
                 <Sparkles size={11} className="text-[var(--accent)]" />
@@ -256,7 +281,7 @@ function OpenDrawer() {
             <span className="ml-auto text-xs text-[var(--muted)]">Guía rápida →</span>
           </button>
 
-          <Section {...row('profile')} title="Mi perfil y medidas" icon={UserRound}>
+          <Section {...row('profile')} title="Perfil · Mis datos" icon={UserRound}>
             {section === 'profile' && <DrawerProfile />}
             <button
               type="button"
@@ -271,66 +296,111 @@ function OpenDrawer() {
                 {geo.enabled ? 'Activa' : 'Activar'}
               </span>
             </button>
+            <a
+              href="/api/progress?export=1"
+              download
+              className="flex w-full min-h-[44px] items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface)]"
+            >
+              <span className="flex items-center gap-2">
+                <Download size={14} className="text-[var(--accent)]" />
+                Descargar historial completo (CSV)
+              </span>
+              <span className="text-[11px] text-[var(--muted)]">.csv</span>
+            </a>
           </Section>
-          <Section
-            {...row('goal')}
-            title="Objetivo del plan"
-            icon={Target}
-            badge={active ? GOAL_PROFILES[activeGoal].label : undefined}
-          >
-            {hasActivePlan ? (
-              <>
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--surface)] px-3 py-2">
-                  <div>
-                    <p className="text-xs font-semibold text-[var(--text)]">
-                      {GOAL_PROFILES[activeGoal].label}
-                    </p>
-                    <p className="text-[11px] text-[var(--muted)]">{GOAL_PROFILES[activeGoal].short}</p>
-                  </div>
+          {plans && !active?.bodyweight && (
+            <button
+              type="button"
+              className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-[13px] font-semibold"
+              onClick={() => {
+                window.history.pushState({ gymCalibration: true }, '', '#calibrar');
+                setCalibrating(true);
+              }}
+            >
+              <Dumbbell size={17} className="text-[var(--accent)]" />
+              Calibrar fuerza
+              <span aria-hidden className="ml-auto text-[var(--muted)]">
+                →
+              </span>
+            </button>
+          )}
+          {active && !active.finished && (
+            <Section {...row('reminders')} title="Recordatorios" icon={Bell}>
+              {section === 'reminders' && <ReminderPanel key={active.id} planId={active.id} />}
+            </Section>
+          )}
+          {active && !active.bodyweight && (
+            <Section
+              {...row('goal')}
+              title="Objetivo del plan"
+              icon={Target}
+              badge={active ? GOAL_PROFILES[activeGoal].label : undefined}
+            >
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--surface)] px-3 py-2">
+                <div>
+                  <p className="text-xs font-semibold text-[var(--text)]">
+                    {GOAL_PROFILES[activeGoal].label}
+                  </p>
+                  <p className="text-[11px] text-[var(--muted)]">{GOAL_PROFILES[activeGoal].short}</p>
                 </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGoalOpen((v) => !v)}
+                className="text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+              >
+                {goalOpen ? 'Cancelar cambio' : 'Cambiar objetivo (sin reiniciar tu semana)'}
+              </button>
+              {goalOpen && (
+                <div className="space-y-1.5 pt-1">
+                  {GOALS.map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      disabled={savingGoal}
+                      onClick={() => void handleGoalChange(g)}
+                      className={`w-full rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
+                        activeGoal === g
+                          ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
+                          : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-hi)]'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold text-[var(--text)]">{GOAL_PROFILES[g].label}</p>
+                      <p className="text-[11px] text-[var(--muted)]">{GOAL_PROFILES[g].short}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Section>
+          )}
+          <Section {...row('tone')} title="Tono de la aplicación" icon={Palette}>
+            <div className="flex gap-1 rounded-xl bg-[var(--surface)] p-1">
+              {(
+                [
+                  ['dark', 'Oscuro'],
+                  ['light', 'Claro'],
+                  ['auto', 'Automático'],
+                ] as const
+              ).map(([value, label]) => (
                 <button
+                  key={value}
                   type="button"
-                  onClick={() => setGoalOpen((v) => !v)}
-                  className="text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                  aria-pressed={tone === value}
+                  className="min-h-11 flex-1 rounded-lg px-1 text-xs text-[var(--muted)] aria-pressed:bg-[var(--card)] aria-pressed:font-semibold aria-pressed:text-[var(--accent)]"
+                  onClick={() =>
+                    setMsg(changeTone(value) ? '' : 'El tono solo se conservará mientras uses la app.')
+                  }
                 >
-                  {goalOpen ? 'Cancelar cambio' : 'Cambiar objetivo (sin reiniciar tu semana)'}
+                  {label}
                 </button>
-                {goalOpen && (
-                  <div className="space-y-1.5 pt-1">
-                    {GOALS.map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        disabled={savingGoal}
-                        onClick={() => void handleGoalChange(g)}
-                        className={`w-full rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
-                          activeGoal === g
-                            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
-                            : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-hi)]'
-                        }`}
-                      >
-                        <p className="text-xs font-semibold text-[var(--text)]">{GOAL_PROFILES[g].label}</p>
-                        <p className="text-[11px] text-[var(--muted)]">{GOAL_PROFILES[g].short}</p>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            ) : (
-              <p className="text-xs text-[var(--muted)]">
-                Elige un plan en{' '}
-                <Link
-                  href="/planes"
-                  onClick={() => setDrawerOpen(false)}
-                  className="text-[var(--accent)] underline"
-                >
-                  Planes
-                </Link>{' '}
-                para definir tu objetivo.
-              </p>
-            )}
+              ))}
+            </div>
+            <p className="text-xs text-[var(--muted)]">
+              Automático · Claro desde las 6:01 a. m. y oscuro desde las 6 p. m. (
+              {geo.enabled ? geo.label : 'Bogotá'}).
+            </p>
           </Section>
-          <Section {...row('tools')} title="Controles de sesión y calentamiento" icon={SlidersHorizontal}>
+          <Section {...row('tools')} title="Pantalla y avisos de descanso" icon={SlidersHorizontal}>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -373,7 +443,8 @@ function OpenDrawer() {
                 {restAlerts ? 'Activa' : 'Opcional'}
               </span>
             </button>
-
+          </Section>
+          {active && !active.bodyweight && !active.finished && (
             <button
               type="button"
               onClick={() => {
@@ -389,40 +460,22 @@ function OpenDrawer() {
               </span>
               <span className="text-[11px] text-[var(--muted)]">Abrir</span>
             </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerOpen(false);
+              router.push('/reloj');
+            }}
+            className="flex w-full min-h-[44px] items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-xs text-[var(--text)] cursor-pointer hover:bg-[var(--surface)]"
+          >
+            <span className="flex items-center gap-2">
+              <Watch size={14} className="text-[var(--accent)]" />
+              Mi reloj
+            </span>
+            <span className="text-[11px] text-[var(--muted)]">Abrir</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerOpen(false);
-                router.push('/reloj');
-              }}
-              className="flex w-full min-h-[44px] items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-xs text-[var(--text)] cursor-pointer hover:bg-[var(--surface)]"
-            >
-              <span className="flex items-center gap-2">
-                <Watch size={14} className="text-[var(--accent)]" />
-                Mi reloj
-              </span>
-              <span className="text-[11px] text-[var(--muted)]">Abrir</span>
-            </button>
-          </Section>
-          <Section {...row('calendar')} title="Aproximación (40/60/80 %) y calendario" icon={CalendarPlus}>
-            {section === 'calendar' && <RampGuide />}
-            <Link href="/planes#avisos" onClick={() => setDrawerOpen(false)}
-              className="flex min-h-11 items-center text-sm font-medium text-[var(--accent)]">
-              Programar avisos de entrenamiento →
-            </Link>
-            <a
-              href="/api/progress?export=1"
-              download
-              className="flex w-full min-h-[44px] items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface)]"
-            >
-              <span className="flex items-center gap-2">
-                <Download size={14} className="text-[var(--accent)]" />
-                Descargar historial completo (CSV)
-              </span>
-              <span className="text-[11px] text-[var(--muted)]">.csv</span>
-            </a>
-          </Section>
           {admin && (
             <Section {...row('admin')} title="Administración" icon={Shield}>
               {section === 'admin' && <AdminHash />}
@@ -453,6 +506,26 @@ function OpenDrawer() {
           </Button>
         </div>
       </aside>
+      {calibrating && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Calibrar fuerza"
+          className="absolute inset-0 z-20 overflow-y-auto bg-[var(--bg)] text-[var(--text)]"
+        >
+          <div className="mx-auto max-w-md space-y-4 p-4 pb-24">
+            <button
+              autoFocus
+              className="min-h-11 text-sm text-[var(--accent)]"
+              type="button"
+              onClick={() => history.back()}
+            >
+              ← Volver
+            </button>
+            <CalibrationView />
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );

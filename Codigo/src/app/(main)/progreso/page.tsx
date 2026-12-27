@@ -3,11 +3,10 @@ import { ProgressBrief, StrengthBrief } from '@/ui/features/ProgressBrief';
 import { Activity, ChevronDown, ChevronUp, Flame, Scale } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { COPY } from '@/config/copy';
-import { dayLabelFor, todayBogota } from '@/lib/calendar';
-import { enqueue, flush, initOfflineSync } from '@/lib/offlineQueue';
+import { dayLabelFor } from '@/lib/calendar';
+import { initOfflineSync } from '@/lib/offlineQueue';
 import { shortChip } from '@/lib/workoutDisplay';
 import type { ProgressDTO } from '@/types/contracts';
-import { ProfileEditor } from '@/ui/features/ProfileEditor';
 import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
 import { UI_EVENTS, useAccount } from '@/ui/Account';
@@ -25,11 +24,11 @@ type Tab = 'cuerpo' | 'fuerza' | 'ritmo';
 
 export default function ProgresoPage() {
   const { sex } = useAccount();
-  const { data: progress, loading, error, mutate, refetch } = useApi<ProgressDTO>('/api/progress');
+  const { data: progress, loading, error, refetch } = useApi<ProgressDTO>('/api/progress');
   const [tab, setTab] = useState<Tab>('cuerpo');
   const [notice, setNotice] = useState('');
   const [selectedEx, setSelectedEx] = useState(0);
-  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileHint, setProfileHint] = useState(false);
   useEffect(() => {
     const refresh = () => void refetch();
     window.addEventListener(UI_EVENTS.goalUpdated, refresh);
@@ -80,35 +79,6 @@ export default function ProgresoPage() {
     { label: 'Cansado', value: String(progress.summary.tired_days) },
     { label: 'Semana', value: String(progress.week) },
   ];
-
-  const handleLogWeight = async (kg: number) => {
-    mutate((prev) =>
-      prev
-        ? {
-            ...prev,
-            profile: { ...prev.profile, weight_kg: kg },
-            nutrition: {
-              ...prev.nutrition,
-              weekly_avg: [
-                ...prev.nutrition.weekly_avg.filter((w) => w.week !== prev.week),
-                { week: prev.week, kg },
-              ],
-            },
-          }
-        : prev,
-    );
-
-    const payload = { body_kg: kg, date: todayBogota() };
-    try {
-      enqueue({ id: 'weight-' + payload.date, url: '/api/progress', method: 'PATCH', body: payload });
-      const result = await flush();
-      setNotice(result.error ?? 'Peso guardado.');
-      if (!result.remaining) await refetch();
-    } catch {
-      setNotice('No se pudo guardar el peso. Revisa el almacenamiento.');
-      await refetch();
-    }
-  };
 
   const tabs: { id: Tab; label: string; Icon: typeof Activity }[] = [
     { id: 'cuerpo', label: 'Cuerpo', Icon: Flame },
@@ -172,21 +142,16 @@ export default function ProgresoPage() {
             <button
               type="button"
               className="min-h-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text-soft)] transition-colors hover:border-[var(--accent-border)] cursor-pointer"
-              onClick={() => setEditingProfile(true)}
+              onClick={() => setProfileHint(true)}
             >
               {progress.profile.weight_kg} kg ·{' '}
-              {progress.profile.height_cm === null ? 'Añadir altura' : progress.profile.height_cm + ' cm'} ·{' '}
-              <span className="font-semibold text-[var(--accent)]">Editar</span>
+              {progress.profile.height_cm ? progress.profile.height_cm + ' cm · IMC ' +
+                (progress.profile.weight_kg / (progress.profile.height_cm / 100) ** 2).toFixed(1).replace('.', ',') : 'Sin altura'}
+              <span className="ml-2 text-[var(--accent)]" aria-label="Información">ⓘ</span>
             </button>
-            <BottomSheet open={editingProfile} onClose={() => setEditingProfile(false)} title="Mis medidas">
-              <ProfileEditor
-                profile={progress.profile}
-                onSaved={(profile) => {
-                  mutate((prev) => (prev ? { ...prev, profile } : null));
-                  setEditingProfile(false);
-                  setNotice('Medidas guardadas.');
-                }}
-              />
+            <BottomSheet open={profileHint} onClose={() => setProfileHint(false)} title="Mis medidas">
+              <p className="text-sm">Puedes editar tu peso y altura en <strong>Tu espacio → Perfil</strong>.</p>
+              <p className="mt-2 text-xs text-[var(--muted)]">El IMC relaciona tu peso con tu altura. La silueta es orientativa y no distingue músculo de grasa.</p>
             </BottomSheet>
             <BodyMapSVG
               homeZones={progress.homeZones}
@@ -389,11 +354,7 @@ export default function ProgresoPage() {
 
       {tab === 'ritmo' && (
         <div className="space-y-4 animate-fade-up">
-          <NutritionCard
-            lastKg={progress.profile.weight_kg}
-            nutrition={progress.nutrition}
-            onLogWeight={(kg) => void handleLogWeight(kg)}
-          />
+          <NutritionCard nutrition={progress.nutrition} />
 
           {insight && (
             <Card className="space-y-2.5 text-sm">

@@ -1,22 +1,14 @@
 'use client';
-import { useState } from 'react';
 import { COPY } from '@/config/copy';
 import type { NutritionInsight } from '@/types/contracts';
 import { SmartDisclosure } from '@/ui/disclosure/SmartDisclosure';
-import { Button } from '@/ui/primitives/Button';
 import { Card } from '@/ui/primitives/Card';
-import { NumberStepper } from '@/ui/primitives/NumberStepper';
 
 export interface NutritionCardProps {
   nutrition: NutritionInsight;
-  lastKg: number;
-  onLogWeight?: (kg: number) => void;
 }
 
-export function NutritionCard({ nutrition, lastKg, onLogWeight }: NutritionCardProps) {
-  const [logging, setLogging] = useState(false);
-  const [kg, setKg] = useState(lastKg);
-
+export function NutritionCard({ nutrition }: NutritionCardProps) {
   return (
     <Card className="space-y-3">
       <div className="flex items-center justify-between">
@@ -55,33 +47,6 @@ export function NutritionCard({ nutrition, lastKg, onLogWeight }: NutritionCardP
               <p className="text-xs font-semibold tabular-nums text-[var(--text)]">{w.kg}</p>
             </div>
           ))}
-        </div>
-      )}
-
-      {onLogWeight && !logging && (
-        <Button
-          variant="ghost"
-          full
-          onClick={() => {
-            setKg(lastKg);
-            setLogging(true);
-          }}
-        >
-          {COPY.progress.logWeight}
-        </Button>
-      )}
-
-      {onLogWeight && logging && (
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <NumberStepper value={kg} step={0.1} min={25} max={300} unit="kg" onChange={setKg} />
-          <Button
-            onClick={() => {
-              onLogWeight(kg);
-              setLogging(false);
-            }}
-          >
-            Guardar
-          </Button>
         </div>
       )}
     </Card>

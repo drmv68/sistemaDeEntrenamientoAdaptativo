@@ -13,3 +13,13 @@ it('usa las referencias solo para dibujar y mantiene la escala dentro del lienzo
     expect(bodyShape(sex, 85, null, [], []).waist).toBeGreaterThan(base.waist);
   }
 });
+
+it('ensancha la misma zona del dibujo según el IMC sin cambiar la referencia muscular', () => {
+  for (const sex of ['F', 'M'] as const) {
+    const a = bodyShape(sex, 78, 190, [], []);
+    const b = bodyShape(sex, 78, 160, [], []);
+    expect(a.waist).toBeLessThan(b.waist);
+    expect(a.hips).toBeLessThan(b.hips);
+    expect(bodyShape(sex, 100, 200, [], []).waist).toBeCloseTo(bodyShape(sex, 64, 160, [], []).waist);
+  }
+});

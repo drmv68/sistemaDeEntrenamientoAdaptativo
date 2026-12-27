@@ -5,7 +5,8 @@ import { epley, roundTo } from '@/engines/math';
 import { api } from '@/lib/apiClient';
 import { pendingCount } from '@/lib/offlineQueue';
 import { BottomSheet } from '@/ui/disclosure/BottomSheet';
-import { clearAccountCache, useApi } from '@/ui/hooks/useApi';
+import { UI_EVENTS } from '@/ui/Account';
+import { invalidateCachePaths, useApi } from '@/ui/hooks/useApi';
 import { Button } from '@/ui/primitives/Button';
 
 type Option = {
@@ -80,7 +81,8 @@ export function CalibrationForm({ onSaved }: { onSaved?: (msg: string) => void }
           ? res.error.message
           : 'No pudimos confirmar el guardado. Revisa tus máximos antes de repetir.',
       );
-    clearAccountCache();
+    invalidateCachePaths(['/api/session','/api/progress','/api/calibration']);
+    window.dispatchEvent(new Event(UI_EVENTS.profileUpdated));
     const value = res.data.e1rm;
     const message = ex.name + ' · Máximo estimado: ' + format(value) + ' kg. Referencia guardada.';
     if (onSaved) return onSaved(message);
@@ -226,5 +228,17 @@ export function CalibrationForm({ onSaved }: { onSaved?: (msg: string) => void }
         </details>
       )}
     </div>
+  );
+}
+
+export function CalibrationView() {
+  return (
+    <>
+      <h1 className="font-display text-2xl font-semibold">Calibrar fuerza</h1>
+      <p className="text-sm text-[var(--muted)]">
+        Una serie que ya hiciste nos ayuda a elegir tu peso inicial. No necesitas intentar tu máximo.
+      </p>
+      <CalibrationForm />
+    </>
   );
 }
