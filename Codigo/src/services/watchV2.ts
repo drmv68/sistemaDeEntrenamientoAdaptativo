@@ -3,6 +3,7 @@ import { unusualSet } from '@/engines/loadChecks';
 import 'server-only';
 import { todayBogota } from '@/lib/calendar';
 import { restStep } from '@/engines/pacing';
+import { completion, missingSets } from '@/lib/sessionCompletion';
 import { unitFor } from '@/engines/units';
 import { AppError } from '@/lib/http';
 import { watchSyncSchema } from '@/lib/setSchema';
@@ -23,7 +24,7 @@ function load(user: string, id?: string) {
   });
 }
 const pendingSets = (s: SessionDTO) =>
-  s.items.reduce((n, i) => i.split === 'previous' ? n : n + Math.max(0, i.prediction.sets - i.done.length), 0);
+  s.items.reduce((n, i) => n + missingSets(i), 0);
 const remaining = (s: SessionDTO) =>
   s.items.find((i) => i.split !== 'previous' && i.done.length < i.prediction.sets);
 const changed = () => new AppError('changed', 'Actualiza la tarjeta del reloj.', 409);
@@ -36,7 +37,11 @@ function card(user: string, s: SessionDTO) {
   const revision = digest(
     JSON.stringify([sessionId, s.sync_rev, s.watch_state, exerciseId, p?.kg, p?.reps, p?.sets, finished]),
   ).slice(0, 24);
+  const totals = s.closed ? completion(s) : undefined;
   const result = {
+    ...(totals ? {message: totals.missing
+      ? 'Cierre parcial · ' + totals.done + '/' + totals.total + ' series'
+      : totals.title} : {}),
     isLastSet: !finished && pendingSets(s) === 1,
     needsStart: !finished && !s.watch_started && !s.items.some((i) => i.done.length),
     sessionId,
@@ -44,13 +49,13 @@ function card(user: string, s: SessionDTO) {
     exerciseName: item
       ? Array.from(item.name).slice(0, 38).join('')
       : finished
-        ? 'Sin pendientes'
+        ? (totals?.missing ? 'Sesión finalizada' : 'Sin pendientes')
         : 'Finalizar',
     setIndex: item ? item.done.length + 1 : 0,
     setLabel: item ? item.done.length + 1 + '/' + p!.sets : '',
     weight: p?.kg ?? 0,
     reps: p?.reps ?? 0,
-    unit: unitFor(exerciseId),
+    unit: item?.home?.unit ?? unitFor(exerciseId),
     restSeconds: item ? restStep(item, s.checkin ?? s.morning_checkin).seconds : 0,
     revision,
     finished,
@@ -212,14 +217,14 @@ export async function sync(device: Device, raw: unknown) {
     autoFinished = true;
   }
   const next = card(user, after);
-  const done = after.items.reduce((n, i) => n + i.done.length, 0);
+  const {done, total, missing} = completion(after);
   const receipt = {
     status: 'ok',
     ...next,
     autoFinished,
-    ...(writing && !next.setIndex ? {
-      summaryText: done + '/' + (done + pendingSets(after)) + ' series · ' +
-        (next.finished ? 'Sesión guardada' : 'Listo para cerrar'),
+    ...(b.action === 'finish' || (writing && !next.setIndex) ? {
+      summaryText: done + '/' + total + ' series · ' +
+        (missing ? 'Cierre parcial' : next.finished ? 'Sesión guardada' : 'Listo para cerrar'),
     } : {}),
     restSeconds: writing && next.setIndex ? (saved.data?.receipt.restSeconds ?? current.restSeconds) : 0,
   };

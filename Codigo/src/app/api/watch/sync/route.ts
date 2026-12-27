@@ -4,7 +4,6 @@ import { AppError } from '@/lib/http';
 import { getSupabase } from '@/lib/supabase';
 import { sessionService } from '@/services/sessionService';
 import { sync, turnId } from '@/services/watchV2';
-import type { SessionDTO } from '@/types/contracts';
 
 async function readTurn(user: string, id: string) {
   const date = id.slice(0, 10);
@@ -17,12 +16,6 @@ async function readTurn(user: string, id: string) {
     throw new AppError('changed', 'Actualiza la tarjeta del reloj.', 409);
   return session;
 }
-function summary(session: SessionDTO) {
-  const done = session.items.reduce((sum, i) => sum + i.done.length, 0);
-  const total = session.items.reduce((sum, i) => sum + i.prediction.sets, 0);
-  return done + '/' + total + ' series · Sesión guardada';
-}
-
 export const POST = watchRoute(async (device, req) => {
   const command = watchCommandSchema.parse(await watchBody(req, 4096));
   const user = device.user_id;
@@ -35,8 +28,7 @@ export const POST = watchRoute(async (device, req) => {
   const at = ('completedAt' in control && control.completedAt) || new Date().toISOString();
   if (Date.parse(at) > Date.now() + 60000) throw new AppError('time', 'Revisa la hora del reloj.');
   const missing = control.exerciseId === undefined || control.setIndex === undefined;
-  const session =
-    missing || control.action === 'finish' ? await readTurn(user, control.sessionId) : undefined;
+  const session = missing ? await readTurn(user, control.sessionId) : undefined;
   const item = session?.items.find((i) => i.split !== 'previous' && i.done.length < i.prediction.sets);
   const payload = {
     ...control,
@@ -72,6 +64,5 @@ export const POST = watchRoute(async (device, req) => {
       throw error;
     return stored.receipt;
   });
-  if (control.action !== 'finish' || !session) return result;
-  return { ...result, summaryText: summary(session) };
+  return result;
 });

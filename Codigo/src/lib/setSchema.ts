@@ -28,7 +28,8 @@ const decimal = z.union([
     .regex(/^\d+(?:[.,]\d+)?$/)
     .transform((v) => Number(v.replace(',', '.'))),
 ]);
-export const watchSessionId = z.string().regex(/^\d{4}-\d\d-\d\d\.[a-f0-9]{32}$/);
+export const watchSessionId = z.string().regex(/^\d{4}-\d\d-\d\d\.[a-f0-9]{32}$/)
+  .refine(id => z.iso.date().safeParse(id.slice(0,10)).success, 'Revisa la fecha del reloj.');
 export const watchSyncSchema = z
   .object({
     sessionId: watchSessionId,

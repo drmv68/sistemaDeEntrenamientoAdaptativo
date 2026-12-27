@@ -1302,7 +1302,25 @@ describe('V2 Atajos con sesión real del plan', () => {
     }
     const complete = await next(req());
     expect(complete.status).toBe(200);
-    expect(await complete.json()).toMatchObject({ finished: true, message: 'Entrenamiento completado' });
+    expect(await complete.json()).toMatchObject({ finished: true, message: expect.stringMatching(/^Cierre parcial · 1\//) });
+  });
+  it('respeta segundos del plan de casa y guarda la unidad sin alimentar fuerza', async () => {
+    const {planService} = await import('@/services/planService');
+    const {templateWorkbook} = await import('@/lib/excelPlanParser');
+    const {plan,exercises} = parseAndValidateExcel(templateWorkbook(true),CATALOG_BY_ID);
+    plan!.plan_obj.exercises = exercises;
+    vi.mocked(planService.getPlan).mockResolvedValue(plan);
+    vi.setSystemTime(new Date('2026-12-19T15:00Z'));
+    savedState = {...savedState,active_plan_id:plan!.id,active_bodyweight:true};
+    try {
+      const initial = await read();
+      expect(initial.unit).toBe('s');
+      const card = await start();
+      expect(card.unit).toBe('s');
+      await send(input(card,'confirm'));
+      expect(storedLogs[0]?.log_obj.sets[0]).toMatchObject({kg:0, homeUnit:'s', reps:card.reps});
+      expect(savedState.e1rm_map).toEqual({});
+    } finally { vi.mocked(planService.getPlan).mockResolvedValue(vacPlan); }
   });
   it('resume la última serie y distingue el cierre confirmado de un turno parcial', async () => {
     let c = await start();
@@ -1312,8 +1330,9 @@ describe('V2 Atajos con sesión real del plan', () => {
     const result = await send(input(c, 'finish'));
     expect(result.summaryText).toBe(n + '/' + n + ' series · Sesión guardada');
     expect(result.summaryText.length).toBeLessThan(60);
+    expect(result.message).toBe('Entrenamiento completado');
     const partial = await send(input(await start(), 'confirm'));
     const closed = await send(input(partial, 'finish'));
-    expect(closed.summaryText).toMatch(/^1\/\d+ series · Sesión guardada$/);
+    expect(closed.summaryText).toMatch(/^1\/\d+ series · Cierre parcial$/);
   });
 });
