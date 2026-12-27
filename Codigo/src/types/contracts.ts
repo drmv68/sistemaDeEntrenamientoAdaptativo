@@ -72,6 +72,7 @@ export interface ExerciseMemory {
   watchTop?: { reps: number; sets: number; technique: PlanItem['technique']; count: number; bridgeDays?: number };
   // Último salto propuesto que quedó corto. Se limita al ejercicio y al rango que lo originaron.
   stepMiss?: { from: number; to: number; before: number; shortBy: number; date: string };
+  responses?: import('@/engines/repFeedback').Attempt[];
   limitedTop?: boolean;
   extraMiss?: { kg: number; target: number; date: string };
   ceiling?: { reps: number; sets: number; count: number };
@@ -393,6 +394,7 @@ export interface MuscleVolume {
 }
 
 export interface StrengthSeries {
+  feedback?: ReturnType<typeof import('@/engines/repFeedback').responseStats>;
   pending?: boolean;
   analysis?: ReturnType<typeof import('@/engines/insights').diagnose>;
   ex_id: string;

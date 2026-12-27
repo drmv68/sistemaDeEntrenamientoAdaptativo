@@ -4,19 +4,25 @@ import { addDays } from './math';
 import { cycleAt } from './returnPlan';
 import { optionalAfternoon } from './recovery';
 
-export function coveredTurns(log: SessionLog) {
+// Los cierres antiguos solo necesitan fecha, turno y procedencia para la constancia.
+export type Visit = Pick<SessionLog,'day_key'|'session_date'|'status'> & {
+  log_obj: Pick<SessionLog['log_obj'],'merged'|'source_day_keys'>;
+};
+export function coveredTurns(log: Visit) {
   const keys = log.log_obj.merged ? log.log_obj.source_day_keys : undefined;
   return keys?.length ? [...new Set(keys)] : [log.day_key];
 }
 
 // Cada turno obligatorio tiene su propia fecha y clave original, aunque se haya unido o movido.
-export function attendance(plan: Plan | null, state: UserState, logs: SessionLog[], today: string) {
+export function attendance(plan: Plan | null, state: UserState, logs: SessionLog[], today: string, earlier: Visit[] = []) {
   const done = new Set<string>();
   for (const l of logs) {
     if (!l.closed_at || l.log_obj.pending_close || !l.log_obj.sets.length || l.session_date > today)
       continue;
     for (const key of coveredTurns(l)) done.add(l.session_date + ':' + key);
   }
+  for (const l of earlier)
+    for (const key of coveredTurns(l)) done.add(l.session_date + ':' + key);
   const start = state.plan_start_date;
   if (!plan || !start) return { completed: done.size, total: done.size, scheduled: 0, covered: 0 };
   const optional = new Set(

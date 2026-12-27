@@ -1,3 +1,4 @@
+import { responseStats } from '@/engines/repFeedback';
 import { gymActivity } from '@/engines/gymActivity';
 import { homeActivity } from '@/engines/homeActivity';
 import { weekReview } from '@/engines/weekReview';
@@ -28,15 +29,24 @@ export const progressService = {
     const today = todayBogota();
     const fromDate = addDays(today, -(STREAK_DAYS - 1));
     const since = user.state_obj.plan_start_date;
-    const [logs, base, plan, overrides] = await Promise.all([
-      userRepo.getLogs(userId, { progressOnly: true, homeSwaps: !!user.state_obj.active_bodyweight, from: since && since < fromDate ? since : fromDate }),
+    const cycle = cycleAt(user.state_obj, today);
+    // Extender la ventana si una pausa separa la semana en curso de la anterior.
+    let previous = addDays(today,-14);
+    for (const pause of [...cycle.pauses].reverse()) {
+      if (pause.date<=today && pause.date>=previous) previous=addDays(previous,-pause.days);
+    }
+    const detailFrom = previous<fromDate && since && since<fromDate ? (previous<since ? since : previous) : fromDate;
+    const planId = user.state_obj.active_plan_id;
+    const [logs, base, plan, overrides, earlier] = await Promise.all([
+      userRepo.getLogs(userId, { progressOnly: true, homeSwaps: !!user.state_obj.active_bodyweight, from: detailFrom }),
       userRepo.getExercises(),
       user.state_obj.active_plan_id ? planService.getPlan(user.state_obj.active_plan_id) : null,
-      user.state_obj.active_plan_id ? userRepo.getPlanOverrides(userId, user.state_obj.active_plan_id) : null,
+      planId ? userRepo.getPlanOverrides(userId, planId) : null,
+      planId && since && since<detailFrom
+        ? userRepo.earlierVisits(userId,planId,user.state_obj.run_id,since,detailFrom) : [],
     ]);
 
     const exercises = catalog(plan, base);
-    const cycle = cycleAt(user.state_obj, today);
     const rawWeek = user.state_obj.plan_start_date ? cycle.week : 1;
     const week = plan ? Math.min(plan.weeks_total, rawWeek) : rawWeek;
 
@@ -107,16 +117,19 @@ export const progressService = {
       }
       const points = [...perDay.values()].sort((a,b)=>a.date.localeCompare(b.date));
       const analysis = diagnose(points);
+      const last = points.at(-1);
+      const fit = analysis.forecast;
       strength.push({
         analysis,
+        feedback:responseStats(mem),
         ex_id: exId,
         name: exercises.get(exId)?.name ?? exId,
         points,
         pending: Boolean(mem.pending_jump),
         projection:
-          analysis.count < 4 || mem.pending_jump
+          !fit || mem.pending_jump || !last || last.partial || last.test
             ? []
-            : adaptive.project(analysis.trend ? mem : { ...mem, ewma: mem.e1rm, slope: 0 }, PROJECTION_WEEKS).filter(p=>p.date>today),
+            : adaptive.project({ ...mem, updated:last.date, ewma:fit.anchor, slope:fit.slope }, PROJECTION_WEEKS).filter(p=>p.date>today),
         slope_week: mem.slope,
       });
     }
@@ -139,7 +152,7 @@ export const progressService = {
       total: totalSessions,
       scheduled,
       covered,
-    } = attendance(plan, user.state_obj, planLogs, today);
+    } = attendance(plan, user.state_obj, planLogs, today, earlier);
     if (nutrition.rapidLoss && plan) {
       const recent = addDays(today, -27);
       const measured = new Map<string, Set<string>>();
@@ -178,7 +191,7 @@ export const progressService = {
       ...(cardio ? { cardio: { ...cardio, name: exercises.get(cardio.exercise)?.name ?? 'Ejercicio' } } : {}),
       profile: { weight_kg: user.weight_kg, height_cm: user.height_cm, level: user.level },
       ...(plan ? {review:{...weekReview(planLogs,user.state_obj,today,exercises),scheduled,covered}} : {}),
-      insights: trainingInsights(planLogs, scheduled, covered),
+      insights: trainingInsights(planLogs, scheduled, covered, earlier),
       fatigue: plan ? fatigueSignals(planLogs, plan.plan_obj.deload_weeks) : [],
       week,
       volume,

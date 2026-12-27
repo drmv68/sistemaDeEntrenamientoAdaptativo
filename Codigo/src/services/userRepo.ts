@@ -42,7 +42,10 @@ export function mergeState(raw: Partial<UserState> | null | undefined): UserStat
       throw new AppError('invalid_memory','Revisa el historial de fuerza antes de guardar.',409);
     const samples = (Array.isArray(m.samples) ? m.samples : [])
       .filter(s=>realDate(s?.date) && Number.isFinite(s.e1rm) && s.e1rm>0);
-    return [id,{...m,samples, slope:Number.isFinite(m.slope)?m.slope:0,
+    const responses = Array.isArray(m.responses) ? m.responses.filter(r=>realDate(r?.date) &&
+      Number.isFinite(r.kg) && r.kg>0 && Number.isInteger(r.done) && r.done>0 &&
+      Number.isInteger(r.target) && r.target>0).slice(-6) : undefined;
+    return [id,{...m,samples,responses, slope:Number.isFinite(m.slope)?m.slope:0,
       sd:Number.isFinite(m.sd)?m.sd:0, shadow:validBelief(m.shadow)?m.shadow:undefined}];
   }));
   if (state.watch) {
@@ -157,6 +160,27 @@ export const userRepo = {
       marks.set(row.session_date, keys);
     }
     return marks;
+  },
+
+  async earlierVisits(userId:string, planId:string, run:string|undefined, start:string, before:string) {
+    const visits: import('@/engines/adherence').Visit[] = [];
+    const db = getSupabase();
+    for (let offset=0; ; offset+=250) {
+      const query = db.from('logs')
+        .select('session_date,day_key,status,merged:log_obj->merged,origins:log_obj->source_day_keys')
+        .eq('user_id',userId).eq('plan_id',planId).gte('session_date',start).lt('session_date',before)
+        .not('closed_at','is',null).not('log_obj->sets->0','is',null)
+        .or('log_obj->>pending_close.is.null,log_obj->>pending_close.eq.false')
+        .order('session_date',{ascending:false}).order('id').range(offset,offset+249);
+      const {data,error} = await (run ? query.eq('log_obj->>run_id',run) : query.is('log_obj->>run_id',null));
+      if (error) throw error;
+      for (const row of data ?? []) visits.push({
+        session_date:row.session_date,day_key:run ? row.day_key.split('@')[0]! : row.day_key,
+        status:row.status,log_obj:{merged:row.merged===true,
+          source_day_keys:Array.isArray(row.origins) ? row.origins.filter((k): k is string => typeof k === 'string') : undefined},
+      });
+      if (!data || data.length<250) return visits;
+    }
   },
 
   async getLogs(
