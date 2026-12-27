@@ -214,9 +214,15 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     const sdVal = sd(win.map((s) => s.e1rm));
     const dropped =
       prev && !incomplete && !prev.provisional && (comparable || !planItem) ? sessionE1rm < prev.ewma * DROP_TOLERANCE : false;
+    // Solo el tiempo observado hasta recuperar la referencia ajusta la ventana local.
+    const { maxPain, minTech } = ratings(valid);
+    const recovered = comparable && prev && prev.drops_in_row > 0 && !incomplete &&
+      daysApart(prev.updated,date) <= 3 && sessionE1rm >= prev.ewma && !(known(maxPain) && maxPain >= 2);
+    const recoveryDays = recovered && prev
+      ? clamp(Math.round(((prev.recoveryDays ?? 2) + daysApart(prev.updated,date))/2),1,3)
+      : prev?.recoveryDays;
     const dropsInRow = incomplete ? prev?.drops_in_row ?? 0 : dropped ? (prev?.drops_in_row ?? 0) + 1 : 0;
 
-    const { maxPain, minTech } = ratings(valid);
     const clean = !incomplete && known(maxPain) && maxPain <= 1 && known(minTech) && minTech >= TECH_MIN_PROGRESS;
 
     // Solo cuentan cierres comparables. Una corrección parte de la memoria anterior al cierre.
@@ -296,6 +302,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         : 0;
 
     return {
+      recoveryDays,
       context: incomplete ? prev?.context : context,
       provisional: incomplete && (!prev || !!prev.provisional),
       // Cumplir exactamente no demuestra un máximo. Solo premiar margen observado.
@@ -333,6 +340,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
     baselineKg: number,
     ctx: {
       returning?: boolean;
+      painRange?: boolean;
       scheduled?: boolean;
       is_deload: boolean;
       step_kg: number;
@@ -415,7 +423,7 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
 
     // 2. Dolor nivel 3 -> bajar 10% y recomendar sustituto (cuidado articular fuerte)
     if (known(pain) && pain >= PAIN_STOP) {
-      const cutKg = Math.max(step_kg, roundTo(mem.last_kg * (1 - PAIN_LOAD_CUT), step_kg));
+      const cutKg = Math.min(mem.last_kg, Math.max(step_kg, roundTo(Math.floor(mem.last_kg * (1 - PAIN_LOAD_CUT) / step_kg) * step_kg, step_kg)));
       return make(
         'cut_pain',
         cutKg,
@@ -423,13 +431,13 @@ export class AdaptiveEngine extends BaseEngine<AdaptiveConfig, AdaptiveInput, Pr
         lightSets,
         Math.max(lightRir, 2),
         substitutes[0],
-        'Molestia fuerte (nivel 3): bajamos el peso 10 % y recomendamos cambiar al sustituto.',
+        'Reportaste dolor fuerte. Si persiste, detén este movimiento.',
       );
     }
 
     // 3. Dolor nivel 2 -> ajustar a rango más seguro (+2 reps con peso equivalente por Epley)
     if (pain === PAIN_SHIFT_REPS) {
-      const saferReps = Math.min(30, item.rep_min + 2);
+      const saferReps = ctx.painRange || ctx.scheduled ? item.rep_min : Math.min(30, item.rep_min + 2);
       // Respetar los saltos disponibles incluso si redondear al más cercano mantendría la carga.
       const lower = Math.floor((mem.last_kg - 1e-6) / step_kg) * step_kg;
       const estimate =

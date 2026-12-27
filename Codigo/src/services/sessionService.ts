@@ -24,7 +24,7 @@ import {
 } from '@/engines';
 import type { ReadinessPerfSample } from '@/engines/ReadinessEngine';
 import { prescribedEffort } from '@/engines/progression';
-import { optionalAfternoon } from '@/engines/recovery';
+import { sensitiveZones, optionalAfternoon } from '@/engines/recovery';
 import { weeklySummary } from '@/engines/summary';
 import { chooseHome } from '@/engines/daily';
 import { homePlan, homeMarks, homeDaily, unitNames } from '@/engines/home';
@@ -127,7 +127,7 @@ function applyOverride(
   dayKey: string,
   date: string,
   overrides?: Record<string, PlanOverrideEntry>,
-): { effective: PlanItem; adapted?: SessionItemDTO['adapted'] } {
+): { effective: PlanItem; painRange?: boolean; adapted?: SessionItemDTO['adapted'] } {
   if (!overrides) return { effective: item };
   const specificKey = `${dayKey}:${item.ex_id}`;
   const key = overrides[specificKey] ? specificKey : overrides[item.ex_id] ? item.ex_id : null;
@@ -146,6 +146,7 @@ function applyOverride(
     effective.sets !== item.sets || effective.rep_min !== item.rep_min || effective.rep_max !== item.rep_max;
   return {
     effective,
+    painRange: ov.source === "auto" && (ov.painRange || ov.rep_min === item.rep_min + 2 && ov.rep_max === item.rep_max + 3),
     ...(changed
       ? {
           adapted: {
@@ -212,6 +213,13 @@ async function loadActiveContext(
   return { user, plan, week: rawWeek, siblingDays, turn, dayKey: turn.key, overrides, goal };
 }
 
+function morningCheck(user:UserPublic,turn:ResolvedTurn,date:string,logs:SessionLog[]) {
+  if (turn.slot ? turn.slot !== 'pm' : !turn.key.endsWith('_pm')) return;
+  return logs.find(l => belongs(l,user.state_obj) && l.session_date === date &&
+    l.day_key === turn.key.replace(/_pm$/, '_am') && l.day_key !== turn.key &&
+    l.log_obj.reported && !l.log_obj.pending_close)?.log_obj.checkin;
+}
+
 function buildSessionItems(
   user: UserPublic,
   plan: Plan,
@@ -223,7 +231,11 @@ function buildSessionItems(
   exercises: Map<string, Exercise>,
   overrides: UserPlanOverrides | null,
   goal: PlanGoal,
+  logs: SessionLog[] = [],
 ): SessionItemDTO[] {
+  const am = morningCheck(user,turn,date,logs);
+  const check = log?.log_obj.reported ? log.log_obj.checkin :
+    (dailyState(am) === 'protect' || am?.pain ? am : undefined);
   exercises = catalog(plan, exercises);
   const planItems = mergePlanItemsForTurn(plan, week, turn, exercises);
   if (planItems.length === 0) return [];
@@ -249,6 +261,7 @@ function buildSessionItems(
       group.push(set);
       byExercise.set(set.ex_id, group);
     }
+    const sensitive = sensitiveZones(user.state_obj.e1rm_map, exercises, date);
     const homeHistory = [...(user.state_obj.homeCarry ?? []), ...(user.state_obj.recentTraining ?? [])];
     const scheduled = plan.plan_obj.deload_weeks.includes(week);
     const returning = cycleAt(user.state_obj, date).returning;
@@ -284,7 +297,7 @@ function buildSessionItems(
         const basePrediction =
           frozen?.prediction ??
           (home ? homePlan(item, home, ex.id, date, homeHistory, isDeload || returning) : adaptive.predict(item, mem, baseRes.kg, {
-            scheduled, returning,
+            scheduled, returning, painRange: applied.painRange,
             is_deload: isDeload,
             step_kg: stepKg,
             substitutes: ex.meta_obj.substitutes,
@@ -301,6 +314,8 @@ function buildSessionItems(
             ? {
                 base: basePrediction,
                 lastKg: mem.last_kg,
+                lastReps: item.technique === 'normal' ? Math.min(...mem.last_reps) : mem.last_reps[0],
+                local: [...sensitive].some(m => ex.meta_obj.muscles[m]),
                 tech: mem.last_pain === 0 && mem.last_complete !== false ? mem.last_tech : null,
                 limit: item.rep_max,
                 extraRep:
@@ -311,10 +326,9 @@ function buildSessionItems(
                   roomForExtra(mem, basePrediction, recent?.get(ex.id)),
               }
             : undefined;
-        const check = log?.log_obj.reported ? log.log_obj.checkin : undefined;
         const homeBase = home && !frozen && !previous.length ? basePrediction : undefined;
         const prediction = homeBase ? homeDaily(homeBase,item,dailyState(check)==='protect' || (!!check && check.pain > 0), !!check && check.pain>=2) : basis
-          ? dailyAdjustment(basis, log?.log_obj.reported ? log.log_obj.checkin : undefined)
+          ? dailyAdjustment(basis, check)
           : basePrediction;
         const split = previous.length > 0;
         const allocated = part ? done.length : (previous[0]?.prediction.sets ?? prediction.sets) - used;
@@ -355,7 +369,6 @@ function buildSessionItems(
     const occupied = new Set(out.map((i) => i.ex_id));
     for (const i of out) i.substitutes = i.substitutes.filter((s) => !occupied.has(s.id)).slice(0, 5);
     if (log?.closed_at || log?.log_obj.retroactive || isDeload || returning) return out;
-    const check = log?.log_obj.reported ? log.log_obj.checkin : undefined;
     return out.map(i => {
       const harder = i.home?.harder;
       if (!harder || i.homeBase?.swap_to !== harder || i.ex_id !== i.original_ex_id ||
@@ -545,20 +558,9 @@ export const sessionService = {
     const autoDeload = Boolean(deload_flag && (!deload_until || date <= deload_until));
     const isDeload = plan.plan_obj.deload_weeks.includes(week) || autoDeload;
 
-    const items = buildSessionItems(user, plan, week, turn, date, isDeload, log, exercises, overrides, goal);
+    const items = buildSessionItems(user, plan, week, turn, date, isDeload, log, exercises, overrides, goal, logs);
     const optional = optionalAfternoon(plan, siblingDays);
     const optional_pm = optional?.endsWith('_pm') ? optional : undefined;
-    const morning =
-      optional_pm === dayKey
-        ? logs.find(
-            (l) =>
-              belongs(l, user.state_obj) &&
-              l.session_date === date &&
-              l.day_key === dayKey.replace(/_pm$/, '_am') &&
-              l.log_obj.reported,
-          )
-        : undefined;
-
     return {
       ...welcome,
       date,
@@ -582,7 +584,7 @@ export const sessionService = {
       retroactive: Boolean(log?.log_obj.retroactive),
       optional_pm,
       warmup: warmupFor(user.state_obj.warmup, dayKey, date, user.state_obj.run_id ?? plan.id),
-      morning_checkin: morning?.log_obj.checkin,
+      morning_checkin: morningCheck(user,turn,date,logs),
       status: log?.status ?? null,
       editable: !log?.closed_at,
       closed: Boolean(summary),
@@ -671,7 +673,7 @@ export const sessionService = {
     const deload =
       plan.plan_obj.deload_weeks.includes(week) ||
       Boolean(state.deload_flag && (!state.deload_until || date <= state.deload_until));
-    const items = buildSessionItems(user, plan, week, turn, date, deload, log, exercises, overrides, goal);
+    const items = buildSessionItems(user, plan, week, turn, date, deload, log, exercises, overrides, goal, logs);
     const item = items.find((i) => i.ex_id === from);
     if (
       !item ||
@@ -758,7 +760,7 @@ export const sessionService = {
       existing,
       exercises,
       overrides,
-      goal,
+      goal, logs,
     );
     const targets: NonNullable<SessionLog['log_obj']['targets']> = {},
       swaps = { ...existing?.log_obj.swaps };
@@ -911,7 +913,7 @@ export const sessionService = {
       const goal = overrides?.goal ?? user.state_obj.active_goal ?? 'muscle';
       const light = plan.plan_obj.deload_weeks.includes(week) ||
         Boolean(user.state_obj.deload_flag && (!user.state_obj.deload_until || date <= user.state_obj.deload_until));
-      item = buildSessionItems(user,plan,week,turn,date,light,existing,exercises,overrides,goal)
+      item = buildSessionItems(user,plan,week,turn,date,light,existing,exercises,overrides,goal,logs)
         .find(it => it.ex_id === input.set.ex_id);
     }
     if (
@@ -1166,7 +1168,7 @@ export const sessionService = {
       existing,
       exercises,
       overrides,
-      goal,
+      goal, logs,
     );
     if (!items.length) throw new AppError('no_items', 'No hay ejercicios en este turno.', 400);
 
@@ -1474,7 +1476,7 @@ export const sessionService = {
         existing,
         exercises,
         overrides,
-        goal,
+        goal, logs,
       );
       if (addition) {
         const set = addition.set;
@@ -1615,7 +1617,8 @@ export const sessionService = {
         }
         const sessionMax = updated.e1rm;
 
-        if (rawPrev && !rawPrev.provisional && !rawPrev.calibration && rawPrev.updated < date && sessionMax > 0 && !target?.split && !returning) {
+        if (rawPrev && rawPrev.last_complete !== false && (!rawPrev.context || rawPrev.context === updated.context) &&
+            rawPrev.updated >= addDays(date,-7) && !rawPrev.provisional && !rawPrev.calibration && rawPrev.updated < date && sessionMax > 0 && !target?.split && !returning) {
           const priorSamples = rawPrev.samples.filter(s => !s.partial && !s.test);
           if (priorSamples.length && sessionMax > Math.max(...priorSamples.map((s) => s.e1rm)) + 0.01) {
             records.push(target?.name ?? exId);
@@ -1656,7 +1659,7 @@ export const sessionService = {
       const weekDrops = new Set(declined);
       for (const other of logs) {
         if (
-          other.id === existing.id ||
+          other.id === existing.id || other.session_date > date ||
           !belongs(other, user.state_obj) ||
           other.week_num !== week ||
           !other.closed_at ||
@@ -1685,11 +1688,15 @@ export const sessionService = {
           (!prior.goal || prior.goal === goal),
       );
 
+      const affected = new Set([...weekDrops].flatMap(id => {
+        const ex = exCatalog.get(id);
+        return ex && !ex.meta_obj.home ? [primaryMuscle(ex)] : [];
+      }));
       const triggerDeload =
         !isDeloadSession &&
-        declined.size > 0 && weekDrops.size >= 2 &&
+        declined.size > 0 && affected.size >= 2 &&
         adaptive.needsDeload(
-          [...byEx.keys()].flatMap((id) => (nextMap[id] ? [nextMap[id]] : [])),
+          [...declined].flatMap((id) => (nextMap[id] ? [nextMap[id]] : [])),
           weekDrops.size,
         );
 

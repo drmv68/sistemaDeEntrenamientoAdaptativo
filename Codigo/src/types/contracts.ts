@@ -26,6 +26,7 @@ export interface TurnMove {
 }
 
 export interface PlanOverrideEntry {
+  painRange?: boolean;
   sets?: number;
   rep_min?: number;
   rep_max?: number;
@@ -48,6 +49,7 @@ export interface UserPlanOverrides {
 // ---------- Usuario ----------
 export interface ExerciseMemory {
   context?: string;
+  recoveryDays?: number;
   surplus?: number;
   exceeded?: boolean;
   exceededTwice?: boolean;
@@ -300,7 +302,7 @@ export interface SessionItemDTO {
   home?: HomeExercise;
   split?: 'previous' | 'current';
   interval?: number | null;
-  basis?: { base: Prediction; lastKg: number; tech: number | null; limit: number; extraRep?: boolean };
+  basis?: { lastReps?: number; local?: boolean; base: Prediction; lastKg: number; tech: number | null; limit: number; extraRep?: boolean };
   is_compound?: boolean;
   ex_id: string;
   original_ex_id: string;

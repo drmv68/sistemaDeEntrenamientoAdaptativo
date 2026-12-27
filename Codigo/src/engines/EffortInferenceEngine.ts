@@ -137,6 +137,7 @@ export class EffortInferenceEngine extends BaseEngine<Record<string, never>, Eff
       const nextMax = Math.min(20, baseItem.rep_max + 3);
       return {
         ...existing,
+        painRange: true,
         rep_min: nextMin,
         rep_max: nextMax,
         rir: Math.max(effectiveItem.rir, 2),

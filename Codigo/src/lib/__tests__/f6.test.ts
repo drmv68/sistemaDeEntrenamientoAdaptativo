@@ -711,6 +711,16 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     } finally { read.mockResolvedValue(vacPlan); }
   });
 
+  it("la tarde recibe el chequeo AM y puede sustituirlo por uno propio", async () => {
+    const date="2026-12-14";
+    const am={sleep_h:4,energy:1 as const,pain:2 as const};
+    await sessionService.saveCheckIn("dani",{date,day_key:"lun_am",checkin:am});
+    const pm=()=>sessionService.getToday("dani",{date,dayKey:"lun_pm"});
+    expect((await pm()).morning_checkin).toEqual(am);
+    const own={sleep_h:8,energy:5 as const,pain:0 as const};
+    await sessionService.saveCheckIn("dani",{date,day_key:"lun_pm",checkin:own});
+    expect((await pm()).checkin).toEqual(own);
+  });
   it('recorre la plantilla de casa, cierre, corrección y siguiente semana sin tocar fuerza', async () => {
     const { planService } = await import('@/services/planService');
     const { templateWorkbook } = await import('@/lib/excelPlanParser');

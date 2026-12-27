@@ -1,5 +1,6 @@
-import type { CheckIn, Plan, SessionLog, SessionItemDTO, MuscleId } from '@/types/contracts';
+import type { Exercise, ExerciseMemory, CheckIn, Plan, SessionLog, SessionItemDTO, MuscleId } from '@/types/contracts';
 import { validPain } from './evidence';
+import { daysApart } from './returnPlan';
 import { roundTo } from './math';
 
 // Se deriva de las series del turno actual, incluso al deshacer o recuperar el modo offline.
@@ -69,4 +70,18 @@ export function wasDeload(log: SessionLog, weeks: number[]) {
     log.log_obj.deload === true ||
     Boolean(prior?.flag && (!prior.until || log.session_date <= prior.until))
   );
+}
+
+// Una señal de un ejercicio protege su zona principal y los movimientos que la comparten.
+export function sensitiveZones(map: Record<string, ExerciseMemory>, catalog: Map<string, Exercise>, date:string) {
+  const zones = new Set<MuscleId>();
+  for (const [id,m] of Object.entries(map)) {
+    const ex = catalog.get(id);
+    if (!ex || ex.meta_obj.home || m.updated > date) continue;
+    const pain = validPain(m.last_pain) && m.last_pain >= 2;
+    const age = daysApart(m.updated,date);
+    if (age > (m.recoveryDays ?? 2) || (!pain && (m.last_complete === false || m.drops_in_row < 1))) continue;
+    for(const [muscle,w] of Object.entries(ex.meta_obj.muscles)) if(w===1) zones.add(muscle as MuscleId);
+  }
+  return zones;
 }
