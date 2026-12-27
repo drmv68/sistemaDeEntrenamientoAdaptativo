@@ -26,6 +26,7 @@ export interface TurnMove {
 }
 
 export interface PlanOverrideEntry {
+  painRange?: boolean;
   sets?: number;
   rep_min?: number;
   rep_max?: number;
@@ -47,6 +48,13 @@ export interface UserPlanOverrides {
 
 // ---------- Usuario ----------
 export interface ExerciseMemory {
+  context?: string;
+  recoveryDays?: number;
+  surplus?: number;
+  exceeded?: boolean;
+  exceededTwice?: boolean;
+  calibration?: boolean;
+  provisional?: boolean;
   shadow?: import('@/engines/strengthShadow').Belief;
   e1rm: number;
   ewma: number;
@@ -68,7 +76,7 @@ export interface ExerciseMemory {
   last_pain: number | null;
   last_tech: number | null;
   drops_in_row: number;
-  samples: { date: string; e1rm: number }[]; // máx 12, FIFO
+  samples: { date: string; e1rm: number; partial?: boolean; test?: boolean }[]; // máx 12, FIFO
   updated: string;
 }
 
@@ -91,6 +99,7 @@ export interface UserState {
   revision?: string;
   run_id?: string;
   receipts?: string[];
+  homeCarry?: UserState["recentTraining"];
   recentTraining?: { date: string; key: string; closedAt?: string; good: boolean; easy: string[]; home?: Record<string,import('@/engines/home').HomeMark> }[];
   active_plan_id: string | null;
   active_goal?: PlanGoal;
@@ -275,6 +284,7 @@ export interface SessionLog {
 export type PredictionAction = 'new' | 'up' | 'reps_up' | 'hold' | 'consolidate' | 'cut_pain' | 'deload';
 
 export interface Prediction {
+  undoReps?: number;
   bridge?: boolean;
   evidence?: ReturnType<typeof import('@/engines/progression').nextLoad>['evidence'];
   kg: number;
@@ -287,11 +297,12 @@ export interface Prediction {
 }
 
 export interface SessionItemDTO {
+  homeChoice?: { original: SessionItemDTO; next: SessionItemDTO };
   homeBase?: Prediction;
   home?: HomeExercise;
   split?: 'previous' | 'current';
   interval?: number | null;
-  basis?: { base: Prediction; lastKg: number; tech: number | null; limit: number; extraRep?: boolean };
+  basis?: { lastReps?: number; local?: boolean; base: Prediction; lastKg: number; tech: number | null; limit: number; extraRep?: boolean };
   is_compound?: boolean;
   ex_id: string;
   original_ex_id: string;

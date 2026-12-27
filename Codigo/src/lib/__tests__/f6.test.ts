@@ -682,6 +682,45 @@ describe('F6 — sessionService, progressService & apiClient', () => {
     savedState = { ...mockUser.state_obj, e1rm_map: {}, deload_flag: false, deload_until: null };
   });
 
+  it.each([true,false])('aplica la variante al llegar a 12 en casa. Deshacer %s', async undo => {
+    const { planService } = await import('@/services/planService');
+    const { templateWorkbook } = await import('@/lib/excelPlanParser');
+    const { refreshDaily } = await import('@/engines/daily');
+    const {plan,exercises}=parseAndValidateExcel(templateWorkbook(true),CATALOG_BY_ID);
+    plan!.plan_obj.exercises=exercises;
+    const read=vi.mocked(planService.getPlan);
+    read.mockResolvedValue(plan);
+    try {
+      savedState = {...savedState,active_plan_id:plan!.id,homeCarry:['2026-12-04','2026-12-10'].map(date=>({
+        date,key:'',easy:[],good:false,home:{casa_silla:{unit:'reps',count:12,sets:2,
+          easy:true,hard:false,pain:false,light:false,tempo:'3-1-1-0',perSide:false}}
+      }))};
+      const session=await sessionService.getToday('dani');
+      expect(session.items[0]).toMatchObject({ex_id:'casa_libre',original_ex_id:'casa_silla',prediction:{kg:0,reps:8}});
+      expect(refreshDaily(session.items,{energy:1,sleep_h:4,pain:0})[0]?.ex_id).toBe('casa_silla');
+      const scope={date:session.date,day_key:session.day_key,run_id:session.run_id!};
+      if (undo) await sessionService.switchEquipment('dani',{...scope,from:'casa_libre',to:'casa_silla'});
+      const id=undo ? 'casa_silla' : 'casa_libre';
+      expect((await sessionService.getToday('dani')).items[0]?.ex_id).toBe(id);
+      for (const set_idx of [1,2]) await sessionService.saveSet('dani',{...scope,set:{
+        id:'set-'+set_idx,ex_id:id,set_idx,kg:0,reps:8,rir:3,pain:null,tech:null,done_at:new Date().toISOString()
+      }});
+      await sessionService.close('dani',scope);
+      expect(savedState.recentTraining?.at(-1)?.home?.[id]?.count).toBe(8);
+      expect(savedState.e1rm_map).toEqual({});
+    } finally { read.mockResolvedValue(vacPlan); }
+  });
+
+  it("la tarde recibe el chequeo AM y puede sustituirlo por uno propio", async () => {
+    const date="2026-12-14";
+    const am={sleep_h:4,energy:1 as const,pain:2 as const};
+    await sessionService.saveCheckIn("dani",{date,day_key:"lun_am",checkin:am});
+    const pm=()=>sessionService.getToday("dani",{date,dayKey:"lun_pm"});
+    expect((await pm()).morning_checkin).toEqual(am);
+    const own={sleep_h:8,energy:5 as const,pain:0 as const};
+    await sessionService.saveCheckIn("dani",{date,day_key:"lun_pm",checkin:own});
+    expect((await pm()).checkin).toEqual(own);
+  });
   it('recorre la plantilla de casa, cierre, corrección y siguiente semana sin tocar fuerza', async () => {
     const { planService } = await import('@/services/planService');
     const { templateWorkbook } = await import('@/lib/excelPlanParser');

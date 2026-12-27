@@ -2,7 +2,7 @@ import { recoveryLight } from '@/engines/recovery';
 import type { SessionDTO } from '@/types/contracts';
 
 export function RecoveryLight({ session }: { session: SessionDTO }) {
-  const optional = Boolean(session.optional_pm);
+  const optional = session.optional_pm === session.day_key;
   const light = recoveryLight(session.checkin ?? session.morning_checkin);
   if (!light)
     return optional ? (

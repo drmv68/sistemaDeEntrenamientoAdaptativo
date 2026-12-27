@@ -1,5 +1,5 @@
 import { homeDaily } from './home';
-import { validPain, validTech } from './evidence';
+import { validTech } from './evidence';
 import type { CheckIn, Prediction, SessionItemDTO } from '@/types/contracts';
 import { ReadinessEngine } from './ReadinessEngine';
 import { TECH_MIN_PROGRESS } from '@/config/constants';
@@ -10,13 +10,7 @@ const readiness = new ReadinessEngine();
 export function dailyState(check?: CheckIn) {
   if (!check) return 'normal';
   const { status } = readiness.compute({ checkin: check, perf: [] });
-  if (
-    (validPain(check.pain) && check.pain >= 2) ||
-    check.sleep_h < 6 ||
-    check.energy <= 2 ||
-    status === 'tired'
-  )
-    return 'protect';
+  if (status === 'tired') return 'protect';
   return status === 'fire' && check.pain === 0 ? 'push' : 'normal';
 }
 
@@ -24,6 +18,16 @@ export function dailyState(check?: CheckIn) {
 export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, check?: CheckIn): Prediction {
   const { base, lastKg, tech, limit } = basis;
   const mode = dailyState(check);
+  if ((basis.local || mode === 'protect') && (base.action === 'reps_up' || base.action === 'up')) {
+    return {
+      ...base, action:'hold', kg:lastKg, bridge:undefined, evidence:undefined,
+      reps:Math.min(base.reps, limit, basis.lastReps ?? (base.bridge ? limit : base.reps)),
+      rir:Math.min(5,base.rir + 1),
+      reason_simple:check?.pain ? 'Si hay dolor, detén el movimiento. Hoy no aumentamos la exigencia.'
+        : basis.local ? 'Damos margen a esta zona. Hoy mantenemos el esfuerzo controlado.'
+        : 'Hoy mantenemos el peso y las repeticiones. Deja una repetición más en reserva.',
+    };
+  }
   if (base.bridge) {
     if (mode !== 'protect' && (!check || check.pain === 0)) return base;
     return {
@@ -32,18 +36,6 @@ export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, che
       action: 'hold',
       reps: limit,
       reason_simple: 'Hoy mantenemos el rango habitual sin repeticiones extra.',
-    };
-  }
-  if (mode === 'protect' && base.action === 'up' && lastKg) {
-    return {
-      ...base,
-      kg: lastKg,
-      action: 'hold',
-      rir: base.rir + 1,
-      evidence: undefined,
-      reason_simple: check?.pain
-        ? 'Hoy evitamos subir. Si hay molestia, omite el ejercicio.'
-        : 'Hoy mantenemos el peso. Deja una repetición más en reserva.',
     };
   }
   if (mode === 'push' && validTech(tech) && tech >= TECH_MIN_PROGRESS && base.action === 'reps_up') {
@@ -63,10 +55,19 @@ export function dailyAdjustment(basis: NonNullable<SessionItemDTO['basis']>, che
   return base;
 }
 
+// La tarjeta ya lleva las dos opciones resueltas. Editar el chequeo funciona también sin conexión.
+export function chooseHome(i: SessionItemDTO, check?: CheckIn): SessionItemDTO {
+  const protect = dailyState(check) === 'protect' || !!check?.pain;
+  const selected = i.homeChoice ? (protect ? i.homeChoice.original : i.homeChoice.next) : i;
+  if (!selected.homeBase) return i;
+  return {...selected, homeChoice:i.homeChoice,
+    prediction:homeDaily(selected.homeBase,selected.plan,protect,!!check && check.pain >= 2)};
+}
+
 export function refreshDaily(items: SessionItemDTO[], check: CheckIn) {
   if (items.some((i) => i.done.length)) return items;
   return items.map((i) => {
-    if (i.homeBase) return {...i, prediction:homeDaily(i.homeBase,i.plan,dailyState(check)==='protect' || check.pain > 0,check.pain >= 2)};
+    if (i.homeBase) return chooseHome(i,check);
     if (!i.basis) return i;
     const prediction = dailyAdjustment(i.basis, check);
     return {

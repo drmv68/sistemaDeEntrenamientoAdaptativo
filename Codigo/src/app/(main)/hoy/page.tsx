@@ -481,7 +481,7 @@ export default function HoyPage() {
                 (t, it) =>
                   t +
                   Math.max(0, it.prediction.sets - it.done.length) *
-                    (movementSeconds(it) + restStep(it, session.checkin).seconds),
+                    (movementSeconds(it) + restStep(it, session.checkin ?? session.morning_checkin).seconds),
                 0,
               ) / 60,
             )}{' '}
@@ -561,7 +561,7 @@ export default function HoyPage() {
         items={session.items}
         renderCard={(item) => (
           <ExerciseCard
-            restSeconds={restStep(item, session.checkin).seconds}
+            restSeconds={restStep(item, session.checkin ?? session.morning_checkin).seconds}
             key={[session.run_id, session.date, session.day_key, item.ex_id, item.adapted?.reason ?? ''].join(
               ':',
             )}

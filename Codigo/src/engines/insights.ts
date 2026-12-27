@@ -8,7 +8,7 @@ import { intervalsByExercise, medianInterval } from './pacing';
 type Samples = ExerciseMemory['samples'];
 // Comparación retrospectiva, siempre entrenando con datos anteriores al punto evaluado.
 export function diagnose(samples: Samples) {
-  const ordered = samples
+  const ordered = samples.filter(s => !s.partial && !s.test)
     .filter((p) => Number.isFinite(p.e1rm) && p.e1rm > 0 && Number.isFinite(Date.parse(p.date)))
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -45,7 +45,7 @@ export function diagnose(samples: Samples) {
         : Math.max(relative,uncertainty) < 0.12
           ? 'Media'
           : 'Baja';
-  const tail = ordered.slice(-4).map((p) => p.e1rm);
+  const tail = s.slice(-4).map((p) => p.e1rm);
   const stable = tail.length === 4 && Math.max(...tail) <= Math.min(...tail) * 1.02;
   // Un límite superior negativo equivale al contraste unilateral del 90 %.
   const declining = !stable && days.length >= 4 && !!fit && fit.high < 0;

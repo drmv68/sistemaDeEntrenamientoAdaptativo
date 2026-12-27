@@ -99,7 +99,13 @@ export const progressService = {
     for (const exId of candidateIds.filter(isStrength)) {
       const mem = user.state_obj.e1rm_map[exId];
       if (!mem || mem.samples.length === 0) continue;
-      const points = [...new Map(mem.samples.map(p=>[p.date,p])).values()].sort((a,b)=>a.date.localeCompare(b.date));
+      const perDay = new Map<string,(typeof mem.samples)[number]>();
+      for (const sample of mem.samples) {
+        const prior = perDay.get(sample.date);
+        if (!prior || prior.partial || prior.test || (!sample.partial && !sample.test))
+          perDay.set(sample.date,sample);
+      }
+      const points = [...perDay.values()].sort((a,b)=>a.date.localeCompare(b.date));
       const analysis = diagnose(points);
       strength.push({
         analysis,

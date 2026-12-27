@@ -28,6 +28,10 @@ export interface ReadinessOutput {
   status: Readiness;
 }
 
+export function protectToday(check: CheckIn) {
+  return check.sleep_h < 6 || check.energy <= 2 || (validPain(check.pain) && check.pain >= 2);
+}
+
 export class ReadinessEngine extends BaseEngine<Record<string, never>, ReadinessInput, ReadinessOutput> {
   constructor() {
     super({});
@@ -57,7 +61,9 @@ export class ReadinessEngine extends BaseEngine<Record<string, never>, Readiness
     // Sin chequeo, el sueño y la energía precargados no son evidencia.
     const score = roundTo(READINESS_MIX.recovery * (reported ? recovery : 0.5) + READINESS_MIX.performance * perfScore, 0.001);
     const status: Readiness =
-      score >= READINESS_CUT.fire && checkin.energy > 2 && checkin.sleep_h >= 6 && !(validPain(checkin.pain) && checkin.pain >= 2) ? 'fire' : score >= READINESS_CUT.solid ? 'solid' : 'tired';
+      reported && protectToday(checkin) ? 'tired' :
+      reported && score >= READINESS_CUT.fire && checkin.pain === 0 ? 'fire' :
+      score >= READINESS_CUT.solid ? 'solid' : 'tired';
 
     return { score, status };
   }

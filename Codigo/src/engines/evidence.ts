@@ -106,6 +106,7 @@ export function rebuildExerciseMemory(
       target.plan.technique,
       { ...target.plan, rir: target.prediction.rir },
       target.prediction.kg,
+      target.prediction.reps,
     );
     if (candidate && candidate !== before && sets.length !== raw.length) {
       const warning = ratings(

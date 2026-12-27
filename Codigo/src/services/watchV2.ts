@@ -51,7 +51,7 @@ function card(user: string, s: SessionDTO) {
     weight: p?.kg ?? 0,
     reps: p?.reps ?? 0,
     unit: unitFor(exerciseId),
-    restSeconds: item ? restStep(item, s.checkin).seconds : 0,
+    restSeconds: item ? restStep(item, s.checkin ?? s.morning_checkin).seconds : 0,
     revision,
     finished,
   };

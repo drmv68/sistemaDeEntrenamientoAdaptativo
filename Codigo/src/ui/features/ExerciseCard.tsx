@@ -257,7 +257,9 @@ export function ExerciseCard({
         </p>}
         <ExerciseGuide id={item.ex_id} home={home} chip={item.chip} key={item.ex_id} name={item.name} query={item.layer1.media_query} tip={item.layer1.tip} />
         <p className="text-xs text-[var(--muted)]">{home && item.done.some(s=>s.pain !== null && s.pain >= 2)
-          ? 'Si sigue doliendo, detén el ejercicio.' : item.prediction.reason_simple}</p>
+          ? 'Si sigue doliendo, detén el ejercicio.'
+          : home && item.prediction.undoReps !== undefined && manualReps === item.prediction.undoReps
+            ? 'Mantienes la cantidad anterior.' : item.prediction.reason_simple}</p>
 
         {item.layer2.e1rm !== null && unit === 'reps' && (
           <p className="text-[11px] text-[var(--faint)]">
@@ -337,7 +339,15 @@ export function ExerciseCard({
             </button>)}
           </div>
         )}
-        {!review && home && !disabled && !editing && !doneCount && !item.split && item.prediction.swap_to &&
+        {!review && home && !disabled && !editing && !doneCount && !item.split && (
+          item.homeChoice && item.ex_id !== item.original_ex_id ?
+            <button type="button" className="min-h-11 text-sm text-[var(--accent)]"
+              onClick={()=>onSwap(item.ex_id,item.original_ex_id,false)}>Deshacer cambio de ejercicio</button>
+          : item.prediction.undoReps !== undefined && manualReps === null ?
+            <button type="button" className="min-h-11 text-sm text-[var(--accent)]"
+              onClick={()=>setReps(item.prediction.undoReps!)}>Deshacer aumento</button> : null
+        )}
+        {!review && home && !disabled && !editing && !doneCount && !item.split && item.prediction.swap_to && item.prediction.swap_to !== home.harder &&
           item.substitutes.filter(s=>s.id===item.prediction.swap_to).map(sub=>
             <button key={sub.id} type="button" className="min-h-11 text-sm text-[var(--accent)]"
               onClick={()=>onSwap(item.ex_id,sub.id,false)}>Probar hoy · {sub.name} →</button>)}

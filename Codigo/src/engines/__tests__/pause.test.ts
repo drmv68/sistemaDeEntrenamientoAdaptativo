@@ -227,8 +227,14 @@ it('el chequeo pausa la subida sin acumular cambios ni crear series adicionales'
     }),
   ).toBeUndefined();
 });
-it('no marca declive cuando la fuerza es estable', () => {
+it('cuatro turnos en la misma fecha no certifican cuatro días de estabilidad', () => {
   expect(diagnose([100, 99.9, 99.8, 99.7].map((e1rm) => ({ date, e1rm })))).toMatchObject({
+    count: 1, stable: false, declining: false,
+  });
+});
+it('no marca declive cuando la fuerza es estable en cuatro fechas', () => {
+  expect(diagnose([100, 99.9, 99.8, 99.7].map((e1rm, i) => ({ date: '2026-12-' + (14+i), e1rm })))).toMatchObject({
+    count: 4,
     stable: true,
     declining: false,
   });
